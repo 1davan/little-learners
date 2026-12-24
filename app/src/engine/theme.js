@@ -8,31 +8,31 @@
 // stage.js reads the sky/light part, scenery.js the ground/props part, home.js and ui.js the accents.
 export const THEMES = {
   meadow: [
-    { name: 'Spring meadow', emoji: '🌷', sky: ['#5bb8f5', '#b6e4ff', '#fff1cf'], fog: 0xe6f4ea, hemi: [0xfff7e8, 0x9fd07a, 1.45], sun: [0xfff1d6, 2.5], rim: [0xcfe6ff, 1.3] },
-    { name: 'Autumn meadow', emoji: '🍂', sky: ['#5ea8e6', '#ffcf94', '#ffe2b8'], fog: 0xf8dfbd, hemi: [0xfff0dc, 0xd9b86a, 1.45], sun: [0xffd6a0, 2.6], rim: [0xffd2b0, 1.2], tint: [0xff9a3c, 0.14] },
-    { name: 'Snowy meadow', emoji: '⛄', sky: ['#77b9ee', '#c8e3fb', '#f4f9ff'], fog: 0xe9f1fb, hemi: [0xf4f8ff, 0xd6e3f5, 1.3], sun: [0xfff6ec, 2.2], rim: [0xcfe0ff, 1.5], tint: [0xd8ecff, 0.16] },
+    { name: 'Spring meadow', emoji: '🌷', sky: ['#6fbdec', '#c4e8f7', '#fbf3da'], fog: 0xdcedea, hemi: [0xfffaf0, 0xa8cc92, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
+    { name: 'Autumn meadow', emoji: '🍂', sky: ['#86bbdd', '#f4e4c8', '#fbe6c6'], fog: 0xf5e4cd, hemi: [0xfff4e4, 0xd2b67e, 1.35], sun: [0xffe2b8, 2.35], rim: [0xffdcc0, 1.05], tint: [0xff9a3c, 0.14] },
+    { name: 'Snowy meadow', emoji: '⛄', sky: ['#86bfe8', '#cfe5f7', '#f3f7fd'], fog: 0xe1ecf8, hemi: [0xf6f9ff, 0xcfddf2, 1.25], sun: [0xfff6ec, 2.1], rim: [0xd3e2fb, 1.1], tint: [0xd8ecff, 0.16] },
   ],
   beach: [
-    { name: 'Sunny beach', emoji: '☀️', sky: ['#2fa9e3', '#93def5', '#ffe0b0'], fog: 0xf2ecd9, hemi: [0xfff7e8, 0xf0d59a, 1.45], sun: [0xfff1d6, 2.5], rim: [0xcfe6ff, 1.3] },
-    { name: 'Sunset beach', emoji: '🌅', sky: ['#9a86dc', '#ff9fb4', '#ffd08a'], fog: 0xffc6a6, hemi: [0xffe6d6, 0xf0b98a, 1.45], sun: [0xffc8a0, 2.5], rim: [0xff9ec8, 1.6], tint: [0xff9fb0, 0.14] },
-    { name: 'Night beach', emoji: '🌙', sky: ['#14205a', '#2f4597', '#6170c6'], fog: 0x34488f, hemi: [0xd2daff, 0x6a70b0, 1.55], sun: [0xeef0ff, 2.15], rim: [0x9fb8ff, 1.8], tint: [0xa8b8ff, 0.1], night: true },
+    { name: 'Sunny beach', emoji: '☀️', sky: ['#5cb9e4', '#c9ecf3', '#fdf1d6'], fog: 0xd9eeee, hemi: [0xfffaf0, 0xe8cfa0, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
+    { name: 'Sunset beach', emoji: '🌅', sky: ['#a99ae0', '#fbb9c0', '#ffd9a0'], fog: 0xf9c9ba, hemi: [0xffece0, 0xe6b496, 1.35], sun: [0xffd8b8, 2.3], rim: [0xffb4d0, 1.25], tint: [0xff9fb0, 0.14] },
+    { name: 'Night beach', emoji: '🌙', sky: ['#1f2c6b', '#40549f', '#7480c8'], fog: 0x4c5fa8, hemi: [0xd8defc, 0x7a7eb8, 1.45], sun: [0xf0f1ff, 2.05], rim: [0xa9bfff, 1.4], tint: [0xa8b8ff, 0.1], night: true },
   ],
   farm: [
-    { name: 'Spring farm', emoji: '🌱', sky: ['#5fb4f0', '#c9ecff', '#fff0c2'], fog: 0xf3eed2, hemi: [0xfff7e8, 0xb8d98a, 1.45], sun: [0xfff1d6, 2.5], rim: [0xcfe6ff, 1.3] },
-    { name: 'Harvest farm', emoji: '🎃', sky: ['#7cb0e4', '#ffd092', '#ffb879'], fog: 0xf7d9ae, hemi: [0xfff0dc, 0xd9b060, 1.45], sun: [0xffcf9a, 2.6], rim: [0xffcfa8, 1.2], tint: [0xffa040, 0.14] },
-    { name: 'Rainbow farm', emoji: '🌈', sky: ['#8aa6cc', '#c3d3e8', '#eef2f7'], fog: 0xdfe6ef, hemi: [0xf0f4fb, 0x9ccf7a, 1.55], sun: [0xf6f8ff, 2.1], rim: [0xd8e6ff, 1.4], tint: [0xbcd6ff, 0.08] },
+    { name: 'Spring farm', emoji: '🌱', sky: ['#74bfea', '#cbebf6', '#fdf2d2'], fog: 0xe9f0dc, hemi: [0xfffaf0, 0xb6d296, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
+    { name: 'Harvest farm', emoji: '🎃', sky: ['#8dbfdc', '#f6e3c0', '#fbd9ae'], fog: 0xf6e0c0, hemi: [0xfff4e4, 0xd2b070, 1.35], sun: [0xffe0b4, 2.35], rim: [0xffdab8, 1.05], tint: [0xffa040, 0.14] },
+    { name: 'Rainbow farm', emoji: '🌈', sky: ['#94afd0', '#c9d9e8', '#eef3f5'], fog: 0xd9e4ea, hemi: [0xf4f7fc, 0xa4c890, 1.45], sun: [0xf8f8ff, 1.95], rim: [0xdce8fb, 1.1], tint: [0xbcd6ff, 0.08] },
   ],
   // Home (id 'dressup'): lights stay warm and bright, since the Home games (and Dress Monkey's own room) play under them
   dressup: [
-    { name: 'Sunny garden', emoji: '🌻', sky: ['#4fb2f2', '#b6e4ff', '#fff1cf'], fog: 0xeef4e2, hemi: [0xfff7e8, 0xb8dc8a, 1.45], sun: [0xfff1d6, 2.5], rim: [0xcfe6ff, 1.3] },
-    { name: 'Bedroom', emoji: '🧸', sky: ['#7fb6ee', '#cfe4ff', '#fff2e4'], fog: 0xf4ecf6, hemi: [0xfff6f0, 0xe0c8d8, 1.5], sun: [0xfff0e2, 2.4], rim: [0xd6dcff, 1.3] },
-    { name: 'Rainy evening', emoji: '🌧️', sky: ['#4c5a8e', '#8a90bc', '#e2c8b8'], fog: 0xeadcd0, hemi: [0xfff0dc, 0xd2b08e, 1.5], sun: [0xffe6c4, 2.3], rim: [0xc8d2ff, 1.3], tint: [0xffc890, 0.06] },
+    { name: 'Sunny garden', emoji: '🌻', sky: ['#6cbcec', '#c6e9f7', '#fcf2d6'], fog: 0xe0efe6, hemi: [0xfffaf0, 0xb4d498, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
+    { name: 'Bedroom', emoji: '🧸', sky: ['#7fb6ee', '#cfe4ff', '#fff2e4'], fog: 0xf4ecf6, hemi: [0xfffaf6, 0xe0ccd6, 1.4], sun: [0xfff4e8, 2.2], rim: [0xdce2fb, 1.05] },
+    { name: 'Rainy evening', emoji: '🌧️', sky: ['#4c5a8e', '#8a90bc', '#e2c8b8'], fog: 0xeadcd0, hemi: [0xfff3e2, 0xd2b494, 1.4], sun: [0xffebd0, 2.15], rim: [0xd0d8fb, 1.05], tint: [0xffc890, 0.06] },
   ],
   // the building site: a sunny sandpit · a brick yard at golden hour · the site at night under big work lights
   build: [
-    { name: 'Sandpit site', emoji: '🚧', sky: ['#3fa8ec', '#a8dcfb', '#fff0cc'], fog: 0xf4ead2, hemi: [0xfff7e8, 0xe9cf96, 1.45], sun: [0xfff1d6, 2.5], rim: [0xcfe6ff, 1.3] },
-    { name: 'Brick yard', emoji: '🧱', sky: ['#6d8fd6', '#ffb27a', '#ffd9a0'], fog: 0xf6cfa4, hemi: [0xfff0dc, 0xd9a26a, 1.45], sun: [0xffcf98, 2.6], rim: [0xffc0a0, 1.3], tint: [0xff9a4a, 0.12] },
-    { name: 'Night site', emoji: '🔦', sky: ['#121c4e', '#283d8c', '#5465b8'], fog: 0x2c3d7e, hemi: [0xe2e0ff, 0x76689a, 1.6], sun: [0xfff0d6, 2.25], rim: [0x9fb8ff, 1.8], tint: [0xa8b8ff, 0.08], night: true },
+    { name: 'Sandpit site', emoji: '🚧', sky: ['#66b8ea', '#c2e6f7', '#fdf1d6'], fog: 0xe4eee0, hemi: [0xfffaf0, 0xe2cc9c, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
+    { name: 'Brick yard', emoji: '🧱', sky: ['#9db3e0', '#fbd3b4', '#ffe2b8'], fog: 0xf7dcc2, hemi: [0xfff2e2, 0xd6aa80, 1.35], sun: [0xffdfb8, 2.35], rim: [0xffd0b8, 1.1], tint: [0xff9a4a, 0.12] },
+    { name: 'Night site', emoji: '🔦', sky: ['#1d2962', '#3b4e98', '#6b7ac2'], fog: 0x4a5a9c, hemi: [0xe4e3ff, 0x82769e, 1.5], sun: [0xfff2dc, 2.1], rim: [0xa9bfff, 1.4], tint: [0xa8b8ff, 0.08], night: true },
   ],
 };
 // The world map (home overview): a sunny sea · a golden sunset · a starry night.
