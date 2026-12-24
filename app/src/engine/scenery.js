@@ -73,7 +73,7 @@ function propPart(kind, layer) {
 const _skyInk = new Map();
 function skyInk(th) {
   if (!_skyInk.has(th)) {
-    const m = new T.MeshBasicMaterial({ color: INK, side: T.BackSide, fog: false });
+    const m = new T.MeshBasicMaterial({ color: 0x7d7aa6, side: T.BackSide, fog: false });
     m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${th.toFixed(4)};`); };
     m.customProgramCacheKey = () => 'sky-ink' + th;
     m.userData.shared = true;
@@ -81,12 +81,15 @@ function skyInk(th) {
   }
   return _skyInk.get(th);
 }
-function natPart(kind, layer = 'skin', { tint = 0xffffff, outline = 0.03, unlit = false } = {}) {
+function natPart(kind, layer = 'skin', { tint = 0xffffff, outline = 0.03, unlit = false, sky = false } = {}) {
   const p = propPart(kind, layer);
   if (!p) return null;
   let m;
   if (unlit) {
     m = new T.Mesh(p.geometry, basic(tint, { vertexColors: true, fog: false }));
+    if (outline) { const o = new T.Mesh(p.geometry, skyInk(outline)); o.userData.outline = true; m.add(o); }
+  } else if (sky) { // clouds: lit, but no fog, no cast shadow and a soft sky-coloured line
+    m = new T.Mesh(p.geometry, toon(tint, { vertexColors: true, fog: false }));
     if (outline) { const o = new T.Mesh(p.geometry, skyInk(outline)); o.userData.outline = true; m.add(o); }
   } else m = mesh(p.geometry, tint, { outline, mat: toon(tint, { vertexColors: true }) });
   m.position.copy(p.pos); m.quaternion.copy(p.quat); m.scale.copy(p.scale);
@@ -101,6 +104,7 @@ export function makeMeadow({ ground = 0x8fdc6c, hills = [0x7cc95c, 0x6ab84f], gr
   const g = new T.Group();
   g.userData.anim = [];
   const floor = new T.Mesh(geo.cyl(40, 40, 1, 48), toon(ground));
+  floor.receiveShadow = true;
   floor.position.y = -0.5;
   g.add(floor);
   // hills sit behind the tree line (front edges at z <= -15.6) so no tree stands half-buried in one
@@ -246,12 +250,12 @@ export function makeSun(x, y, z, col = 0xfff1a0, { halo: hcol = 0xffffff, haloSi
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const x2 = c.getContext('2d');
     const r = x2.createRadialGradient(64, 64, 10, 64, 64, 64);
-    r.addColorStop(0, 'rgba(255,250,210,0.9)'); r.addColorStop(0.35, 'rgba(255,240,180,0.35)'); r.addColorStop(1, 'rgba(255,240,180,0)');
+    r.addColorStop(0, 'rgba(255,246,205,0.95)'); r.addColorStop(0.3, 'rgba(255,240,190,0.55)'); r.addColorStop(0.62, 'rgba(255,240,200,0.18)'); r.addColorStop(1, 'rgba(255,240,200,0)');
     x2.fillStyle = r; x2.fillRect(0, 0, 128, 128);
     haloTex = new T.CanvasTexture(c);
     haloTex.userData.shared = true;
   }
-  const halo = new T.Sprite(new T.SpriteMaterial({ map: haloTex, color: hcol, transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending }));
+  const halo = new T.Sprite(new T.SpriteMaterial({ map: haloTex, color: hcol, transparent: true, depthWrite: false, fog: false }));
   halo.scale.setScalar(haloSize);
   const toy = natPart('prop_scene_sun', 'skin', { tint: col, unlit: true, outline: 0.09 });
   if (toy) {
@@ -312,16 +316,19 @@ export function makeMoon(x, y, z, s = 1) {
 
 export function makeCloud(x, y, z, s = 1, col = 0xffffff) {
   const c = new T.Group();
-  const pm = natPart('prop_scene_cloud', ['skin', 'b', 'c'][natPick(3, x, y)], { tint: col, outline: 0.032 });
+  const pm = natPart('prop_scene_cloud', ['skin', 'b', 'c'][natPick(3, x, y)], { tint: col, outline: 0.032, sky: true });
   if (pm) c.add(pm);
   else for (const [dx, dy, r] of [[0, 0, 1.2], [1.2, -0.2, 0.9], [-1.2, -0.25, 0.85], [0.5, 0.6, 0.8]]) {
     const p = mesh(geo.sphere(r, 16, 12), col, { outline: 0.03 });
     p.position.set(dx, dy, 0);
     c.add(p);
   }
-  c.position.set(x, y, z);
-  c.scale.setScalar(s);
+  // Same place in the picture, but far behind the sun (z -44), so a drifting cloud never covers its smiling face.
+  const far = z < -30 ? -51 : -49 + (z + 24) * 0.12, k = (16 - far) / (16 - z);
+  c.position.set(x * k, 3.6 + (y - 3.6) * k, far);
+  c.scale.setScalar(s * k);
   c.userData.cloud = true;
+  c.userData.k = k;
   return c;
 }
 
@@ -759,8 +766,9 @@ function place(g, obj, x, y, z, ry = 0) { obj.position.set(x, y, z); obj.rotatio
 
 export function driftClouds(meadow, dt) {
   for (const c of meadow.userData.clouds || []) {
-    c.position.x += dt * 0.25;
-    if (c.position.x > 26) c.position.x = -26;
+    const k = c.userData.k || 1;
+    c.position.x += dt * 0.25 * k;
+    if (c.position.x > 26 * k) c.position.x = -26 * k;
   }
 }
 

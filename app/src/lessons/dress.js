@@ -19,7 +19,7 @@ import { input } from '../engine/input.js';
 import { sfx, hushEffects } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { project, setCamera, screenRadius } from '../engine/stage.js';
-import { mesh, geo } from '../engine/toon.js';
+import { mesh, geo, inkOutline } from '../engine/toon.js';
 import { Ease } from '../engine/tween.js';
 import { CLOTHES, SLOTS, PLANS, WEATHER, layerOf } from './dress-clothes.js';
 import { makeRoom, makeBubble, setBubble, makeGlow, makeRail, makeHanger, makeClip, HANGER, RAIL, WALL_Z, MIRROR } from './dress-room.js';
@@ -257,15 +257,10 @@ function mittenPair(p) {
 function hideInnerOutline(w) {
   w.traverse((o) => {
     if (!o.isSkinnedMesh || !o.userData.outline || o.userData.innerCut) return;
-    const src = o.material;
-    const th = parseFloat(String(src.customProgramCacheKey?.() || '').replace('skin-outline', '')) || 0.028;
-    const m = new T.MeshBasicMaterial({ color: src.color, side: T.BackSide });
-    m.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'varying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${th.toFixed(4)}; vRest = position;`);
-      sh.fragmentShader = 'varying vec3 vRest;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n if (abs(vRest.x) < 1.23 && vRest.y > 0.33 && vRest.y < 3.03 && vRest.z > -0.55 && vRest.z < 0.64) discard;\n if (vRest.z > 0.6 && abs(vRest.x) > 0.07 && abs(vRest.x) < 1.2 && vRest.y > 0.4 && vRest.y < 2.98) discard;');
-    };
-    m.customProgramCacheKey = () => 'wardrobe-outline' + th;
-    o.material = m;
+    o.material = inkOutline(o.material.userData.ink || 0.028, true, {
+      key: 'wardrobe-outline', head: 'varying vec3 vRest;', pass: 'vRest = position;',
+      cut: `if (abs(vRest.x) < 1.23 && vRest.y > 0.33 && vRest.y < 3.03 && vRest.z > -0.55 && vRest.z < 0.64) discard;
+ if (vRest.z > 0.6 && abs(vRest.x) > 0.07 && abs(vRest.x) < 1.2 && vRest.y > 0.4 && vRest.y < 2.98) discard;` });
     o.userData.innerCut = true;
   });
 }

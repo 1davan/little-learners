@@ -3,22 +3,73 @@ import * as T from '../three.js';
 
 export const INK = 0x3a2838; // warm dark plum, softer than black
 
-const grad = new T.DataTexture(new Uint8Array([120, 172, 222, 255]), 4, 1, T.RedFormat);
-grad.minFilter = grad.magFilter = T.NearestFilter;
+// Light ramp: three tones with SOFT steps. (Four hard steps used to print the triangles of every low-poly
+// model as blotchy facets; a soft step still reads as cel shading but follows the form.)
+const RAMP = 128;
+const rampData = new Uint8Array(RAMP);
+for (let i = 0; i < RAMP; i++) {
+  const x = i / (RAMP - 1);                       // 0 = facing away, 1 = facing the light (three maps n.l to 0..1)
+  const st = (e0, e1) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  rampData[i] = Math.round(255 * (0.40 + 0.33 * st(0.36, 0.60) + 0.27 * st(0.62, 0.92)));
+}
+const grad = new T.DataTexture(rampData, RAMP, 1, T.RedFormat);
+grad.minFilter = grad.magFilter = T.LinearFilter;
 grad.generateMipmaps = false;
 grad.needsUpdate = true;
 
 function shared(x) { x.userData.shared = true; return x; }
 
+// The house finish, added to every toon material: warm shadows (never grey), a soft sheen like painted vinyl,
+// a gentle sky rim, and a barely-there hand-painted mottle that sticks to the object.
+function finish(m) {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPaint;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = position;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vPaint;
+float pHash(vec3 p) { p = fract(p * 0.3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float pNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(pHash(i), pHash(i + vec3(1,0,0)), f.x), mix(pHash(i + vec3(0,1,0)), pHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(pHash(i + vec3(0,0,1)), pHash(i + vec3(1,0,1)), f.x), mix(pHash(i + vec3(0,1,1)), pHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`)
+      .replace('#include <opaque_fragment>', `{
+  vec3 N = normalize(normal), V = normalize(vViewPosition);
+  float nv = clamp(dot(N, V), 0.0, 1.0);
+  vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  float sky = clamp(dot(N, up) * 0.5 + 0.5, 0.0, 1.0);
+  // warm, saturated shade instead of grey
+  float lit = clamp(dot(outgoingLight, vec3(0.333)) / max(0.02, dot(diffuseColor.rgb, vec3(0.333))), 0.0, 1.0);
+  float shade = 1.0 - smoothstep(0.45, 0.95, lit);
+  vec3 satur = mix(vec3(dot(outgoingLight, vec3(0.299, 0.587, 0.114))), outgoingLight, 1.0 + 0.16 * shade);
+  outgoingLight = max(satur, 0.0) * mix(vec3(1.0), vec3(1.03, 0.975, 0.985), shade);
+  // sky rim + vinyl sheen
+  float rim = pow(1.0 - nv, 3.0) * sky;
+  outgoingLight += (diffuseColor.rgb * 0.55 + 0.10) * rim * 0.42;
+  vec3 H = normalize(normalize((viewMatrix * vec4(0.32, 0.78, 0.54, 0.0)).xyz) + V);
+  outgoingLight += vec3(1.0, 0.98, 0.94) * smoothstep(0.90, 1.0, dot(N, H)) * 0.075;
+  // hand-painted mottle: large soft clouds + a fine tooth
+  float mott = (pNoise(vPaint * 2.6) - 0.5) * 0.05 + (pNoise(vPaint * 21.0) - 0.5) * 0.022;
+  outgoingLight *= 1.0 + mott;
+}
+#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'll-finish-1';
+  m.clone = () => finish(new T.MeshToonMaterial().copy(m)); // a plain clone would lose the finish
+  return m;
+}
+
 const matCache = new Map();
 export function toon(color, opts = {}) {
   const key = color + '|' + JSON.stringify(opts);
-  if (!matCache.has(key)) matCache.set(key, shared(new T.MeshToonMaterial({ color, gradientMap: grad, ...opts })));
+  if (!matCache.has(key)) matCache.set(key, shared(finish(new T.MeshToonMaterial({ color, gradientMap: grad, ...opts }))));
   return matCache.get(key);
 }
 // Un-cached toon material (for things that fade or change colour individually).
 export function toonUnique(color, opts = {}) {
-  return new T.MeshToonMaterial({ color, gradientMap: grad, ...opts });
+  return finish(new T.MeshToonMaterial({ color, gradientMap: grad, ...opts }));
 }
 export const inkMat = shared(new T.MeshBasicMaterial({ color: INK }));
 const basicCache = new Map();
@@ -28,16 +79,31 @@ export function basic(color, opts = {}) {
   return basicCache.get(key);
 }
 
+// Ink outline. Thickness follows the camera (so a close-up isn't drawn with a marker pen and a far view isn't
+// hairline), and where the mesh carries painted colours the line is a deep shade of that colour, not flat black.
+// opts: { key, head, push, pass, cut } for games that trim a line: head = extra declarations (both shaders),
+// push = extra GLSL factor on the thickness, pass = extra vertex code, cut = extra fragment code (e.g. a discard).
+export function inkOutline(th, painted = false, { key = '', head = '', push = '1.0', pre = '', pass = '', cut = '', uniforms = null } = {}) {
+  const m = new T.MeshBasicMaterial({ color: painted ? 0xffffff : INK, side: T.BackSide, vertexColors: painted });
+  const ink = new T.Color(INK).toArray().map((v) => v.toFixed(4)).join(', ');
+  m.onBeforeCompile = (s) => {
+    if (uniforms) Object.assign(s.uniforms, uniforms);
+    s.vertexShader = head + '\n' + s.vertexShader.replace('#include <begin_vertex>', `
+float inkD = length((modelViewMatrix * vec4(position, 1.0)).xyz);
+${pre}
+vec3 transformed = position + normal * ${th.toFixed(4)} * clamp(inkD / 15.0, 0.42, 1.25) * (${push});
+${pass}`);
+    s.fragmentShader = (cut ? head + '\n' : '') + s.fragmentShader.replace('void main() {', 'void main() {\n' + cut);
+    if (painted) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `
+diffuseColor.rgb = mix(vec3(${ink}), vColor.rgb * vColor.rgb * 0.17, 0.6);`);
+  };
+  m.customProgramCacheKey = () => (key || (painted ? 'skin-outline' : 'ink-outline')) + th.toFixed(4);
+  m.userData.ink = th;
+  return m;
+}
 const outlineCache = new Map();
 function outlineMat(th) {
-  if (!outlineCache.has(th)) {
-    const m = new T.MeshBasicMaterial({ color: INK, side: T.BackSide });
-    m.onBeforeCompile = (s) => {
-      s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${th.toFixed(4)};`);
-    };
-    m.customProgramCacheKey = () => 'outline' + th;
-    outlineCache.set(th, shared(m));
-  }
+  if (!outlineCache.has(th)) outlineCache.set(th, shared(inkOutline(th)));
   return outlineCache.get(th);
 }
 const hullMat = shared(new T.MeshBasicMaterial({ color: INK, side: T.BackSide }));
@@ -63,6 +129,7 @@ export const geo = {
  */
 export function mesh(g, color, { outline = 0.035, hull = 0, mat = null } = {}) {
   const m = new T.Mesh(g, mat || toon(color));
+  m.castShadow = m.receiveShadow = true;
   if (hull) {
     const o = new T.Mesh(g, hullMat);
     o.scale.setScalar(hull);

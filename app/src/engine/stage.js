@@ -7,6 +7,10 @@ const canvas = document.getElementById('c');
 export const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 
+// One soft sun shadow: it grounds every character and toy. The first thing to go on a slow machine (autoQuality).
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+
 export const scene = new T.Scene();
 export const camera = new T.PerspectiveCamera(40, 1, 0.1, 300);
 export const CAM_HOME = { pos: new T.Vector3(0, 3.6, 16), look: new T.Vector3(0, 2.4, 0) };
@@ -53,8 +57,38 @@ function skyTexture([a, b, c3]) {
 const hemi = new T.HemisphereLight(0xfff7e8, 0x9fc28a, 1.45);
 scene.add(hemi);
 const sun = new T.DirectionalLight(0xfff1d6, 2.5);
-sun.position.set(5, 12, 9);
-scene.add(sun);
+const SUN_DIR = new T.Vector3(5, 12, 9);
+sun.position.copy(SUN_DIR);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 5;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.045;
+sun.shadow.intensity = 0.62;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 60;
+scene.add(sun, sun.target);
+// the shadow box follows what the camera is looking at, sized to the shot (sharp close up, wide when far)
+let shR = 0, shT = 0;
+// Anything toon-shaded catches the shadow (floors, tables, beds), however its game built it. Checked twice a second.
+function catchShadows() {
+  scene.traverse((o) => {
+    if (!o.isMesh || o.userData.sh || o.userData.outline) return;
+    o.userData.sh = 1;
+    const m = o.material;
+    if (m && m.isMeshToonMaterial && !m.transparent) o.receiveShadow = true;
+  });
+}
+function aimShadow() {
+  if (!sun.castShadow) return;
+  if (performance.now() - shT > 500) { shT = performance.now(); catchShadows(); }
+  const d = camera.position.distanceTo(look), r = Math.min(17, Math.max(7, d * 0.85));
+  sun.target.position.copy(look);
+  sun.position.copy(SUN_DIR).multiplyScalar(1.9).add(look);
+  if (Math.abs(r - shR) > 0.4) {
+    shR = r;
+    const c = sun.shadow.camera; c.left = c.bottom = -r; c.right = c.top = r; c.updateProjectionMatrix();
+  }
+}
 const rim = new T.DirectionalLight(0xcfe6ff, 1.3);
 rim.position.set(-7, 6, -9);
 scene.add(rim);
@@ -126,6 +160,7 @@ function loop() {
   camera.lookAt(look);
   camera.updateMatrixWorld();
   for (const f of beforeFns) f(dt, t);
+  aimShadow();
   renderer.render(scene, camera);
   if (snapReqs.length) takeSnaps(); // same task as the render, so the drawing buffer is still there
   for (const f of afterFns) f(dt, t);
@@ -140,7 +175,8 @@ function autoQuality(dt) {
   frameAvg = frameAvg * 0.95 + dt * 1000 * 0.05;
   if (frameAvg > 24 && prStep < PR.length - 1) {
     slowT += dt;
-    if (slowT > 3) { prStep++; quality.level = prStep; renderer.setPixelRatio(PR[prStep]); resize(); slowT = 0; frameAvg = 16; }
+    if (slowT > 3 && sun.castShadow && prStep >= 1) { sun.castShadow = false; slowT = 0; frameAvg = 16; } // drop the shadow pass before going blurry
+    else if (slowT > 3) { prStep++; quality.level = prStep; renderer.setPixelRatio(PR[prStep]); resize(); slowT = 0; frameAvg = 16; }
   } else slowT = Math.max(0, slowT - dt);
 }
 document.addEventListener('visibilitychange', () => { running = !document.hidden; clock.getDelta(); });

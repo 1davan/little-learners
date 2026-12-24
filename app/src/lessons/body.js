@@ -21,7 +21,7 @@ import { Ease } from '../engine/tween.js';
 import { GEAR, makeSet, makeToy } from './body-gear.js';
 import { physics } from '../engine/physics.js';
 import { project, screenRadius, setCamera, camera } from '../engine/stage.js';
-import { blobShadow } from '../engine/toon.js';
+import { blobShadow, inkOutline } from '../engine/toon.js';
 
 const SCALE = 2.15;
 const MAX_H = 5.2;                 // tallest a friend may stand (a bunny's or kitty's ears stay clear of the caption)
@@ -742,20 +742,16 @@ export default class BodyLesson extends Lesson {
     const arms = f.userData.arms || [];
     f.traverse((o) => {
       if (!o.isSkinnedMesh || !o.userData.outline || !o.skeleton) return;
-      const key = o.material?.customProgramCacheKey?.() || '';
-      const th = /outline/.test(key) ? parseFloat((key.match(/([\d.]+)$/) || [])[1]) : NaN;   // 'skin-outline0.032'
+      const th = o.material?.userData?.ink;
       if (!(th > 0)) return;
       const ia = o.skeleton.bones.indexOf(arms[0]), ib = o.skeleton.bones.indexOf(arms[1]);
       if (ia < 0 && ib < 0) return;
-      const m = new T.MeshBasicMaterial({ color: o.material.color, side: T.BackSide });
-      m.onBeforeCompile = (sh) => {
-        sh.uniforms.uInkK = k; sh.uniforms.uArmA = { value: ia }; sh.uniforms.uArmB = { value: ib };
-        sh.vertexShader = 'uniform float uInkK;\nuniform float uArmA;\nuniform float uArmB;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-          `float wa = 0.0;
-          for (int i = 0; i < 4; i++) { float si = skinIndex[i]; if (abs(si - uArmA) < 0.5 || abs(si - uArmB) < 0.5) wa += skinWeight[i]; }
-          vec3 transformed = position + normal * ${th.toFixed(4)} * (1.0 - 1.2 * uInkK * clamp(wa * 3.0, 0.0, 1.0));`);
-      };
-      m.customProgramCacheKey = () => 'armink' + th;
+      const m = inkOutline(th, true, {
+        key: 'armink', head: 'uniform float uInkK;\nuniform float uArmA;\nuniform float uArmB;',
+        uniforms: { uInkK: k, uArmA: { value: ia }, uArmB: { value: ib } },
+        pre: `float wa = 0.0;
+          for (int i = 0; i < 4; i++) { float si = skinIndex[i]; if (abs(si - uArmA) < 0.5 || abs(si - uArmB) < 0.5) wa += skinWeight[i]; }`,
+        push: '1.0 - 1.2 * uInkK * clamp(wa * 3.0, 0.0, 1.0)' });
       o.material = m;
     });
     return k;

@@ -7,7 +7,7 @@
 import * as T from '../three.js';
 import { GLTFLoader } from '../../vendor/addons/GLTFLoader.js';
 import { clone as skClone } from '../../vendor/addons/SkeletonUtils.js';
-import { toon, toonUnique, INK } from './toon.js';
+import { toon, toonUnique, inkOutline } from './toon.js';
 import { makeFace } from './faces.js';
 import { scene, onFrame, onBeforeRender, onAfterRender, camera } from './stage.js';
 
@@ -32,14 +32,32 @@ export function creatureKinds() { return [...templates.keys()]; }
 const skinMat = toon(0xffffff, { vertexColors: true });
 const outlineMats = new Map();
 function outlineMat(th) {
-  if (!outlineMats.has(th)) {
-    const m = new T.MeshBasicMaterial({ color: INK, side: T.BackSide });
-    m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${th.toFixed(4)};`); };
-    m.customProgramCacheKey = () => 'skin-outline' + th;
-    m.userData.shared = true;
-    outlineMats.set(th, m);
-  }
+  if (!outlineMats.has(th)) { const m = inkOutline(th, true); m.userData.shared = true; outlineMats.set(th, m); }
   return outlineMats.get(th);
+}
+
+// Outlines are pushed out along normals. At a hard edge a vertex is split into copies with different normals, so
+// the push tears the ink open there. Give those few models an outline geometry whose normals are averaged.
+function outlineGeo(geo) {
+  if (geo.userData.ink) return geo.userData.ink;
+  const P = geo.attributes.position, N = geo.attributes.normal, sum = new Map(), keys = new Array(P.count);
+  let split = false;
+  for (let i = 0; i < P.count; i++) {
+    const k = Math.round(P.getX(i) * 5e3) + ',' + Math.round(P.getY(i) * 5e3) + ',' + Math.round(P.getZ(i) * 5e3);
+    keys[i] = k;
+    const a = sum.get(k);
+    if (!a) sum.set(k, [N.getX(i), N.getY(i), N.getZ(i)]);
+    else { if (a[0] * N.getX(i) + a[1] * N.getY(i) + a[2] * N.getZ(i) < 0.97 * Math.hypot(...a)) split = true; a[0] += N.getX(i); a[1] += N.getY(i); a[2] += N.getZ(i); }
+  }
+  if (!split) return (geo.userData.ink = geo);
+  const g = new T.BufferGeometry();
+  for (const [k, v] of Object.entries(geo.attributes)) if (k !== 'normal') g.setAttribute(k, v);
+  g.setIndex(geo.index);
+  const n = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) { const a = sum.get(keys[i]), l = Math.hypot(...a) || 1; n[i * 3] = a[0] / l; n[i * 3 + 1] = a[1] / l; n[i * 3 + 2] = a[2] / l; }
+  g.setAttribute('normal', new T.BufferAttribute(n, 3));
+  g.userData.shared = true;
+  return (geo.userData.ink = g);
 }
 
 function prepare(root, kind) {
@@ -48,6 +66,7 @@ function prepare(root, kind) {
   root.traverse((o) => {
     if (o.isMesh) {
       o.material = skinMat;
+      o.castShadow = o.receiveShadow = true;
       o.geometry.userData.shared = true;
       o.frustumCulled = false; // skinned bounds don't follow bones
     }
@@ -74,7 +93,7 @@ export function makeCreature(kind) {
   const layers = {};
   const th = (tpl.userData.outline ?? 0.028);
   for (const m of skins) {
-    const ol = new T.SkinnedMesh(m.geometry, outlineMat(m === skin ? th : th * 0.8));
+    const ol = new T.SkinnedMesh(outlineGeo(m.geometry), outlineMat(m === skin ? th : th * 0.8));
     ol.bind(m.skeleton, m.bindMatrix);
     ol.frustumCulled = false;
     ol.userData.outline = true;
@@ -244,8 +263,9 @@ export function garmentProp(kind, name) {
   tpl.updateMatrixWorld(true);
   const g = new T.Group();
   const m = new T.Mesh(src.geometry, skinMat);
+  m.castShadow = m.receiveShadow = true;
   m.applyMatrix4(src.matrixWorld); // bind pose = rest pose
-  const ol = new T.Mesh(src.geometry, outlineMat(0.02));
+  const ol = new T.Mesh(outlineGeo(src.geometry), outlineMat(0.02));
   ol.applyMatrix4(src.matrixWorld);
   ol.userData.outline = true;
   const inner = new T.Group(); inner.add(m, ol);

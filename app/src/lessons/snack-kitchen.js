@@ -3,7 +3,7 @@
 // prop (tools/blender/creatures/prop_kitchen.py); the walls and floor are painted canvases.
 // Three looks: L1 sunny morning (mint), L2 bright day (butter yellow), L3 rainy evening (lilac, rain on the window).
 import * as T from '../three.js';
-import { basic, geo } from '../engine/toon.js';
+import { basic, geo, inkOutline } from '../engine/toon.js';
 import { scMesh, scProp } from '../engine/scenery.js';
 import { propModel } from '../engine/prop-models.js';
 import { prop } from './view-tools.js';
@@ -109,15 +109,9 @@ function skyTex(L) {
 function hideInnerInk(w) {
   w.traverse((o) => {
     if (!o.isSkinnedMesh || !o.userData.outline || o.userData.innerCut) return;
-    const src = o.material;
-    const th = parseFloat(String(src.customProgramCacheKey?.() || '').replace('skin-outline', '')) || 0.024;
-    const m = new T.MeshBasicMaterial({ color: src.color, side: T.BackSide });
-    m.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'varying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${th.toFixed(4)}; vRest = position;`);
-      sh.fragmentShader = 'varying vec3 vRest;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n if (abs(vRest.x) < 0.85 && vRest.y > 0.47 && vRest.y < 3.87 && vRest.z > -0.64 && vRest.z < 0.56) discard;');
-    };
-    m.customProgramCacheKey = () => 'fridge-outline' + th;
-    o.material = m;
+    o.material = inkOutline(o.material.userData.ink || 0.024, true, {
+      key: 'fridge-outline', head: 'varying vec3 vRest;', pass: 'vRest = position;',
+      cut: 'if (abs(vRest.x) < 0.85 && vRest.y > 0.47 && vRest.y < 3.87 && vRest.z > -0.64 && vRest.z < 0.56) discard;' });
     o.userData.innerCut = true;
   });
 }

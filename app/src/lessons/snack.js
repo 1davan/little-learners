@@ -25,7 +25,7 @@ import { fx } from '../engine/fx.js';
 import { project, setCamera, camera, getLook } from '../engine/stage.js';
 import { physics } from '../engine/physics.js';
 import { Ease } from '../engine/tween.js';
-import { toon, geo } from '../engine/toon.js';
+import { toon, geo, inkOutline } from '../engine/toon.js';
 import { FOOD, GROUPS, PLANS, NUM_COL, makeFood } from './snack-foods.js';
 import {
   makeKitchen, makePlate, fitBehindCounter, propBack, COUNTER_BACK, SINK, BASIN_FLOOR, PLATE, BOWL, BOWL_IN, BOARD, FRIDGE,
@@ -263,17 +263,9 @@ export default class SnackLesson extends Lesson {
     const cache = (SnackLesson._ink ||= new Map());
     f.traverse((m) => {
       if (!m.isMesh || !m.material || m.material.side !== T.BackSide) return;
-      const key = String(m.material.customProgramCacheKey?.() || '');
-      const th = parseFloat(key.replace('skin-outline', ''));
-      if (!/^skin-outline/.test(key) || !(th > 0)) return;
-      const t2 = +(th * 0.7).toFixed(4);
-      if (!cache.has(t2)) {
-        const mat = new T.MeshBasicMaterial({ color: m.material.color, side: T.BackSide });
-        mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${t2.toFixed(4)};`); };
-        mat.customProgramCacheKey = () => 'skin-outline' + t2;
-        mat.userData.shared = true;
-        cache.set(t2, mat);
-      }
+      if (!/^skin-outline/.test(String(m.material.customProgramCacheKey?.() || ''))) return;
+      const t2 = +(m.material.userData.ink * 0.7).toFixed(4);
+      if (!cache.has(t2)) { const mat = inkOutline(t2, true); mat.userData.shared = true; cache.set(t2, mat); }
       m.material = cache.get(t2);
     });
   }
