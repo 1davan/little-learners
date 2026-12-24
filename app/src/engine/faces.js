@@ -87,10 +87,10 @@ function tearGeo() {
 // eye: [w, h] size, lid (1.2 = wide open, lower = the lid rests on the eye), tilt (+ = inner corner down, cross)
 // arc: 1 = eyes shut in happy arcs. All as fractions of the face radius (eyes: of the eye).
 const FACE = {
-  happy: { w: 0.19, c: 0.135, up: 0, dn: 0, eye: [1, 1], cheeks: 1 },
+  happy: { w: 0.205, c: 0.15, up: 0, dn: 0, eye: [1, 1], cheeks: 1 },
   calm: { w: 0.165, c: 0.095, up: 0, dn: 0, eye: [1, 1], cheeks: 0 },
   joy: { w: 0.25, c: 0.085, up: 0, dn: 0.235, eye: [1, 1], arc: 1, cheeks: 1.1 },
-  sad: { w: 0.135, c: -0.095, up: 0, dn: 0, rot: -0.46, y: 0.02, bend: 0.5, on: 1, eye: [1, 0.96], lid: 0.86, tilt: -0.34, cheeks: 0, tears: 1, quiver: 1 },
+  sad: { w: 0.15, c: -0.11, up: 0, dn: 0, rot: -0.46, y: 0.02, bend: 0.5, on: 1, eye: [1, 0.96], lid: 0.86, tilt: -0.34, cheeks: 0, tears: 1, quiver: 1 },
   angry: { w: 0.15, c: -0.06, up: 0, dn: 0, rot: 0.52, y: -0.05, bend: -0.45, on: 1.15, eye: [1.04, 1], lid: 0.52, tilt: 0.5, cheeks: 0 },
   scared: { w: 0.085, c: -0.01, up: 0.05, dn: 0.085, rot: -0.3, y: 0.15, bend: 0.7, on: 0.9, eye: [1.28, 1.3], cheeks: 0, quiver: 0.6 },
   // small acting beats used by the tap reactions
@@ -332,7 +332,7 @@ function pose(f, dt, t) {
     const grow = smooth(0, 0.3, q) * (1 - smooth(0.88, 1, q)), run = smooth(0.24, 1, q);
     const ex = p.eyes[s < 0 ? 0 : 1].position;
     const x = ex.x + s * (p.eyeR * 0.55 + run * 0.05 * R), y = ex.y - p.eyeR * 0.95 - run * 0.3 * R;
-    const k = 0.7 * p.eyeR * Math.max(0.001, grow * p.wet);
+    const k = 0.85 * p.eyeR * Math.max(0.001, grow * p.wet);
     r.scale.set(k, k * (1 + 0.25 * Math.sin(run * Math.PI)), k * 0.7);
     r.position.set(x, y, p.surf(x, y) + k * 0.35);
   }
@@ -388,7 +388,7 @@ function drawEye(p, e, i, wide, open, gx, gy) {
     let y = b * round;
     y = Math.min(y, Math.max(lidAt(a), -round));
     if (arc > 0) y = Math.max(y, Math.min(-1 + 1.7 * arc + 0.3 * (1 - a * a) - 0.2, round)); // a smile pushes the cheek up from below
-    const lash = b * 0.2 * p.bold * Math.pow(Math.max(0, 1 - a ** 6), 0.5) * (0.72 + 0.28 * round);
+    const lash = b * 0.23 * p.bold * Math.pow(Math.max(0, 1 - a ** 6), 0.5) * (0.72 + 0.28 * round);
     const Y = mix(y * H, lash * r + line(a), shut);
     const dome = Math.sqrt(Math.max(0, 1 - b * b)) * mix(round, Math.max(0, 1 - a ** 8), shut) * mix(0.42, 0.16, shut) * r;
     const x = cx + a * W, yy = cy + Y;
@@ -427,7 +427,7 @@ function drawBrow(p, b, on, v) {
 
 function drawMouth(p, w, c, up, dn) {
   const R = p.R, M = p.smile.position, open = smooth(0.02, 0.12, up + dn);
-  const t = mix(0.037, 0.024, open) * p.bold;
+  const t = mix(0.042, 0.025, open) * p.bold;
   w *= 1 + (p.bold - 1) * 0.4 * (1 - open); c *= p.bold;
   const mid = (a) => c * Math.abs(a) ** 2.2 - c * 0.35;
   const base = (x, y) => p.surf(M.x + x, M.y + y) - p.surf(M.x, M.y);
