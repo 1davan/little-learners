@@ -36,6 +36,8 @@ width, when wider than tall) for a 2 x 2 word card, outline 0.026 (over 1.5 tall
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded, star_poly, circle_poly, TAU
+import crisp
+crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from mathutils import Vector, Matrix
 import bpy, bmesh
 

@@ -23,6 +23,8 @@ import sys, os, math, random
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from kit import Prop, rounded, circle_poly, star_poly
+import crisp
+crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from mathutils import Vector, Matrix
 
 ONLY = [s for s in os.environ.get('ONLY', '').split(',') if s]

@@ -36,6 +36,8 @@ extras: outline, fit (card height), wide (card width).
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded, circle_poly, star_poly, rot_m
+import crisp
+crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from mathutils import Vector
 
 ONLY = [s for s in os.environ.get('ONLY', '').split(',') if s]
