@@ -1,6 +1,12 @@
 // Dev tool: launches the app in Electron, runs a script of steps, saves screenshots.
 // usage: npx electron tools/snap.js <outdir> <stepsfile.json>
 const { app, BrowserWindow, protocol, net } = require('electron');
+// Runs unseen: no window, no Dock icon, never takes focus, and a crash prints and quits instead of showing a box.
+// Set SHOW=1 to watch it.
+const SHOW = !!process.env.SHOW;
+const die = (e) => { console.error('SNAP FAILED:', e && e.stack || e); app.exit(1); };
+process.on('uncaughtException', die); process.on('unhandledRejection', die);
+if (!SHOW && process.platform === 'darwin') { try { app.setActivationPolicy('accessory'); app.dock.hide(); } catch (e) { /* older electron */ } }
 const { pathToFileURL } = require('url');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const path = require('path');
@@ -16,7 +22,7 @@ app.whenReady().then(async () => {
     try { return await net.fetch(pathToFileURL(f).toString()); } catch (e) { console.error('MISSING', f); return new Response('missing', { status: 404 }); }
   });
   fs.mkdirSync(out, { recursive: true });
-  const win = new BrowserWindow({ width: 1280, height: 800, show: true, webPreferences: { backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: +process.env.W || 1280, height: +process.env.H || 800, show: SHOW, focusable: SHOW, skipTaskbar: true, webPreferences: { backgroundThrottling: false } });
   const logs = [];
   win.webContents.on('console-message', (_e, level, msg, line, src) => logs.push(`[${level}] ${msg} (${src}:${line})`));
   await win.loadURL('app://local/index.html');
