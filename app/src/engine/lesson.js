@@ -407,7 +407,7 @@ export class Lesson {
     } else if (u.wings) {
       // one clap of the wings
       const w = u.wings, r0 = w.map((x) => x.rotation.z);
-      s.wait(0.2).then(() => s.anim(0.45, (_, p) => { const k = Math.sin(p * Math.PI); w.forEach((x, i) => (x.rotation.z = r0[i] + (i ? 1 : -1) * k * 0.7)); })).then(() => w.forEach((x, i) => (x.rotation.z = r0[i])));
+      s.wait(0.2).then(() => s.anim(0.45, (_, p) => { const k = Math.sin(p * Math.PI); w.forEach((x, i) => (x.rotation.z = r0[i] + (i ? -1 : 1) * k * 0.7)); })).then(() => w.forEach((x, i) => (x.rotation.z = r0[i])));
     }
   }
   // The OLD loud celebration (Pip dances, hops, flaps or cartwheels). Only used with success(..., { cheer: true }).
@@ -418,7 +418,7 @@ export class Lesson {
     else if (m === 1) hop(s, pip, 0.9, 0.45, { sound: true }).then(() => hop(s, pip, 0.5, 0.35));
     else if (m === 2) {
       const w = pip.userData.wings, r0 = w.map((x) => x.rotation.z);
-      s.anim(0.8, (_, p) => { w.forEach((x, i) => (x.rotation.z = r0[i] + (i ? 1 : -1) * Math.abs(Math.sin(p * Math.PI * 4)) * 1.1)); }).then(() => w.forEach((x, i) => (x.rotation.z = r0[i])));
+      s.anim(0.8, (_, p) => { w.forEach((x, i) => (x.rotation.z = r0[i] + (i ? -1 : 1) * Math.abs(Math.sin(p * Math.PI * 4)) * 1.1)); }).then(() => w.forEach((x, i) => (x.rotation.z = r0[i])));
       hop(s, pip, 0.4, 0.35);
     } else {
       // a cartwheel spin around Pip's middle, in the picture plane (never swings toward the camera)
