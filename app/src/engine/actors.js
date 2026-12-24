@@ -1,6 +1,4 @@
-// Characters built from primitives: Pip the chick and animal friends with expressive faces.
-import * as T from '../three.js';
-import { mesh, geo, ink, blobShadow, toon, basic } from './toon.js';
+// The cast (Pip and the animal friends) and the animations every game shares.
 import { Ease } from './tween.js';
 import { sfx } from './audio.js';
 

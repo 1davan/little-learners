@@ -35,9 +35,9 @@ function indexFor(nu, nv) {
       const p = j * (nu + 1) + i, q = p + nu + 1;
       ix.push(p, p + 1, q + 1, p, q + 1, q);
     }
-    patchIndex.set(key, new T.BufferAttribute(new Uint16Array(ix), 1));
+    patchIndex.set(key, new Uint16Array(ix));
   }
-  return patchIndex.get(key);
+  return new T.BufferAttribute(patchIndex.get(key), 1); // each patch owns its buffer, so disposing one never touches another
 }
 function patch(nu, nv, mat, { colors = false, normals = false } = {}) {
   const g = new T.BufferGeometry(), n = (nu + 1) * (nv + 1);
@@ -88,7 +88,7 @@ function tearGeo() {
 // arc: 1 = eyes shut in happy arcs. All as fractions of the face radius (eyes: of the eye).
 const FACE = {
   happy: { w: 0.19, c: 0.135, up: 0, dn: 0, eye: [1, 1], cheeks: 1 },
-  calm: { w: 0.15, c: 0.075, up: 0, dn: 0, eye: [1, 1], cheeks: 0 },
+  calm: { w: 0.165, c: 0.095, up: 0, dn: 0, eye: [1, 1], cheeks: 0 },
   joy: { w: 0.25, c: 0.085, up: 0, dn: 0.235, eye: [1, 1], arc: 1, cheeks: 1.1 },
   sad: { w: 0.135, c: -0.095, up: 0, dn: 0, rot: -0.46, y: 0.02, bend: 0.5, on: 1, eye: [1, 0.96], lid: 0.86, tilt: -0.34, cheeks: 0, tears: 1, quiver: 1 },
   angry: { w: 0.15, c: -0.06, up: 0, dn: 0, rot: 0.52, y: -0.05, bend: -0.45, on: 1.15, eye: [1.04, 1], lid: 0.52, tilt: 0.5, cheeks: 0 },
@@ -97,7 +97,7 @@ const FACE = {
   surprise: { w: 0.09, c: 0, up: 0.075, dn: 0.1, rot: -0.08, y: 0.17, bend: 1, on: 0.8, eye: [1.2, 1.24], cheeks: 1 },
   shy: { w: 0.11, c: 0.07, up: 0, dn: 0, rot: -0.2, y: 0.1, bend: 0.8, on: 0, eye: [1, 1], lid: 0.78, tilt: -0.35, cheeks: 1.6 },
   yawn: { w: 0.13, c: 0, up: 0.1, dn: 0.17, rot: -0.2, y: 0.12, bend: 0.8, on: 0.7, eye: [1, 0.05], cheeks: 1 },
-  sleepy: { w: 0.11, c: 0.045, up: 0, dn: 0, eye: [1, 1], lid: 0.2, cheeks: 1 },
+  sleepy: { w: 0.11, c: 0.045, up: 0, dn: 0, eye: [1, 1], lid: 0.3, tilt: -0.4, cheeks: 1 },
   sleep: { w: 0.085, c: 0.05, up: 0, dn: 0, eye: [1, 0.05], cheeks: 1 },
 };
 const PARAMS = ['w', 'c', 'up', 'dn', 'rot', 'y', 'bend', 'on', 'lid', 'tilt', 'arc', 'cheeks'];
@@ -128,7 +128,8 @@ export function makeFace(R, { mouth = true, noseColor = null, eyeX = 0.36, eyeY 
   const ball = (x, y) => Math.sqrt(Math.max(0.09 * R * R, R * R - x * x - y * y));
   const surf = surface || ball;
   const eyeR = 0.14 * R * eyeSize;
-  const p = { eyes: [], brows: [], tears: [], cheeks: [], R, eyeR, surf };
+  // faces on things (letters, puzzle pieces, the sun) are small on screen: a bolder line and a wider mouth
+  const p = { eyes: [], brows: [], tears: [], cheeks: [], R, eyeR, surf, bold: surface ? 1 : 1.32 };
   for (const s of [-1, 1]) {
     const x = s * eyeX * R, y = eyeY * R;
     // the socket is what games scale and turn; the drawn eye inside reads that as "how open" and "looking where"
@@ -374,19 +375,20 @@ function gaze(f, p, dt, snap) {
 function drawEye(p, e, i, wide, open, gx, gy) {
   const v = p.v, u = e.userData, r = p.eyeR, s = u.s;
   const arc = clamp(v.arc, 0, 1);
-  const o = clamp(open, 0, 1) * (1 - arc), tall = Math.max(1, open);
-  const shut = 1 - smooth(0.08, 0.36, o);
+  const o = clamp(open, 0, 1), tall = Math.max(1, open);
+  const shut = Math.max(1 - smooth(0.08, 0.36, o), smooth(0.45, 0.85, arc));
   if (!changed(p, 'e' + i, wide, o, tall, shut, gx * 0.4, gy * 0.4, v.lid, v.tilt, arc)) return;
   const bend = mix(-0.75, 1, arc);
   const W = r * wide * mix(0.97, 1.1, shut), H = r * tall * 1.06;
   const cx = e.position.x + gx * r * 0.3 * (1 - shut * 0.6), cy = e.position.y + gy * r * 0.24 * (1 - shut);
-  const lidAt = (a) => Math.min(-1 + 2 * o + 0.1 * (1 - a * a), v.lid + v.tilt * a * s + 0.08 * (1 - a * a));
+  const lidAt = (a) => Math.min(-1 + 2 * o + 0.26 * (1 - a * a), v.lid + v.tilt * a * s + 0.08 * (1 - a * a));
   const line = (a) => shut * (bend * 0.46 * (1 - a * a) - bend * 0.2 - (1 - arc) * 0.2) * r;
   shape(u.d, (a, b, P, K) => {
     const round = Math.sqrt(Math.max(0, 1 - a * a));
     let y = b * round;
     y = Math.min(y, Math.max(lidAt(a), -round));
-    const lash = b * 0.2 * Math.pow(Math.max(0, 1 - a ** 6), 0.5) * (0.72 + 0.28 * round);
+    if (arc > 0) y = Math.max(y, Math.min(-1 + 1.7 * arc + 0.3 * (1 - a * a) - 0.2, round)); // a smile pushes the cheek up from below
+    const lash = b * 0.2 * p.bold * Math.pow(Math.max(0, 1 - a ** 6), 0.5) * (0.72 + 0.28 * round);
     const Y = mix(y * H, lash * r + line(a), shut);
     const dome = Math.sqrt(Math.max(0, 1 - b * b)) * mix(round, Math.max(0, 1 - a ** 8), shut) * mix(0.42, 0.16, shut) * r;
     const x = cx + a * W, yy = cy + Y;
@@ -399,7 +401,7 @@ function drawEye(p, e, i, wide, open, gx, gy) {
   const place = (m, ax, ay, size) => {
     const a = clamp(ax - gx * 0.14, -0.7, 0.7), top = lidAt(a);
     const b = Math.min(clamp(ay - gy * 0.12, -0.7, 0.7), top - size * 1.1);
-    const k = (1 - smooth(0.2, 0.75, shut)) * smooth(-0.75, -0.2, top - size);
+    const k = (1 - smooth(0.02, 0.3, shut)) * smooth(-0.75, -0.2, top - size) * (1 - smooth(0.05, 0.4, arc));
     m.visible = k > 0.05;
     const x = cx + a * W, y = cy + b * H, dome = Math.sqrt(Math.max(0, 1 - a * a - b * b)) * 0.42 * r;
     m.position.set(x - e.position.x, y - e.position.y, p.surf(x, y) - e.position.z + dome + 0.012 * p.R);
@@ -425,7 +427,8 @@ function drawBrow(p, b, on, v) {
 
 function drawMouth(p, w, c, up, dn) {
   const R = p.R, M = p.smile.position, open = smooth(0.02, 0.12, up + dn);
-  const t = mix(0.037, 0.024, open);
+  const t = mix(0.037, 0.024, open) * p.bold;
+  w *= 1 + (p.bold - 1) * 0.4 * (1 - open); c *= p.bold;
   const mid = (a) => c * Math.abs(a) ** 2.2 - c * 0.35;
   const base = (x, y) => p.surf(M.x + x, M.y + y) - p.surf(M.x, M.y);
   const upper = (a) => mid(a) + up * Math.sqrt(Math.max(0, 1 - a * a)), lower = (a) => mid(a) - dn * Math.sqrt(Math.max(0, 1 - a * a));

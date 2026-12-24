@@ -553,7 +553,7 @@ function animate(g, dt, t, now) {
   const ax = clamp(_dir.x, -30, 30), az = clamp(_dir.z, -30, 30);
 
   // the body is a weight on springy legs: it lags as they set off, tips forward as they stop, then settles
-  const lean = clamp(_lv.z * 0.03, -0.13, 0.15) * w, bank = clamp(-_lv.x * 0.022, -0.1, 0.1) * w + clamp(turning * 0.012, -0.05, 0.05);
+  const lean = clamp(_lv.z * 0.03, -0.13, 0.15) * w, bank = clamp(-_lv.x * 0.014, -0.06, 0.06) * w + clamp(turning * 0.012, -0.05, 0.05);
   spring(m, 'tx', 'txV', lean - az * 0.0055, 13 * who.tempo ** 0.5, 0.42, h);
   spring(m, 'tz', 'tzV', bank + ax * 0.0055, 13 * who.tempo ** 0.5, 0.42, h);
   spring(m, 'sq', 'sqV', 0, 17 * who.tempo ** 0.5, 0.36, h);
