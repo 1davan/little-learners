@@ -36,6 +36,9 @@ width, when wider than tall) for a 2 x 2 word card, outline 0.026 (over 1.5 tall
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded, star_poly, circle_poly, TAU
+import crisp
+from crisp import exact, tiles, ellip, blade, poly_gap
+crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from mathutils import Vector, Matrix
 import bpy, bmesh
 
@@ -338,9 +341,7 @@ def bottle():
     p.lathe(prof, seg=48)
     p.paint_fn(lambda q, n: q.y > MILK, SKY)
     rw = lambda y: prof_r(prof, y)
-    # glint: a white pill on the see-through part, upper left
-    p.rlayer('glint', WHITE)
-    p.sticker(rrect(0.04, 0.1, 0.039, 4), 0.8, rw, thick=0.034, ang=math.radians(-38), lift=0.004)
+    p.paint_fn(lambda q, n: MILK - 0.035 < q.y <= MILK + 0.012 * math.sin(5 * math.atan2(q.x, q.z)), 0xffffff)   # the milk's lit edge
     # measure lines on the milk, right front
     p.rlayer('marks', BLUE)
     for y, w in ((0.2, 0.08), (0.34, 0.13), (0.48, 0.08)):
@@ -401,17 +402,12 @@ def spoon():
         d = Dl(q)
         r = math.hypot(d.x, d.z)
         return d.y > -0.06 + 0.15 * (r / 0.3) ** 2 + 0.035 and r < 0.27, d, r
-    def glint(q, n):
-        ok, d, r = dish_in(q)
-        a = math.degrees(math.atan2(d.x, -d.z))
-        return ok and 0.13 < r < 0.2 and -95 < a < -30
     def shadow(q, n):
         ok, d, r = dish_in(q)
         a = math.degrees(math.atan2(d.x, -d.z))
         return ok and r > 0.195 and abs(a) < 75
     p.paint_fn(lambda q, n: dish_in(q)[0], lt(GREY, 0.18))
     p.paint_fn(shadow, dk(GREY, 0.1))
-    p.paint_fn(glint, WHITE)
     p.ground(-0.015)
     finish(p, 1.48, outline=0.018)
 
@@ -433,8 +429,6 @@ def fork():
             t = k / 4
             p.bl((x * (1 - 0.06 * t), 0.98 + 0.36 * t, 0), (0.068, 0.068, 0.06), group='pr%d' % i, lean=LEAN)
     p.paint_fn(lambda q, n: L(q).y < 0.7, GREEN)
-    # metal band: a white glint down the left prong and across the head
-    p.paint_fn(lambda q, n: n.z > 0.35 and -PX - 0.035 < L(q).x < -PX + 0.005 and 1.0 < L(q).y < 1.3, WHITE)
     p.ground(-0.014)
     finish(p, 1.5, outline=0.018)
 
@@ -445,8 +439,7 @@ def kettle():
     prof = rounded([(0, 0), (0.5, 0), (0.6, 0.1), (0.67, 0.35), (0.62, 0.6), (0.45, 0.78), (0.3, 0.86), (0, 0.86)], 0.09, n=4)
     p.lathe(prof, seg=56)
     p.paint_fn(lambda q, n: q.y < 0.07, dk(RED, 0.25))
-    # a lighter crescent glint on the upper left belly
-    p.paint_fn(lambda q, n: n.z > 0.2 and -0.52 < q.x < -0.3 and 0.4 < q.y < 0.62 and (q.x + 0.3) ** 2 / 0.05 + (q.y - 0.36) ** 2 / 0.09 > 0.8, lt(RED, 0.35))
+    p.paint_fn(lambda q, n: 0.13 < q.y < 0.19, lt(RED, 0.75))          # a cream line round the foot
     # lid + ball knob
     p.layer('lid', base=dk(RED, 0.12), target_faces=300, voxel=0.01)
     p.lathe(rounded([(0, 0.82), (0.34, 0.82), (0.335, 0.88), (0.22, 0.95), (0, 0.97)], 0.03, n=2), seg=48)
@@ -468,10 +461,10 @@ def kettle():
     p.layer('lugs', base=GREY, target_faces=160, voxel=0.008)
     for s in (-1, 1):
         p.blob((s * 0.38, 0.78, 0), (0.1, 0.08, 0.1), group='lug%d' % (s + 1))
-    # a puff of steam (bone 'steam')
-    p.layer('steam', base=WHITE, target_faces=260, voxel=0.011)
-    for c, r in (((1.0, 0.98, 0), 0.1), ((0.96, 1.13, 0), 0.13), ((1.08, 1.27, 0), 0.11), ((1.12, 1.12, 0), 0.08)):
-        p.blob(c, (r, r * 0.9, r * 0.85), group='steam')
+    # one fat curl of steam rising from the spout (bone 'steam')
+    p.layer('steam', base=WHITE, target_faces=420, voxel=0.011)
+    pts = [(0.98 + 0.06 * u + 0.075 * math.sin(u * 2.2 * math.pi), 0.95 + 0.5 * u, 0) for u in [i / 18 for i in range(19)]]
+    p.tube(pts, [max(0.014, 0.078 * math.sin(math.pi * (0.1 + 0.84 * i / 18)) ** 0.75) for i in range(19)], rseg=12)
     p.layer('skin')
     issteam = lambda q: q.x > 0.78 and q.y > 0.9
     p.bone('body', (0, 0, 0), (0, 1.0, 0), region=lambda q: not issteam(q))
@@ -573,8 +566,8 @@ def phone():
     SM = PM @ Tr(0, H2, 0)
     p.rlayer('screen', SKY)
     softsq(p, 0.335, 0.63, 0.12, 0.02, SM @ Tr(0, 0, 0.068))
-    p.rlayer('glint', WHITE)
-    pill(p, 0.028, 0.1, 0.012, SM @ Tr(0.23, 0.48, 0.09) @ Rz(-35), n=2)
+    p.rlayer('speaker', GREY)
+    pill(p, 0.09, 0.018, 0.012, SM @ Tr(0, 0.665, 0.07), n=2)
     # 3 x 3 app squares
     p.rlayer('apps', RED)
     COLS = [[RED, ORANGE, YELLOW], [PURPLE, BLUE, PINK], [PINK, YELLOW, ORANGE]]
@@ -636,24 +629,30 @@ def torch():
 
 def broom():
     LEAN = -10
-    p = HProp('prop_word_broom', base=YELLOW, target_faces=800, voxel=0.011, smooth=3)
+    p = HProp('prop_word_broom', base=0xf2bd4a, target_faces=2300, voxel=0.011, smooth=3)
     M = Rz(LEAN)
     p.M = M
     L = loc_fn(M)
-    # bristle fan: two rows of chunky strands, bundled at the top
-    NS = 7
-    for row, (z, dy, off) in enumerate(((0.07, 0.0, 0.0), (-0.07, 0.04, 0.5))):
-        for i in range(NS - row):
-            u = (i + off) / (NS - 1) * 2 - 1
-            top = (u * 0.15, 0.95, z * 0.6)
-            bot = (u * 0.57, 0.08 + dy, z)
-            for k in range(7):
-                t = k / 6
-                pos = Vector(top).lerp(Vector(bot), t)
-                r = 0.085 - 0.014 * t
-                p.bl(tuple(pos), (r, r, r), group='s%d_%d' % (row, i))
-    p.bl((0, 0.9, 0), (0.23, 0.19, 0.15), group='bundle', lean=LEAN)
-    p.paint_fn(lambda q, n: L(q).y < 0.18, dk(YELLOW, 0.1))
+    # bristle fan: one full skirt of straw, combed into fat strands that part at the tips
+    NS, NY = 90, 16
+    verts, faces = [], []
+    for i in range(NY + 1):
+        u = i / NY                                        # 0 at the binding, 1 at the floor
+        y = 1.05 - 0.97 * u
+        w = 0.16 + 0.1 * u + 0.36 * u ** 1.5
+        for k in range(NS):
+            a = TAU * k / NS
+            comb = abs(math.sin(a * 11))                  # 22 strands
+            r = 1 - (0.07 + 0.13 * u) * (1 - comb) ** 1.6
+            dy = -0.075 * u ** 8 * (comb - 0.35) + 0.05 * u ** 6 * math.sin(a * 3 + 1)
+            verts.append((w * r * math.sin(a), y + dy, (0.13 + 0.09 * u) * r * math.cos(a)))
+    for i in range(NY):
+        for k in range(NS):
+            j = (k + 1) % NS
+            faces.append((i * NS + k, i * NS + j, (i + 1) * NS + j, (i + 1) * NS + k))
+    faces += [tuple(range(NS)), tuple(NY * NS + k for k in range(NS))]
+    p.mesh(verts, faces)
+    p.paint_fn(lambda q, n: L(q).y < 0.2 + 0.02 * math.sin(L(q).x * 20), 0xd99a2c)
     # two red bands, red tip
     p.layer('red', base=RED, target_faces=320, voxel=0.009)
     for y in (0.8, 0.97):
@@ -663,14 +662,11 @@ def broom():
     p.layer('handle', base=WOOD, target_faces=300, voxel=0.01)
     p.cyl((0, 0.95, 0), 0.08, 1.4, bevel=0.03, seg=20)
     ang = lambda q: math.degrees(math.atan2(L(q).x, L(q).z))
-    p.paint_fn(lambda q, n: 1.15 < L(q).y < 2.15 and (abs(ang(q) + 25) < 9 or (abs(ang(q) - 30) < 8 and L(q).y < 1.85)), dk(WOOD, 0.22))
+    for k, (y, a) in enumerate(((1.35, -20), (1.72, 25), (2.02, -10))):
+        p.paint_fn(lambda q, n, y=y, a=a: ((L(q).y - y) / 0.13) ** 2 + ((ang(q) - a) / 11) ** 2 < 1, dk(WOOD, 0.2))
     p.layer('skin')
     p.M = None
-    d = p.ground(-0.026)
-    # a little dust puff at the bristles (after grounding: it sits on the floor too)
-    p.layer('dust', base=lt(GREY, 0.45), target_faces=160, voxel=0.01)
-    for c, r in (((0.74, 0.09, 0.12), 0.09), ((0.88, 0.12, 0.08), 0.11), ((1.01, 0.08, 0.1), 0.08)):
-        p.blob(c, (r, r * 0.85, r), group='d')
+    p.ground(-0.01)
     p.layer('skin')
     finish(p, 2.42, outline=0.026)
 
@@ -728,22 +724,26 @@ def scissors():
         d = Vector((math.sin(a), math.cos(a), 0))
         dirs[side] = d
         z = 0.04 if side == 'A' else -0.04
-        for k in range(10):
-            t = k / 9
-            w = 0.1 - 0.03 * t if t < 0.85 else 0.07 - 0.09 * (t - 0.85)
-            c = PV + d * (0.02 + 0.66 * t)
-            p.blob((c.x, c.y, z), (w + 0.01, w + 0.01, 0.042), group='bl' + side)
-    # the white metal glint along each blade
-    def glint(q, n):
-        for side in 'AB':
+        # a real blade: straight cutting edge on the inside, curved back, rounded safe tip
+        sd = -s                                    # the cutting edge faces the other blade
+        out = [(-0.085, -0.1), (0.085, -0.1), (0.1, 0.1), (0.085, 0.42), (0.03, 0.66), (-0.035, 0.735), (-0.08, 0.7), (-0.085, 0.6)]
+        out = [q[:2] for q in rounded([(x * sd, y) for x, y in out], 0.05, n=4, closed=True)]
+        p.M = Tr(PV.x, PV.y, z) @ Rz(-OPEN * s)
+        pillow_poly(p, out, 0.042, 0.022, Matrix.Identity(4), nb=2)
+        p.M = None
+
+    def edge(q, n):
+        """the bright ground bevel along each cutting edge"""
+        for side, s in (('A', -1), ('B', 1)):
+            if (q.z > 0) != (side == 'A') or n.z < 0.5:
+                continue
             d = dirs[side]
             v = Vector(q) - PV
-            along = v.dot(d)
-            across = v.x * d.y - v.y * d.x
-            if 0.18 < along < 0.55 and 0.012 < across * (1 if side == 'A' else -1) < 0.045 and n.z > 0.4 and (q.z > 0.03 if side == 'A' else True):
+            across = (v.x * d.y - v.y * d.x) * s
+            if 0.1 < v.dot(d) < 0.8 and across < -0.05:
                 return True
         return False
-    p.paint_fn(glint, WHITE)
+    p.paint_fn(edge, lt(GREY, 0.6))
     # loop handles (orange = A on the right, blue = B on the left) with fat arms to the pivot
     for side, col, s in (('A', ORANGE, 1), ('B', BLUE, -1)):
         p.layer('loop' + side, base=col, target_faces=450, voxel=0.009)
@@ -780,7 +780,7 @@ def hammer():
     AX = (0, 0, -90)
     # the head: a chunky rounded drum, rounded peen at -x
     p.lathe(rounded([(0, -0.46), (0.1, -0.455), (0.15, -0.4), (0.17, -0.3), (0.2, -0.22), (0.21, 0.3), (0.0, 0.3)], 0.05, n=4), pos=(0, HY, 0), rot=AX, seg=40)
-    p.paint_fn(lambda q, n: -0.26 < L(q).x < -0.2, dk(RED, 0.2))
+    p.paint_fn(lambda q, n: -0.27 < L(q).x < -0.2 or 0.13 < L(q).x < 0.17, lt(RED, 0.7))
     # the yellow flat striking face at +x
     p.layer('face', base=YELLOW, target_faces=250, voxel=0.008)
     p.cyl((0.27, HY, 0), 0.235, 0.15, rot=(0, 0, -90), bevel=0.05, seg=40)
@@ -788,7 +788,9 @@ def hammer():
     p.layer('handle', base=WOOD, target_faces=400, voxel=0.01)
     p.cyl((0, 0.0, 0), 0.105, HY, r2=0.09, bevel=0.07, seg=24)
     ang = lambda q: math.degrees(math.atan2(L(q).x, L(q).z))
-    p.paint_fn(lambda q, n: 0.2 < L(q).y < 0.95 and (abs(ang(q) - 5) < 9 or (abs(ang(q) - 52) < 8 and L(q).y > 0.35)), dk(WOOD, 0.22))
+    for y, a in ((0.72, 12), (0.45, 50), (0.9, 55)):
+        p.paint_fn(lambda q, n, y=y, a=a: ((L(q).y - y) / 0.12) ** 2 + ((ang(q) - a) / 10) ** 2 < 1, dk(WOOD, 0.2))
+    p.paint_fn(lambda q, n: L(q).y < 0.2, BLUE)               # a dipped blue end to hold
     p.layer('skin')
     p.M = None
     finish(p, 1.45, outline=0.018)
@@ -861,21 +863,19 @@ def candle():
     p.lathe(rounded([(0.33, 0.08), (0.41, 0.08), (0.41, 0.24), (0.33, 0.24)], 0.03, n=2, closed=True), seg=48, closed=True)
     p.paint_fn(lambda q, n: q.y < 0.04, dk(BLUE, 0.15))
     p.layer('loop', base=BLUE, target_faces=200, voxel=0.009)
-    p.ring((0.68, 0.2, 0), 0.14, 0.055, rot=(90, 0, 0), seg=32, rseg=10)
+    p.ring((0.66, 0.17, 0), 0.15, 0.055, rot=(90, 0, 0), seg=32, rseg=10)
     # the candle
-    p.layer('candle', base=CREAM, target_faces=260, voxel=0.01)
+    p.layer('candle', base=0xffd9a8, target_faces=260, voxel=0.01)
     p.cyl((0, 0.1, 0), 0.3, 0.72, bevel=0.07, seg=40)
-    # wax pool on top + two drips (lighter cream, own layer for a crisp inked edge)
-    p.layer('drips', base=lt(CREAM, 0.5), target_faces=260, voxel=0.007)
-    p.lathe(rounded([(0, 0.8), (0.25, 0.8), (0.27, 0.835), (0.0, 0.84)], 0.015, n=2), seg=40)
-    for a, ln in ((-22, 0.26), (30, 0.16)):
+    # wax: a melted lip round the top that runs down in soft tongues
+    p.layer('drips', base=lt(CREAM, 0.75), target_faces=1000, voxel=0.008)
+    p.lathe(rounded([(0, 0.79), (0.31, 0.79), (0.325, 0.82), (0.29, 0.855), (0.24, 0.84), (0, 0.835)], 0.015, n=2), seg=48)
+    for a, ln, w in ((-32, 0.3, 0.055), (8, 0.13, 0.045), (38, 0.22, 0.052), (95, 0.2, 0.05), (160, 0.28, 0.05), (-110, 0.18, 0.05)):
         ar = math.radians(a)
-        for k in range(6):
-            t = k / 5
-            y = 0.82 - ln * t
-            r = 0.3 + 0.004
-            w = 0.045 if t < 1 else 0.06
-            p.blob((r * math.sin(ar), y, r * math.cos(ar)), (w, w, 0.03), rot=(0, a, 0), group='dr%d' % a)
+        for k in range(9):
+            u = k / 8
+            ww = w * (1.25 - 0.55 * math.sin(math.pi * min(1, u * 1.25))) if u < 0.8 else w * (0.85 + 0.35 * math.sin((u - 0.8) / 0.2 * math.pi / 2))
+            p.blob((0.302 * math.sin(ar), 0.82 - ln * u, 0.302 * math.cos(ar)), (ww, 0.04, 0.034), rot=(0, a, 0), group='run')
     # wick and flame
     p.layer('wick', base=INK, target_faces=80, voxel=0.006)
     p.capsule((0, 0.8, 0), (0, 0.93, 0), 0.03, group='w')
@@ -906,8 +906,13 @@ def tv():
     pillow_poly(p, [(0.62, -0.37), (0.64, -0.33)] + hill[::-1][1:-1] + [(-0.64, -0.33), (-0.62, -0.37)], 0.014, 0.01, SM @ Tr(0, 0, 0.128), nb=1)
     p.rlayer('sun', YELLOW)
     pill(p, 0.12, 0.12, 0.016, SM @ Tr(0.42, 0.2, 0.13), n=6)
-    p.rlayer('glint', WHITE)
-    pill(p, 0.026, 0.1, 0.012, SM @ Tr(-0.56, 0.24, 0.13) @ Rz(-35), n=2)
+    p.rlayer('clouds', WHITE)
+    for x, y, r in ((-0.42, 0.24, 0.075), (-0.33, 0.27, 0.09), (-0.23, 0.24, 0.07)):
+        pill(p, r * 1.15, r * 0.85, 0.012, SM @ Tr(x, y, 0.128 + 0.001 * (r > 0.08)), n=6)
+    p.rlayer('house', RED)
+    pillow_poly(p, [(-0.02, -0.02), (0.2, -0.02), (0.09, 0.09)], 0.012, 0.004, SM @ Tr(0, 0, 0.138), nb=1)
+    p.rlayer('housewall', WHITE)
+    pillow_poly(p, [(0.02, -0.17), (0.16, -0.17), (0.16, -0.01), (0.02, -0.01)], 0.01, 0.004, SM @ Tr(0, 0, 0.138), nb=1)
     p.rlayer('power', RED)
     pill(p, 0.042, 0.042, 0.016, SM @ Tr(0.7, -0.5, 0.098), n=2)
     # the remote, lying in front
@@ -935,13 +940,15 @@ def cup():
     p.lathe(prof, seg=56)
     p.paint_fn(lambda q, n: math.hypot(Lc(q).x, Lc(q).z) < R - T + 0.012 and Lc(q).y > 0.1, lt(CREAM, 0.3))
     p.paint_fn(lambda q, n: Lc(q).y < 0.05, dk(BLUE, 0.15))
+    # a band of white spots round the middle
     rw = lambda y: prof_r(prof, y)
-    p.rlayer('glint', WHITE)
-    p.sticker(rrect(0.045, 0.15, 0.044, 4), 0.46, rw, thick=0.034, ang=math.radians(-26), lift=0.003)
+    p.rlayer('spots', WHITE)
+    for k in range(9):
+        p.sticker(circle_poly(0.07, 18), 0.44, rw, thick=0.026, ang=TAU * k / 9 - 0.12, lift=0.002)
     # chunky yellow handle on +x
     p.layer('handle', base=YELLOW, target_faces=360, voxel=0.01)
-    hp = [(R - 0.03 + 0.24 * math.cos(math.radians(a)), 0.45 + 0.25 * math.sin(math.radians(a)), 0) for a in range(-75, 76, 10)]
-    p.tube(hp, 0.085, rseg=14)
+    hp = [(R - 0.04 + 0.3 * math.cos(math.radians(a)) ** 0.8, 0.44 + 0.27 * math.sin(math.radians(a)), 0) for a in range(-85, 86, 10)]
+    p.tube(hp, 0.075, rseg=16)
     p.layer('skin')
     p.M = None
     p.ground(-0.008)
@@ -949,25 +956,32 @@ def cup():
 
 
 def jar():
-    p = HProp('prop_word_jar', base=SKY, target_faces=800, voxel=0.011, smooth=3)
+    p = HProp('prop_word_jar', base=lt(SKY, 0.4), target_faces=800, voxel=0.011, smooth=3)
     prof = rounded([(0, 0), (0.4, 0), (0.46, 0.06), (0.47, 0.6), (0.43, 0.72), (0.34, 0.79), (0.33, 0.8), (0, 0.8)], 0.06, n=4)
     p.lathe(prof, seg=56)
     rw = lambda y: prof_r(prof, y)
-    # sweets inside (seen through the glass): round coloured beads in the bottom half
-    BEADS = [(0.15, -50, RED), (0.15, -18, YELLOW), (0.15, 14, GREEN), (0.15, 46, PURPLE), (0.31, -34, ORANGE), (0.31, -2, PINK),
-             (0.31, 30, RED), (0.46, -18, PURPLE), (0.46, 14, ORANGE), (0.46, -50, YELLOW), (0.46, 46, PINK)]
-    for col in sorted(set(c for _, _, c in BEADS)):
-        p.rlayer('sweets%06x' % col, col)
-        for y, a, c in BEADS:
-            if c == col:
-                p.sticker(circle_poly(0.072, 14), y, rw, thick=0.036, ang=math.radians(a), lift=0.003)
-    p.rlayer('glint', WHITE)
-    p.sticker(rrect(0.04, 0.15, 0.039, 4), 0.42, rw, thick=0.034, ang=math.radians(-44), lift=0.003)
-    p.sticker(rrect(0.03, 0.05, 0.029, 4), 0.64, rw, thick=0.034, ang=math.radians(-44), lift=0.003)
+    # sweets piled up inside, big and round, seen through the glass
+    COLS = [0xff5f5f, 0xffd23a, 0x58c95f, 0xa77bff, 0xffa03c, 0xff86c2]
+    k = 0
+    for row, (y, rise) in enumerate(((0.135, 0.0), (0.28, 0.0), (0.42, 0.0), (0.545, 0.03))):
+        for j in range(9):
+            a = -100 + 25 * j + (12.5 if row % 2 else 0)
+            if abs(a) > 90 or row == 3 and j in (0, 3, 7, 8):
+                continue
+            c = COLS[(j * 2 + row * 5 + (j // 3)) % 6]
+            nm = 'sweets%06x' % c
+            if nm in p.layers:
+                p.layer(nm)
+            else:
+                exact(p, nm, c)
+            ar, yy = math.radians(a), y + rise * math.sin(j * 2.1)
+            p.sticker(circle_poly(0.073, 18), yy, rw, thick=0.036, ang=ar, lift=0.004)
+    p.layer('skin')
+    p.paint_fn(lambda q, n: q.y < 0.05, dk(SKY, 0.12))
+    p.paint_fn(lambda q, n: abs(math.atan2(q.x, q.z) + 0.72) < 0.07 and 0.6 < q.y < 0.72, WHITE)       # light on the glass shoulder
     # chunky screw lid with grip ridges (bone 'lid')
     p.layer('lid', base=ORANGE, target_faces=420, voxel=0.01)
-    p.lathe(rounded([(0, 0.81), (0.38, 0.81), (0.4, 0.84), (0.4, 0.99), (0.36, 1.02), (0, 1.02)], 0.03, n=3), seg=56)
-    p.paint_fn(lambda q, n: 0.855 < q.y < 0.895 or 0.93 < q.y < 0.97, dk(ORANGE, 0.14))
+    p.lathe(rounded([(0, 0.81), (0.38, 0.81), (0.41, 0.83), (0.41, 0.865), (0.385, 0.88), (0.385, 0.895), (0.41, 0.91), (0.41, 0.945), (0.385, 0.96), (0.385, 0.975), (0.41, 0.985), (0.4, 1.02), (0.36, 1.04), (0, 1.04)], 0.01, n=2), seg=56)
     p.layer('skin')
     islid = lambda q: q.y > 0.805
     p.bone('body', (0, 0, 0), (0, 0.78, 0), region=lambda q: not islid(q))
@@ -1005,20 +1019,28 @@ def basket():
     SX, SZ = 1.2, 0.85
     prof = rounded([(0, 0), (0.4, 0), (0.45, 0.05), (0.5, 0.56), (0.46, 0.6), (0.42, 0.55), (0, 0.55)], 0.03, n=3)
     p.lathe(prof, seg=56, scale=(SX, SZ))
-    # woven look: fat coils stacked up the side, alternate coils a shade darker
+    # woven: broad strips going over and under the uprights, row by row
     rw = lambda y: prof_r(prof, y)
-    YS = [0.07 + 0.093 * k for k in range(5)]
-    for y in YS:
-        p.ring((0, y, 0), rw(y) - 0.01, 0.05, scale=(SX, SZ), seg=64, rseg=10)
-    p.paint_fn(lambda q, n: 0.025 < q.y < 0.53 and int((q.y - 0.07 + 0.0465) / 0.093) % 2 == 1, dk(WOOD, 0.14))
-    p.paint_fn(lambda q, n: q.y > 0.5 and math.hypot(q.x / SX, q.z / SZ) < 0.43, dk(WOOD, 0.35))
+    p.paint_fn(lambda q, n: True, dk(WOOD, 0.35))
+    ROWS, COLS, Y0, DY = 5, 26, 0.045, 0.1
+    surf = lambda a, y, d: ((rw(max(0.01, min(0.56, y))) + d) * math.sin(a) * SX, y, (rw(max(0.01, min(0.56, y))) + d) * math.cos(a) * SZ)
+    exact(p, 'weaveA', 0xe8a95f)
+    exact(p, 'weaveB', 0xcf8a45)
+    for r in range(ROWS):
+        for k in range(COLS):
+            a0, a1 = TAU * k / COLS, TAU * (k + 1) / COLS
+            y0, y1 = Y0 + r * DY, Y0 + (r + 1) * DY
+            over = (r + k) % 2 == 0
+            p.layer('weaveA' if over else 'weaveB')
+            da, dy = (a1 - a0) * (0.03 if over else 0.2), DY * (0.12 if over else 0.02)
+            tiles(p, surf, [[(a0 + da, y0 + dy), (a1 - da, y0 + dy), (a1 - da, y1 - dy), (a0 + da, y1 - dy)]], 0.05 if over else 0.03, inset=0.2, round_=False)
     # braided rim + an arched handle (second colour so the holdable part reads)
     p.layer('rim', base=BROWN, target_faces=360, voxel=0.009)
     p.ring((0, 0.575, 0), 0.475, 0.045, scale=(SX, SZ), seg=64, rseg=10)
     p.layer('handle', base=BROWN, target_faces=420, voxel=0.01)
     arch = [(0.5 * SX * math.cos(math.radians(a)), 0.52 + 0.62 * math.sin(math.radians(a)), 0) for a in range(0, 181, 9)]
     p.tube(arch, 0.07, rseg=12)
-    p.paint_fn(lambda q, n: q.y > 0.62 and math.cos(math.atan2(q.y - 0.52, q.x / SX) * 26) > 0.55, dk(BROWN, 0.18))
+    p.paint_fn(lambda q, n: q.y > 0.62 and math.cos(math.atan2(q.y - 0.52, q.x / SX) * 20 + (q.z / 0.07) * 1.2) > 0.6, dk(BROWN, 0.2))
     p.layer('skin')
     finish(p, 1.21, 1.3, outline=0.018)
 
@@ -1029,16 +1051,20 @@ def bin_():
     p.lathe(rounded([(0, 0), (0.38, 0), (0.42, 0.05), (0.46, H), (0, H)], 0.05, n=3), seg=56)
     p.paint_fn(lambda q, n: q.y < 0.07, dk(GREEN, 0.2))
     p.paint_fn(lambda q, n: 0.86 < q.y < 0.93, lt(GREEN, 0.35))
-    p.rlayer('glint', WHITE)
-    p.sticker(rrect(0.04, 0.2, 0.039, 4), 0.52, lambda y: 0.42 + 0.04 * (y - 0.05) / 0.95, thick=0.034, ang=math.radians(-42), lift=0.003)
+    # pressed ribs round the body
+    exact(p, 'ribs', dk(GREEN, 0.12))
+    rb = lambda y: 0.42 + 0.04 * (y - 0.05) / 0.95
+    for k in range(18):
+        a = TAU * (k + 0.5) / 18
+        tiles(p, lambda u, v, d: ((rb(v) + d) * math.sin(u), v, (rb(v) + d) * math.cos(u)), [[(a - 0.045, 0.16), (a + 0.045, 0.16), (a + 0.045, 0.78), (a - 0.045, 0.78)]], 0.012, inset=0.12, round_=False)
     # the pedal
     p.layer('pedal', base=GREY, target_faces=200, voxel=0.008)
     p.box((0, 0.07, 0.47), (0.15, 0.04, 0.09), bevel=0.035)
     # the lid, baked on (bone 'lid', hinged at the back): grey metal dome with a white band and a knob
     p.layer('lid', base=GREY, target_faces=450, voxel=0.01)
     p.lathe(rounded([(0, H + 0.01), (0.48, H + 0.01), (0.49, H + 0.06), (0.38, H + 0.15), (0.2, H + 0.19), (0, H + 0.2)], 0.04, n=3), seg=56)
-    p.blob((0, H + 0.22, 0), (0.12, 0.06, 0.08), group='knob')
-    p.paint_fn(lambda q, n: H + 0.065 < q.y < H + 0.11, WHITE)
+    p.blob((0, H + 0.23, 0), (0.12, 0.075, 0.1), group='knob')
+    p.paint_fn(lambda q, n: H + 0.02 < q.y < H + 0.06 and math.hypot(q.x, q.z) > 0.44, lt(GREY, 0.6))
     p.layer('skin')
     islid = lambda q: q.y > H + 0.005
     p.bone('body', (0, 0, 0), (0, H, 0), region=lambda q: not islid(q))

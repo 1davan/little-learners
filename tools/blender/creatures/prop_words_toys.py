@@ -57,6 +57,9 @@ import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from skit import SProp
 from kit import rounded, star_poly, circle_poly
+import crisp
+from crisp import exact, tiles, ellip, blade, poly_gap
+crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from mathutils import Vector, Euler, Matrix
 
 ONLY = [s for s in os.environ.get('ONLY', '').split(',') if s]
@@ -180,6 +183,21 @@ def dist_seg(q, a, b):
     return (q - (a + ab * t)).length, t
 
 
+def half_outline(pts, per=5):
+    """a closed symmetric outline from right-hand half-width points (x, y), bottom to top, joined by a smooth curve"""
+    P = [Vector((a, b)) for a, b in pts]
+    P = [Vector((-P[1].x, P[1].y))] + P + [Vector((-P[-2].x, P[-2].y))]
+    out = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1:i + 3]
+        for k in range(per):
+            u = k / per
+            q = 0.5 * ((2 * p1) + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u ** 3)
+            out.append((q.x, q.y))
+    out.append((P[-2].x, P[-2].y))
+    return out + [(-x, y) for x, y in reversed(out[1:-1])]
+
+
 # ================================================================== book
 def book():
     p = WProp('prop_word_book', base=RED, target_faces=700, voxel=0.013)
@@ -252,6 +270,17 @@ def book():
     p.layer('hill', base=GREEN, target_faces=200, voxel=0.008, clean=True)
     hill = [(-0.1 - 0.68 * i / 16, 0.1 + 0.36 * math.sin(math.pi * i / 16) ** 0.8) for i in range(17)][::-1]
     prism(p, hill, PB - 0.01, PB + 0.025, bevel=0.008, rot=(0, OPEN, 0), at=(0, 0, ZS))
+    # a cloud, a red house on the hill, and lines of print on the right-hand page
+    LP = lambda poly, z, z2: prism(p, poly, PB + z, PB + z2, bevel=0, rot=(0, OPEN, 0), at=(0, 0, ZS))
+    exact(p, 'cloud', 0x9fd8ff)
+    puff = [(-0.36, 1.08), (-0.08, 1.08)] + [(cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))) for cx, cy, r, a0, a1 in
+            ((-0.1, 1.13, 0.055, -60, 80), (-0.2, 1.16, 0.085, 20, 165), (-0.33, 1.13, 0.06, 80, 250)) for a in range(a0, a1 + 1, 20)]
+    LP(puff, -0.01, 0.018)
+    exact(p, 'house', WHITE)
+    LP([(-0.52, 0.42), (-0.32, 0.42), (-0.32, 0.58), (-0.52, 0.58)], 0.0, 0.032)
+    exact(p, 'houseroof', RED)
+    LP([(-0.57, 0.57), (-0.27, 0.57), (-0.42, 0.7)], 0.0, 0.038)
+    LP([(-0.45, 0.42), (-0.39, 0.42), (-0.39, 0.51), (-0.45, 0.51)], 0.0, 0.037)
     # the YELLOW star on the outside of the front (left) cover
     p.layer('star', base=YELLOW, target_faces=200, voxel=0.008, clean=True)
     st = [(-0.45 + x, 0.75 + y) for x, y in star_poly(0.26, inner=0.5)]
@@ -515,23 +544,24 @@ def pencil():
     p.layer('band', base=GREY, target_faces=220, voxel=0.01)
     y0 = LC + LB - 0.01
     p.lathe(rounded([(0, y0), (RH + 0.012, y0), (RH + 0.012, y0 + LBand), (0, y0 + LBand)], 0.02, n=2), pos=tuple(TIP), rot=rotd, seg=28)
-    p.paint_fn(lambda q, n: abs((R.transposed() @ (Vector((q.x, q.y, q.z)) - TIP)).y - (y0 + LBand * 0.5)) < 0.022, WHITE)
+    p.paint_fn(lambda q, n: abs(abs((R.transposed() @ (Vector((q.x, q.y, q.z)) - TIP)).y - (y0 + LBand * 0.5)) - 0.03) < 0.01, 0x8d96a3)
     p.layer('rubber', base=PINK, target_faces=240, voxel=0.01)
     y1 = y0 + LBand - 0.01
     p.lathe(rounded([(0, y1), (RH - 0.005, y1), (RH - 0.005, y1 + LR - 0.06), (0.0, y1 + LR)], 0.07, n=4), pos=tuple(TIP), rot=rotd, seg=28)
-    # WHITE paper square under the point
-    p.layer('paper', base=WHITE, target_faces=160, voxel=0.012)
-    p.box((0, 0.03, 0), (0.7, 0.03, 0.5), rot=(0, 8, 0), bevel=0.025)
-    # the curly GREY line drawn on the paper ending at the point
-    p.layer('line', base=0x8a919c, target_faces=300, voxel=0.008)
+    # a sheet of white paper with a happy loop-the-loop drawn on it, ending at the point
+    exact(p, 'paper', WHITE)
+    sheet = [q[:2] for q in rounded([(-0.72, -0.5), (0.72, -0.5), (0.72, 0.5), (-0.72, 0.5)], 0.07, n=4, closed=True)]
+    m = len(sheet)
+    p.mesh([(x, 0.0, -z) for x, z in sheet] + [(x, 0.04, -z) for x, z in sheet],
+           [tuple(range(m)), tuple(range(2 * m - 1, m - 1, -1))] + [(i, (i + 1) % m, m + (i + 1) % m, m + i) for i in range(m)])
+    exact(p, 'line', BLUE)
     pts = []
-    for i in range(60):
-        t = i / 59
-        x = -0.48 + 0.78 * t
-        a = t * TAU * 2.2
-        pts.append((x + 0.09 * math.sin(a), 0.07, 0.05 + 0.11 * math.cos(a) - 0.08 + 0.15 * t))
-    pts[-1] = (TIP.x, 0.07, TIP.z)
-    p.tube(pts, 0.026, rseg=8)
+    for i in range(72):
+        t = i / 71
+        a = t * TAU * 3
+        pts.append((-0.52 + 0.8 * t - 0.1 * math.sin(a), 0.045, 0.16 + 0.13 * math.cos(a) - 0.13 * (1 - t) - 0.17 * t))
+    pts[-1] = (TIP.x, 0.045, TIP.z)
+    p.tube(pts, 0.022, rseg=6)
     p.layer('skin')
     top = (TIP + d * (LC + LB + LBand + LR)).y
     finish(p, (1.42, top, 1.05))
@@ -612,8 +642,8 @@ def bell():
                     (0.0, Y0 + 0.93), (0.22, Y0 + 0.9), (0.31, Y0 + 0.8), (0.35, Y0 + 0.5), (0.43, Y0 + 0.22), (0.53, Y0 + 0.08), (0.53, Y0)], 0.04, n=3)
     p.lathe(prof, seg=48, closed=True)
     p.paint_fn(lambda q, n: math.hypot(q.x, q.z) < 0.5 and q.y < Y0 + 0.86 and n.y < 0.2 and (q.x * n.x + q.z * n.z) < 0, 0xe8b420)
-    # hard-edged shine band
-    p.paint_fn(lambda q, n: n.z > 0.35 and -0.24 < q.x < -0.14 and Y0 + 0.3 < q.y < Y0 + 0.82, 0xffe98a)
+    # two engraved rings round the shoulder and the waist
+    p.paint_fn(lambda q, n: any(abs(q.y - Y0 - h) < 0.016 for h in (0.3, 0.37, 0.76)) and (q.x * n.x + q.z * n.z) > 0, 0xe3a21c)
     # ORANGE rim band
     p.layer('rim', base=ORANGE, target_faces=300, voxel=0.01)
     p.ring((0, Y0 + 0.07, 0), 0.6, 0.065, seg=48, rseg=10)
@@ -634,90 +664,98 @@ def bell():
 
 # ================================================================== guitar
 def guitar():
-    p = WProp('prop_word_guitar', base=ORANGE, target_faces=1300, voxel=0.013)
+    TOPC, SIDE, EDGE = 0xf7a13c, 0xb3601f, 0xfff0cf
+    p = WProp('prop_word_guitar', base=SIDE, target_faces=900, voxel=0.013)
     TH = 0.15
-    p.blob((0, 0.52, 0), (0.58, 0.52, TH), group='gb')
-    p.blob((0, 1.2, 0), (0.45, 0.4, TH), group='gb')
-    # sound hole in a WHITE ring, darker edge band
-    HC = (0, 0.95)
-    p.paint_fn(lambda q, n: n.z > 0.5 and math.hypot(q.x - HC[0], q.y - HC[1]) < 0.28, WHITE)
-    p.paint_fn(lambda q, n: n.z > 0.5 and math.hypot(q.x - HC[0], q.y - HC[1]) < 0.205, INK)
-    p.paint_fn(lambda q, n: abs(n.z) < 0.35, 0xe8801c)
-    # bridge
-    p.layer('bridge', base=WOOD_D, target_faces=300, voxel=0.01)
-    p.box((0, 0.4, TH + 0.01), (0.2, 0.045, 0.04), bevel=0.03)
-    # neck + head + frets
-    p.layer('neck', base=WOOD, target_faces=700, voxel=0.012)
-    p.box((0, 1.7, 0.03), (0.17, 0.4, 0.075), bevel=0.05)
-    p.box((0, 2.22, 0.0), (0.2, 0.2, 0.07), bevel=0.07)
-    p.paint_fn(lambda q, n: 1.42 < q.y < 2.0 and n.z > 0.5 and abs(((q.y - 1.42) % 0.16) - 0.08) < 0.014, WOOD_D)
-    # four fat CREAM strings
-    p.layer('strings', base=CREAM, target_faces=500, voxel=0.008)
+    body = half_outline([(0, 0.0), (0.33, 0.035), (0.55, 0.22), (0.6, 0.48), (0.5, 0.76), (0.4, 0.96), (0.445, 1.18), (0.41, 1.4), (0.24, 1.53), (0, 1.555)])
+    prism(p, body, -TH, TH, bevel=0.06)
+    # the sunny front board inside a cream edge
+    gap = poly_gap(body)
+    p.paint_fn(lambda q, n: n.z > 0.35, EDGE)
+    p.paint_fn(lambda q, n: n.z > 0.35 and gap(q.x, q.y) > 0.055, TOPC)
+    HC = (0, 1.0)
+    rr = lambda q: math.hypot(q.x - HC[0], q.y - HC[1])
+    p.paint_fn(lambda q, n: n.z > 0.5 and rr(q) < 0.27, SIDE)
+    p.paint_fn(lambda q, n: n.z > 0.5 and rr(q) < 0.235, EDGE)
+    p.paint_fn(lambda q, n: n.z > 0.5 and rr(q) < 0.2, 0x4a2a1e)
+    p.layer('bridge', base=0x7a4526, target_faces=260, voxel=0.011)
+    p.box((0, 0.42, TH + 0.02), (0.25, 0.055, 0.04), bevel=0.035)
+    # neck with cream frets, a paddle head that flares at the top
+    p.layer('neck', base=0x8a5230, target_faces=500, voxel=0.012)
+    p.box((0, 1.62, 0.13), (0.115, 0.5, 0.065), bevel=0.04)
+    p.layer('head', base=SIDE, target_faces=420, voxel=0.012)
+    prism(p, [(-0.12, 2.04), (0.12, 2.04), (0.2, 2.18), (0.21, 2.46), (0.1, 2.52), (-0.1, 2.52), (-0.21, 2.46), (-0.2, 2.18)], -0.02, 0.13, bevel=0.045)
+    exact(p, 'frets', EDGE)
+    for k in range(5):
+        y = 2.03 - 0.135 * k
+        p.box((0, y, 0.197), (0.108, 0.012, 0.012), bevel=0.006)
+    exact(p, 'strings', 0xfffaf0)
     for i in range(4):
-        x0 = (i - 1.5) * 0.085
-        p.tube([(x0, 0.42, TH + 0.075), (x0, 1.3, TH + 0.06), (x0, 2.04, 0.11)], 0.022, rseg=6)
-    # four YELLOW tuning pegs, two each side of the head
-    p.layer('pegs', base=YELLOW, target_faces=400, voxel=0.01)
+        x0 = (i - 1.5) * 0.055
+        p.tube([(x0 * 1.25, 0.42, TH + 0.075), (x0 * 1.1, 1.2, 0.222), (x0, 2.05, 0.215), (x0 * 1.6, 2.22 + 0.13 * (i in (1, 2)), 0.145)], 0.012, rseg=6)
+    p.layer('pegs', base=YELLOW, target_faces=480, voxel=0.01)
     for s in (-1, 1):
-        for y in (2.12, 2.3):
-            p.capsule((s * 0.18, y, 0), (s * 0.27, y, 0), 0.04, group='pk%d%.1f' % (s, y))
-            p.blob((s * 0.31, y, 0), (0.07, 0.07, 0.05), group='pk%d%.1f' % (s, y))
+        for y in (2.2, 2.38):
+            p.capsule((s * 0.18, y, 0.05), (s * 0.27, y, 0.05), 0.032, group='pk%d%.1f' % (s, y))
+            p.blob((s * 0.315, y, 0.05), (0.055, 0.065, 0.045), group='pk%d%.1f' % (s, y))
     p.layer('skin')
-    finish(p, (1.16, 2.42, 0.36))
+    finish(p, (1.2, 2.52, 0.4))
 
 
 # ================================================================== violin
 def violin():
-    LEAN = 12
-    p = WProp('prop_word_violin', base=BROWN, target_faces=1200, voxel=0.012)
-    Rl = M((-LEAN, 0, 0))
-    def P(x, y, z):
-        return tuple(Rl @ Vector((x, y, z)) + Vector((0, 0, 0.1)))
-    TH = 0.1
-    # body: lower bout, upper bout, a narrow waist with C-cuts
-    p.blob(P(0, 0.36, 0), (0.37, 0.31, TH), rot=(-LEAN, 0, 0), group='vb')
-    p.blob(P(0, 0.95, 0), (0.3, 0.25, TH), rot=(-LEAN, 0, 0), group='vb')
-    p.blob(P(0, 0.66, 0), (0.2, 0.2, TH * 0.95), rot=(-LEAN, 0, 0), group='vb')
+    TOPC, SIDE, DARK = 0xd9772f, 0x9c4a1c, 0x3a2430
+    p = WProp('prop_word_violin', base=SIDE, target_faces=900, voxel=0.012)
+    TH = 0.11
+    # body: two round bouts and a nipped waist with sharp little corners
+    pts = [(0, 0.0), (0.25, 0.02), (0.41, 0.16), (0.425, 0.36), (0.36, 0.52), (0.355, 0.56), (0.25, 0.64), (0.235, 0.76), (0.31, 0.87), (0.315, 0.91),
+           (0.335, 1.04), (0.27, 1.2), (0.12, 1.27), (0, 1.275)]
+    body = half_outline(pts, per=4)
+    body = [(x - 0.28, y) for x, y in body]
+    prism(p, body, -TH, TH, bevel=0.05)
+    gap = poly_gap(body)
+    p.paint_fn(lambda q, n: n.z > 0.35, 0xf0a354)
+    p.paint_fn(lambda q, n: n.z > 0.35 and gap(q.x, q.y) > 0.045, TOPC)
+    X = -0.28
+    p.layer('board', base=DARK, target_faces=700, voxel=0.011)           # fingerboard, tailpiece, chin rest
+    prism(p, [(X - 0.062, 0.84), (X + 0.062, 0.84), (X + 0.045, 1.72), (X - 0.045, 1.72)], TH - 0.02, TH + 0.06, bevel=0.02)
+    prism(p, [(X - 0.035, 0.06), (X + 0.035, 0.06), (X + 0.065, 0.4), (X - 0.065, 0.4)], TH - 0.02, TH + 0.05, bevel=0.02)
+    p.blob((X - 0.2, 0.13, TH + 0.01), (0.13, 0.085, 0.045), rot=(0, 0, -20), group='chin')
+    exact(p, 'fholes', DARK)
     for s in (-1, 1):
-        p.blob(P(s * 0.31, 0.66, 0), (0.12, 0.1, 0.2), rot=(-LEAN, 0, 0), group='vb', negative=True)
-    # darker edge purfling
-    p.paint_fn(lambda q, n: abs((Rl.transposed() @ Vector((n.x, n.y, n.z))).z) < 0.45, 0x8f5f36)
-    # INK fingerboard + chin rest + tailpiece
-    p.layer('board', base=INK, target_faces=400, voxel=0.01)
-    p.box(P(0, 1.0, TH + 0.01), (0.055, 0.42, 0.025), rot=(-LEAN, 0, 0), bevel=0.02)
-    p.box(P(0, 0.22, TH + 0.0), (0.06, 0.1, 0.022), rot=(-LEAN, 0, 0), bevel=0.02)
-    p.blob(P(-0.17, 0.1, TH - 0.01), (0.12, 0.075, 0.04), rot=(-LEAN, 0, 0), group='chin')
-    # f-holes: two INK S-curves
-    for s in (-1, 1):
-        pts = [P(s * 0.15 + s * 0.03 * math.sin(t * math.pi * 2) , 0.47 + 0.3 * t, TH + 0.005) for t in [k / 10 for k in range(11)]]
-        p.tube(pts, 0.018, rseg=6)
-        p.blob(pts[0], (0.03, 0.03, 0.02), group='fa%d' % s)
-        p.blob(pts[-1], (0.03, 0.03, 0.02), group='fb%d' % s)
-    # neck, pegbox and curled scroll (BROWN)
-    p.layer('neck', base=0x9a6a40, target_faces=600, voxel=0.011)
-    p.box(P(0, 1.36, 0.03), (0.05, 0.2, 0.055), rot=(-LEAN, 0, 0), bevel=0.04)
-    p.box(P(0, 1.62, 0.0), (0.06, 0.1, 0.06), rot=(-LEAN, 0, 0), bevel=0.04)
-    sc = []
-    for i in range(30):
-        t = i / 29
-        a = t * TAU * 1.15
-        r = 0.14 * (1 - 0.6 * t)
-        sc.append(P(0, 1.8 + r * math.sin(a), 0.0 + r * math.cos(a) - 0.0))
-    p.tube(sc, [0.07 - 0.03 * (i / 29) for i in range(30)], rseg=10)
-    for s in (-1, 1):
-        p.capsule(P(s * 0.06, 1.6, 0.0), P(s * 0.13, 1.6, 0.0), 0.03, group='pg%d' % s)
-    # the bow across the front: WOOD stick + WHITE hair + INK frog
-    p.layer('bow', base=WOOD, target_faces=500, voxel=0.01)
-    b0, b1 = Vector((-0.62, 0.16, 0.42)), Vector((0.58, 1.62, 0.2))
-    p.tube([tuple(b0), tuple(b1)], 0.03, rseg=8)
-    p.blob(tuple(b1), (0.04, 0.05, 0.04), group='bt')
-    p.layer('hair', base=WHITE, target_faces=400, voxel=0.009)
-    off = Vector((0.07, -0.05, 0.0))
-    p.tube([tuple(b0 + off + (b1 - b0) * 0.08), tuple(b1 + off * 0.6)], 0.022, rseg=6)
-    p.layer('frog', base=INK, target_faces=200, voxel=0.009)
-    p.box(tuple(b0 + (b1 - b0) * 0.07 + off * 0.5), (0.05, 0.035, 0.03), rot=(0, 0, 50), bevel=0.02)
+        q = [(X + s * (0.18 + 0.032 * math.sin((k / 12) * TAU)), 0.48 + 0.3 * k / 12, TH + 0.003) for k in range(13)]
+        p.tube(q, [0.009 + 0.008 * math.sin(math.pi * k / 12) for k in range(13)], rseg=6)
+        for e, o in ((q[0], 0.022), (q[-1], -0.022)):
+            ellip(p, (e[0] - s * o * 0.6, e[1], e[2]), (0.026, 0.026, 0.01), nu=4, nv=10)
+    p.layer('neck', base=SIDE, target_faces=700, voxel=0.011)
+    p.box((X, 1.46, 0.04), (0.05, 0.27, 0.06), bevel=0.035)
+    p.box((X, 1.8, 0.02), (0.055, 0.12, 0.07), bevel=0.04)
+    sc = [(X, 1.98 + 0.115 * (1 - 0.62 * i / 26) * math.sin(-1.2 + i / 26 * TAU * 1.25), 0.0 + 0.115 * (1 - 0.62 * i / 26) * math.cos(-1.2 + i / 26 * TAU * 1.25)) for i in range(27)]
+    p.tube(sc, [0.062 - 0.02 * (i / 26) for i in range(27)], rseg=10)
+    p.layer('tuners', base=DARK, target_faces=320, voxel=0.01)
+    for s, y in ((-1, 1.74), (1, 1.78), (-1, 1.85), (1, 1.89)):
+        p.capsule((X + s * 0.05, y, 0.03), (X + s * 0.12, y, 0.03), 0.02, group='t%.2f' % y)
+        p.blob((X + s * 0.145, y, 0.03), (0.035, 0.045, 0.025), group='t%.2f' % y)
+    p.layer('bridge', base=0xf6d9a4, target_faces=120, voxel=0.009)
+    p.box((X, 0.6, TH + 0.05), (0.085, 0.014, 0.055), bevel=0.012)
+    exact(p, 'strings', 0xfffaf0)
+    for i in range(4):
+        x0 = (i - 1.5) * 0.026
+        p.tube([(X + x0 * 1.1, 0.38, TH + 0.05), (X + x0 * 1.5, 0.6, TH + 0.112), (X + x0 * 0.9, 1.72, TH + 0.07)], 0.007, rseg=5)
+    # the bow stands beside it, leaning in: a gently curved stick, white hair, a dark frog
+    b0, b1 = Vector((0.62, 0.02, 0.1)), Vector((0.3, 1.86, 0.02))
+    d = (b1 - b0).normalized()
+    side = Vector((-d.y, d.x, 0))
+    p.layer('bow', base=0xc4682c, target_faces=420, voxel=0.01)
+    p.tube([tuple(b0 + (b1 - b0) * u - side * (0.05 * math.sin(math.pi * u))) for u in [k / 12 for k in range(13)]], 0.03, rseg=10)
+    p.capsule(tuple(b1), tuple(b1 + side * 0.1), 0.035, group='tipb', r2=0.028)
+    exact(p, 'hair', 0xfffaf0)
+    ha, hb = b0 + d * 0.16 + side * 0.105, b1 + side * 0.11
+    p.box(tuple((ha + hb) / 2), (0.016, (hb - ha).length / 2, 0.026), rot=(0, 0, math.degrees(math.atan2(-d.x, d.y))), bevel=0.008)
+    p.layer('frog', base=DARK, target_faces=200, voxel=0.01)
+    p.box(tuple(b0 + d * 0.13 + side * 0.06), (0.065, 0.075, 0.035), rot=(0, 0, math.degrees(math.atan2(-d.x, d.y))), bevel=0.025)
     p.layer('skin')
-    finish(p, (1.3, 1.98, 0.75))
+    finish(p, (1.4, 2.1, 0.4))
 
 
 # ================================================================== piano
@@ -749,14 +787,35 @@ def piano():
     for i in (0, 1, 3, 4, 5):
         x = xs[i] + KW / 2
         p.box(K(x, 0.07, -0.06), (KW * 0.28, 0.05, 0.12), rot=(KT, 0, 0), bevel=0.025)
-    # YELLOW music note sticker on the front above the keys
-    p.layer('note', base=YELLOW, target_faces=400, voxel=0.008)
-    nz = -0.12 + D + 0.005
-    p.blob((-0.1, 1.0, nz), (0.1, 0.075, 0.03), rot=(0, 0, 25), group='h1')
-    p.blob((0.17, 1.06, nz), (0.1, 0.075, 0.03), rot=(0, 0, 25), group='h2')
-    p.box((-0.015, 1.18, nz), (0.025, 0.17, 0.025), bevel=0.012)
-    p.box((0.255, 1.24, nz), (0.025, 0.17, 0.025), bevel=0.012)
-    p.box((0.12, 1.36, nz), (0.15, 0.035, 0.025), rot=(0, 0, 12), bevel=0.012)
+    # the lid (a tone deeper, with a lip), two recessed front panels, a music stand holding a sheet, gold pedals
+    RD = 0xc93440
+    p.layer('trim', base=RD, target_faces=900, voxel=0.013)
+    p.box((0, 1.5, -0.1), (W + 0.05, 0.05, D + 0.06), bevel=0.04)
+    p.box((0, 0.655, 0.45), (W + 0.02, 0.05, 0.035), bevel=0.03)
+    for s in (-1, 1):
+        p.box((s * (W - 0.02), 0.72, 0.24), (0.065, 0.13, 0.24), bevel=0.045)          # cheek blocks beside the keys
+    exact(p, 'panels', 0xff7a72)
+    nz = -0.12 + D
+    for x0, x1 in ((-W + 0.12, -0.36), (0.36, W - 0.12)):
+        prism(p, [q[:2] for q in rounded([(x0, 0.98), (x1, 0.98), (x1, 1.36), (x0, 1.36)], 0.05, n=3, closed=True)], nz - 0.01, nz + 0.012, bevel=0.008)
+    p.layer('stand', base=WOOD, target_faces=220, voxel=0.012)
+    p.box((0, 0.99, nz + 0.05), (0.34, 0.03, 0.06), bevel=0.02)
+    exact(p, 'sheet', WHITE)
+    for s in (-1, 1):
+        R2 = M((-12, -s * 10, 0))
+        c = Vector((s * 0.145, 1.21, nz + 0.045))
+        v = [tuple(R2 @ Vector((x, y, z)) + c) for z in (-0.008, 0.008) for x, y in ((-0.14, -0.19), (0.14, -0.19), (0.14, 0.19), (-0.14, 0.19))]
+        p.mesh(v, [(3, 2, 1, 0), (4, 5, 6, 7)] + [(i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i) for i in range(4)])
+    exact(p, 'note', INK)
+    for s, dy in ((-1, 0.0), (1, 0.03)):
+        x, z = s * 0.145, nz + 0.075
+        for dx, y in ((-0.05, 1.13), (0.05, 1.15)):
+            ellip(p, (x + dx, y + dy, z), (0.036, 0.027, 0.012), rot=(0, 0, 20), nu=4, nv=10)
+            p.box((x + dx + 0.028, y + dy + 0.075, z - 0.005), (0.007, 0.075, 0.007), bevel=0.003)
+        p.box((x + 0.028, 1.29 + dy, z - 0.012), (0.057, 0.014, 0.007), rot=(0, 0, 11), bevel=0.004)
+    p.layer('pedals', base=YELLOW, target_faces=200, voxel=0.011)
+    for s in (-1, 1):
+        p.blob((s * 0.09, 0.3, 0.3), (0.05, 0.022, 0.09), group='pd%d' % s)
     p.layer('skin')
     def keyloc(q):
         return Rk.transposed() @ (Vector((q.x, q.y, q.z)) - Vector((0, KY, KZ)))
@@ -778,6 +837,7 @@ def yoyo():
         p.lathe(prof, pos=(0, C, 0), rot=(90, 0, 0), seg=40)
     p.cyl((0, C, -0.06), 0.11, 0.12, rot=(90, 0, 0), bevel=0.0, seg=20)
     p.paint_fn(lambda q, n: abs(q.z) < 0.065 and math.hypot(q.x, q.y - C) < 0.2, 0xd93838)
+    p.paint_fn(lambda q, n: abs(q.z) > 0.12 and 0.36 < math.hypot(q.x, q.y - C) < 0.42 and abs(n.z) > 0.5, 0xffb3a8)     # a pale ring round each face
     # YELLOW stars on both faces
     p.layer('stars', base=YELLOW, target_faces=400, voxel=0.008)
     st = star_poly(0.27, inner=0.5)
@@ -812,7 +872,6 @@ def swing():
     for s in (-1, 1):
         p.tube([(s * 0.32, TOPY - 0.06, 0), (s * 0.32, SY + 0.3, 0)], 0.04, rseg=8)
         p.ring((s * 0.32, TOPY - 0.03, 0), 0.07, 0.03, rot=(0, 0, 90), rseg=6)
-    p.paint_fn(lambda q, n: math.sin(q.y * 26) > 0.7, 0xe8b820)
     # RED bucket seat with leg holes
     p.layer('seat', base=RED, target_faces=900, voxel=0.013)
     p.box((0, SY + 0.02, 0), (0.36, 0.08, 0.24), bevel=0.07)
@@ -933,7 +992,7 @@ def rocket():
     B0, R = 0.3, 0.4
     prof = rounded([(0, B0 - 0.05), (0.3, B0 - 0.05), (R, B0 + 0.12), (R + 0.03, B0 + 0.7), (R - 0.02, B0 + 1.15), (0.0, B0 + 1.16)], 0.08, n=3)
     p.lathe(prof, seg=40)
-    p.paint_fn(lambda q, n: n.z > 0.3 and -0.3 < q.x < -0.2 and B0 + 0.2 < q.y < B0 + 1.0, 0xe6e6ee)
+    p.paint_fn(lambda q, n: B0 + 0.96 < q.y < B0 + 1.03, YELLOW)             # a yellow ring under the nose
     # RED nose cone
     p.layer('nose', base=RED, target_faces=500, voxel=0.012)
     p.lathe(rounded([(0, B0 + 1.1), (R - 0.01, B0 + 1.1), (R - 0.06, B0 + 1.32), (0.2, B0 + 1.6), (0, B0 + 1.72)], 0.08, n=4), seg=40)
@@ -1053,11 +1112,9 @@ def tent():
         a, b = Vector((s * 0.12, H - 0.16, D2 + 0.04)), Vector((s * (HW - 0.06), 0.08, D2 + 0.04))
         mid = (a + b) / 2 + Vector((s * 0.1, 0.0, 0.03))
         p.tube([tuple(a), tuple(mid), tuple(b)], [0.05, 0.1, 0.06], rseg=10)
-    p.paint_fn(lambda q, n: math.sin(q.y * 14) > 0.3, WHITE)
     p.layer('ties', base=RED, target_faces=300, voxel=0.01)
     for s in (-1, 1):
-        c = Vector((s * 0.52, 0.56, D2 + 0.08))
-        p.ring(tuple(c), 0.105, 0.03, rot=(0, 0, -s * 58), rseg=6)
+        p.ring((s * 0.53, 0.64, D2 + 0.065), 0.1, 0.032, rot=(0, 0, s * 31), rseg=8)
     # ridge pole + flag
     p.layer('pole', base=WOOD, target_faces=400, voxel=0.01)
     p.tube([(0, H - 0.02, D2 + 0.02), (0, H + 0.42, D2 + 0.02)], 0.03, rseg=8)
@@ -1154,12 +1211,14 @@ def balloon():
     C = 1.5
     p.blob((0, C, 0), (0.56, 0.62, 0.54), group='bal')
     p.blob((0, C - 0.42, 0), (0.3, 0.3, 0.29), group='bal')
-    p.paint_fn(lambda q, n: n.z > 0.3 and -0.35 < q.x < -0.15 and C + 0.12 < q.y < C + 0.42 and n.x < -0.1, 0xffb0b0)
+    def shine(q, n):          # a soft curved window of light on the shoulder
+        d = Vector((q.x / 0.56, (q.y - C) / 0.62, q.z / 0.54))
+        a, b = math.atan2(d.y, -d.x), math.hypot(d.x, d.y)
+        return q.z > 0 and 0.62 < b < 0.76 and 0.45 < a < 1.35 or q.z > 0 and 0.62 < b < 0.76 and 0.2 < a < 0.32
+    p.paint_fn(shine, 0xff9a94)
     p.layer('knot', base=0xd93838, target_faces=200, voxel=0.009)
     p.cyl((0, C - 0.78, 0), 0.09, 0.1, r2=0.04, bevel=0.03, seg=16)
     p.blob((0, C - 0.8, 0), (0.06, 0.04, 0.06), group='k')
-    p.layer('glint', base=WHITE, target_faces=100, voxel=0.008)
-    p.blob((-0.27, C + 0.25, 0.43), (0.11, 0.07, 0.05), rot=(-25, -30, 40), group='g')
     p.layer('string', base=CREAM, target_faces=300, voxel=0.009)
     pts = []
     for i in range(40):
@@ -1195,14 +1254,19 @@ def castle():
     TX = 0.72
     for s in (-1, 1):
         p.cyl((s * TX, 0.0, 0.05), 0.27, 1.12, bevel=0.05, seg=24)
-    def bricks(q, n):
-        if abs(n.y) > 0.6:
-            return False
-        row = int(q.y / 0.13)
-        off = 0.11 if row % 2 else 0.0
-        u = q.x if abs(n.z) > 0.5 else math.atan2(q.z, q.x - math.copysign(TX, q.x)) * 0.27
-        return abs((q.y % 0.13) - 0.065) < 0.012 and False or (abs(((u + off) % 0.22) - 0.11) < 0.011 and abs((q.y % 0.13) - 0.065) < 0.035 and row % 3 == 1)
     p.paint_fn(lambda q, n: n.y > 0.7 and q.y > WH - 0.02, 0xd6dbe2)
+    # a few proud stones, two tones, scattered over the walls and towers
+    exact(p, 'stonesA', 0xcfd5dc)
+    exact(p, 'stonesB', 0xa2abb8)
+    flat = lambda z: (lambda u, v, d: (u, v, z + d))
+    twr = lambda s: (lambda u, v, d: (s * TX + (0.27 + d) * math.sin(u / 0.27), v, 0.05 + (0.27 + d) * math.cos(u / 0.27)))
+    for k, (surf, x, y) in enumerate([(flat(0.12 + WT), x, y) for x, y in ((-0.38, 0.2), (-0.28, 0.56), (0.34, 0.6), (0.4, 0.3), (-0.02, 0.66), (0.28, 0.12))] +
+                                     [(flat(0.14), x, y) for x, y in ((-0.2, 1.08), (0.19, 0.98))] +
+                                     [(twr(s), x, y) for s, x, y in ((-1, -0.1, 0.24), (-1, 0.12, 0.44), (-1, -0.12, 0.92), (1, 0.1, 0.2), (1, -0.12, 0.42), (1, 0.13, 0.94), (-1, 0.34, 0.7), (1, 0.32, 0.6), (-1, -0.36, 0.5))]):
+        p.layer('stonesA' if k % 2 else 'stonesB')
+        hw = (0.085, 0.07, 0.1)[k % 3]
+        cell = [q[:2] for q in rounded([(x - hw, y - 0.048), (x + hw, y - 0.048), (x + hw, y + 0.048), (x - hw, y + 0.048)], 0.03, n=2, closed=True)]
+        tiles(p, surf, [cell], 0.018, inset=0.1, round_=False)
     # RED cone roofs
     p.layer('roofs', base=RED, target_faces=500, voxel=0.011, clean=True)
     for s in (-1, 1):

@@ -24,6 +24,9 @@ extras: outline, fit (card height) and wide (card width, when wider than tall) f
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded, circle_poly, star_poly, rot_m
+import crisp
+from crisp import exact, tiles, ellip, blade, poly_gap
+crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from mathutils import Vector
 
 ONLY = [s for s in os.environ.get('ONLY', '').split(',') if s]
@@ -187,17 +190,14 @@ def stairs():
         p.box(fw(((xa + xe) / 2, (i + 1) * R / 2, 0)), ((xe - xa) / 2, (i + 1) * R / 2, HW), rot=(0, TURN, 0), bevel=0.07)
     p.paint_fn(lambda q, n: abs((Ri @ n).z) > 0.7, W_D)                                    # the sides
     p.paint_fn(lambda q, n: (Ri @ n).y > 0.7, W_L)                                         # treads
-    # two grain lines on every riser
-    def grain(q, n):
-        l, ln = loc(q), Ri @ n
-        if ln.x > -0.7:
-            return False
-        f = (l.y % R) / R
-        return abs(f - 0.36) < 0.045 or abs(f - 0.68) < 0.045
-    p.paint_fn(grain, dark(WOOD, 0.1))
+    # a rounded lip on the front of every tread
+    p.layer('nosing', base=W_L, target_faces=700, voxel=0.014)
+    for i in range(N):
+        p.box(fw((x0 + i * TR - 0.005, (i + 1) * R - 0.035, 0)), (0.05, 0.042, HW + 0.03), rot=(0, TURN, 0), bevel=0.038)
+    p.layer('skin')
     # the runner: a zigzag strip over treads and risers, darker borders
     p.layer('runner', base=RED, target_faces=520, voxel=0.01)
-    d_out, d_in = 0.045, -0.02
+    d_out, d_in = 0.075, 0.0
     def zig(d):
         pts = [(x0 - d, 0.0)]
         for i in range(N):
@@ -243,17 +243,16 @@ def oven():
     p.layer('window', base=dark(SKY, 0.42), target_faces=420, voxel=0.008)
     p.box((0, 0.72, D + 0.07), (0.46, 0.3, 0.03), bevel=0.08)
     win = lambda q, n: n.z > 0.5
-    p.paint_fn(lambda q, n: win(q, n) and abs(q.x) < 0.36 and 0.5 < q.y < 0.6, ORANGE)                 # the tray
-    p.paint_fn(lambda q, n: win(q, n) and abs(q.x) < 0.3 and 0.6 <= q.y < 0.67, lite(ORANGE, 0.45))   # its glow
-    def glint(q, n):
-        u, v = q.x / 0.46, (q.y - 0.72) / 0.3
-        return win(q, n) and ((abs(u + v - 0.75) < 0.16 and u < 0.0) or (abs(u + v - 1.18) < 0.07 and u < 0.2))
-    p.paint_fn(glint, WHITE)
+    p.paint_fn(lambda q, n: win(q, n) and abs(q.x) < 0.4 and abs(q.y - 0.73) < 0.26 - 0.06 * (abs(q.x) / 0.4) ** 6, 0xffc46b)       # the warm light inside
+    p.paint_fn(lambda q, n: win(q, n) and abs(q.x) < 0.4 and any(abs(q.y - y) < 0.011 for y in (0.52, 0.56)), dark(ORANGE, 0.35))      # the shelf
+    # a cake rising on the shelf
+    p.paint_fn(lambda q, n: win(q, n) and abs(q.x) < 0.2 and 0.57 < q.y < 0.7, 0xf4efe6)
+    p.paint_fn(lambda q, n: win(q, n) and (q.x / 0.235) ** 2 + ((q.y - 0.7) / 0.14) ** 2 < 1 and q.y > 0.68, 0xb5713a)
+    p.paint_fn(lambda q, n: win(q, n) and abs(q.x) < 0.2 and 0.57 < q.y < 0.68 and abs(((q.x + 1) / 0.08) % 1 - 0.5) < 0.12, 0xd9cfc0)
     p.layer('handle', base=GREY, target_faces=300, voxel=0.008)
     p.tube([(-0.5, 1.21, D + 0.19), (0.5, 1.21, D + 0.19)], 0.06, rseg=12)
     for s in (-1, 1):
         p.tube([(s * 0.44, 1.21, D + 0.04), (s * 0.44, 1.21, D + 0.19)], 0.05, rseg=10)
-    p.paint_fn(lambda q, n: n.y > 0.55 and q.z > D + 0.14, WHITE)
     # hob rings on top and the row of knobs
     p.layer('hob', base=INK, target_faces=420, voxel=0.01)
     for sx in (-1, 1):
@@ -267,41 +266,43 @@ def oven():
     p.layer('skin')
     door_layers = ('doorpanel', 'window', 'handle')
     p.bone('body', (0, 0, 0), (0, H, 0), region=lambda q: p._cur not in door_layers)
-    p.bone('door', (0, 0.24, D + 0.02), (0, 0.6, D + 0.02), parent='body', region=lambda q: p._cur in door_layers)
+    # the game opens things with -x; a turned-round hinge bone above it makes that swing the door out, not into the oven
+    p.bone('hinge', (0, 0.24, D + 0.02), (0, 0.6, D + 0.02), parent='body', roll=180, region=lambda q: False)
+    p.bone('door', (0, 0.24, D + 0.02), (0, 0.6, D + 0.02), parent='hinge', roll=180,
+           region=lambda q: p._cur in door_layers)
     finish(p, 1.50, 1.95)
 
 
 # ---------------------------------------------------------------- toilet
 def toilet():
     BZ = 0.14                                   # bowl centre z
-    SC = (0.8, 1.12)                            # oval
+    SC = (0.95, 1.2)                            # oval
     p = Prop('prop_word_toilet', base=WHITE, target_faces=1200, voxel=0.016, smooth=4)
     prof = [(0, 0), (0.3, 0), (0.33, 0.04), (0.25, 0.3), (0.3, 0.5), (0.44, 0.73), (0.46, 0.82), (0.44, 0.86),
             (0.37, 0.85), (0.33, 0.72), (0.2, 0.6), (0, 0.58)]
     p.lathe(rounded(prof, 0.03, n=3), pos=(0, 0, BZ), scale=SC, seg=40)
     p.box((0, 0.62, -0.32), (0.22, 0.32, 0.13), bevel=0.08)                   # back neck up to the cistern
-    p.box((0, 1.44, -0.52), (0.42, 0.52, 0.17), bevel=0.13)                   # tall cistern
+    p.box((0, 1.38, -0.54), (0.5, 0.46, 0.18), bevel=0.13)                   # the cistern
     p.paint_fn(lambda q, n: n.y < -0.5 and q.y < 0.05, dark(WHITE, 0.1))
     p.layer('cistlid', base=WHITE, target_faces=200, voxel=0.012)
-    p.box((0, 1.97, -0.52), (0.46, 0.06, 0.21), bevel=0.05)
+    p.box((0, 1.86, -0.54), (0.55, 0.065, 0.23), bevel=0.055)
     p.layer('water', base=BLUE, target_faces=260, voxel=0.01)
     p.cyl((0, 0.6, BZ), 0.3, 0.07, scale=SC, bevel=0.02, seg=32)
     p.paint_fn(lambda q, n: n.y > 0.5 and 0.15 < math.hypot(q.x / SC[0], (q.z - BZ) / SC[1]) < 0.2 and q.x < 0, lite(BLUE, 0.5))
-    p.layer('seat', base=WHITE, target_faces=420, voxel=0.01)
+    p.layer('seat', base=0xbfe3f7, target_faces=420, voxel=0.01)
     sp = rounded([(0.31, 0.86), (0.48, 0.86), (0.48, 0.93), (0.31, 0.93)], 0.03, n=2)
     p.lathe(sp, pos=(0, 0, BZ), scale=SC, seg=40, closed=True)
     # the lid, standing open against the cistern (bone 'lid')
-    p.layer('lidpanel', base=WHITE, target_faces=420, voxel=0.01)
-    LH, LW = 0.47, 0.39
-    p.blob((0, 0.93 + LH, -0.29), (LW, LH, 0.055), rot=(-7, 0, 0), group='lid')
-    p.paint_fn(lambda q, n: n[2] > 0.5 and math.hypot(q[0] / LW, (q[1] - 0.93 - LH) / LH) > 0.8, dark(WHITE, 0.07))
+    p.layer('lidpanel', base=0xbfe3f7, target_faces=420, voxel=0.01)
+    LH, LW = 0.46, 0.43
+    p.lathe(rounded([(0, -0.05), (LW - 0.02, -0.05), (LW, 0.0), (LW - 0.02, 0.035), (LW * 0.75, 0.05), (0, 0.06)], 0.02, n=2), pos=(0, 0.93 + LH, -0.29), rot=(83, 0, 0), scale=(1, LH / LW), seg=40)
+    p.paint_fn(lambda q, n: n[2] > 0.5 and math.hypot(q[0] / LW, (q[1] - 0.93 - LH) / LH) > 0.78, 0xa4d3ef)
     p.layer('button', base=GREY, target_faces=180, voxel=0.008)
-    p.cyl((0, 2.0, -0.52), 0.13, 0.09, bevel=0.035, seg=24)
-    p.paint_fn(lambda q, n: n.y > 0.6 and q.x < -0.02 and q.x > -0.07, WHITE)
+    p.cyl((0, 1.9, -0.54), 0.13, 0.09, bevel=0.035, seg=24)
     # the loo roll on a bracket on the side of the cistern, a sheet hanging down
     p.layer('holder', base=GREY, target_faces=200, voxel=0.009)
-    RX, RY, RZ = 0.66, 1.18, -0.42
-    p.tube([(0.4, RY + 0.12, RZ - 0.1), (RX - 0.1, RY + 0.12, RZ - 0.1), (RX - 0.1, RY, RZ - 0.1), (RX + 0.2, RY, RZ - 0.1)], 0.04, rseg=8)
+    RX, RY, RZ = 0.74, 1.18, -0.42
+    p.tube([(0.48, RY + 0.12, RZ - 0.1), (RX - 0.1, RY + 0.12, RZ - 0.1), (RX - 0.1, RY, RZ - 0.1), (RX + 0.2, RY, RZ - 0.1)], 0.04, rseg=8)
     p.paint_fn(lambda q, n: n[1] > 0.6, WHITE)
     p.layer('roll', base=WHITE, target_faces=380, voxel=0.009)
     p.cyl((RX - 0.08, RY, RZ), 0.2, 0.3, rot=(0, 0, -90), bevel=0.05, seg=28)
@@ -311,8 +312,11 @@ def toilet():
     p.paint_fn(lambda q, n: n[2] > 0.5 and q[1] < RY - 0.32 and abs(q[1] - (RY - 0.38)) < 0.012, SKY)
     p.layer('skin')
     p.bone('body', (0, 0, 0), (0, 2.0, 0), region=lambda q: p._cur != 'lidpanel')
-    p.bone('lid', (0, 0.93, -0.27), (0, 1.3, -0.27), parent='body', region=lambda q: p._cur == 'lidpanel')
-    finish(p, 1.30, 2.09)
+    # (a turned-round hinge, as on the oven: the game's -x tips the lid forward, not into the cistern)
+    p.bone('hinge', (0, 0.93, -0.27), (0, 1.3, -0.27), parent='body', roll=180, region=lambda q: False)
+    p.bone('lid', (0, 0.93, -0.27), (0, 1.3, -0.27), parent='hinge', roll=180,
+           region=lambda q: p._cur == 'lidpanel')
+    finish(p, 1.45, 1.98)
 
 
 # ---------------------------------------------------------------- pillow
@@ -435,13 +439,15 @@ def quilt():
         if q.z < -0.02 and q.y < BY - 0.06:
             ri += 7
         c = COLS[(ci + 2 * ri) % 5]
-        fu, fv = col % 1, row % 1
-        if q.z > 0 and q.y < BY - 0.02 and math.hypot(fu - 0.5, fv - 0.5) < 0.17:
-            return dark(c, 0.3)
         return c
     for c in COLS:
         p.paint_fn(lambda q, n, c=c: colour(q, n) == c, c)
-        p.paint_fn(lambda q, n, c=c: colour(q, n) == dark(c, 0.3), dark(c, 0.3))
+    exact(p, 'buttons', WHITE)           # a white button sewn into the middle of every square
+    for i in range(NC):
+        for j in range(NROW):
+            x, y = -IX + (i + 0.5) * SQ, BY + 0.02 - (j + 0.5) * SQ
+            t = (BY - y) / (BY - YB)
+            ellip(p, (x, y, BR + TH * 2 + 0.2 * t ** 2 + fold(x, t) + 0.012), (0.034, 0.034, 0.018), nu=3, nv=8)
     # the rail
     p.layer('rail', base=WOOD, target_faces=360, voxel=0.012)
     for s in (-1, 1):
@@ -515,7 +521,10 @@ def table():
     W, D, TY = 0.95, 0.6, 1.22
     p = Prop('prop_word_table', base=WOOD, target_faces=700, voxel=0.016, smooth=4)
     p.box((0, TY, 0), (W, 0.1, D), bevel=0.085)                        # thick top, y 1.12..1.32
-    p.paint_fn(lambda q, n: n.y > 0.6, lite(WOOD, 0.18))
+    p.paint_fn(lambda q, n: n.y > 0.6, lite(WOOD, 0.22))
+    p.paint_fn(lambda q, n: n.y > 0.6 and any(abs(q.z - z) < 0.012 for z in (-0.2, 0.2)) and abs(q.x) < W - 0.04, dark(WOOD, 0.12))      # three planks
+    for x, z, ln in ((-0.45, 0.05, 0.2), (0.35, -0.06, 0.16), (0.1, 0.38, 0.22), (-0.3, -0.38, 0.18), (0.6, 0.33, 0.1)):
+        p.paint('grain', (x, TY + 0.1, z), (ln, 0.05, 0.013), WOOD)
     p.paint_fn(lambda q, n: n.y < -0.6, dark(WOOD, 0.2))
     p.layer('apron', base=dark(WOOD, 0.3), target_faces=260, voxel=0.012)
     p.box((0, 1.06, 0), (W - 0.2, 0.07, D - 0.2), bevel=0.04)
@@ -577,7 +586,7 @@ def window():
     p.layer('glass', base=mix(SKY, BLUE, 0.3), target_faces=500, voxel=0.01)
     p.box((0, CY, -0.03), (FW + 0.03, FH + 0.03, 0.035), bevel=0.03)
     panes = [(sx * FW / 2, CY + sy * FH / 2, FW / 2 - 0.05, FH / 2 - 0.05) for sx in (-1, 1) for sy in (-1, 1)]
-    p.paint_fn(glint_fn(panes), WHITE)
+    p.paint_fn(glint_fn(panes[1::2]), lite(SKY, 0.6))
     p.layer('sill', base=WOOD, target_faces=220, voxel=0.012)
     p.box((0, 0.09, 0.08), (FW + B + 0.16, 0.09, 0.2), bevel=0.06)
     p.paint_fn(lambda q, n: n.y > 0.6, lite(WOOD, 0.18))
@@ -586,20 +595,36 @@ def window():
     p.tube([(-FW - 0.42, RY, 0.14), (FW + 0.42, RY, 0.14)], 0.05, rseg=10)
     for s in (-1, 1):
         p.blob((s * (FW + 0.45), RY, 0.14), (0.09, 0.09, 0.09), group='k%d' % s)
-    # curtains gathered to each side by a tie
-    p.layer('curtains', base=PINK, target_faces=900, voxel=0.012)
-    TY = CY - 0.12
+    # curtains in soft pleats, gathered to each side by a tie and swinging out again below it
+    exact(p, 'curtains', PINK)
+    TY = CY - 0.14
+    y_top, y_bot = RY - 0.02, Y0 + 0.13
+    NU, NV = 30, 22
+    lerp = lambda a, b, k: a + (b - a) * (k * k * (3 - 2 * k))
     for s in (-1, 1):
-        pts = [(s * (FW - 0.08), RY - 0.08, 0.2), (s * (FW + 0.05), (RY + TY) / 2 + 0.05, 0.22), (s * (FW + 0.2), TY, 0.24),
-               (s * (FW + 0.2), (TY + Y0) / 2 + 0.08, 0.24), (s * (FW + 0.14), Y0 + 0.3, 0.24)]
-        p.curve(pts, [0.25, 0.2, 0.13, 0.19, 0.24], group='c%d' % s, flat=0.4, per=8)
-        p.blob((s * (FW - 0.08), RY - 0.06, 0.2), (0.27, 0.08, 0.1), group='c%d' % s)
-    # soft fold lines down each curtain
-    p.paint_fn(lambda q, n: n.z > 0.3 and abs(((abs(q.x) - FW + 0.2) % 0.16) - 0.08) < 0.022 and (q.y > TY + 0.1 or q.y < TY - 0.12), dark(PINK, 0.12))
-    p.paint_fn(lambda q, n: q.y < Y0 + 0.24 and n.y < 0.2, dark(PINK, 0.15))
+        verts, faces = [], []
+        for i in range(NV + 1):
+            y = y_top + (y_bot - y_top) * i / NV
+            if y > TY:
+                k = min(1.0, ((y_top - y) / (y_top - TY))) ** 1.5
+                xc, hw = lerp(FW - 0.13, FW + 0.17, k), lerp(0.36, 0.115, k)
+            else:
+                k = min(1.0, ((TY - y) / (TY - y_bot)) * 1.25)
+                xc, hw = lerp(FW + 0.17, FW + 0.1, k), lerp(0.115, 0.25, k)
+            for j in range(NU):
+                a = TAU * j / NU                       # a flattened tube with pleats pressed into it
+                pleat = 1 + 0.22 * math.sin(a * 6 + 0.4 * s) * min(1.0, hw / 0.2)
+                verts.append((s * (xc + hw * math.cos(a)), y - (0.03 * math.cos(a * 6) if i == NV else 0), 0.2 + (0.07 + 0.07 * (0.36 - hw)) * math.sin(a) * pleat + 0.02 * math.sin(a * 6)))
+        for i in range(NV):
+            for j in range(NU):
+                j2 = (j + 1) % NU
+                faces.append((i * NU + j, i * NU + j2, (i + 1) * NU + j2, (i + 1) * NU + j))
+        faces += [tuple(range(NU)), tuple(NV * NU + j for j in range(NU))]
+        p.mesh(verts, faces)
+    p.paint_fn(lambda q, n: q.y < y_bot + 0.09, lite(PINK, 0.6))
     p.layer('ties', base=YELLOW, target_faces=200, voxel=0.008)
     for s in (-1, 1):
-        p.blob((s * (FW + 0.2), TY, 0.26), (0.2, 0.06, 0.12), group='t%d' % s)
+        p.ring((s * (FW + 0.17), TY, 0.2), 0.13, 0.036, scale=(1.0, 0.95), seg=28, rseg=8)
     p.layer('skin')
     finish(p, 2.39, 2.07)
 
@@ -613,6 +638,9 @@ def mirror():
     o, i_ = ell(RX + B, RY + B), ell(RX - 0.01, RY - 0.01)
     band(p, o + o[:1], i_ + i_[:1], -0.08, 0.08)
     p.paint_fn(lambda q, n: n.y > 0.55, lite(YELLOW, 0.35))
+    for k in range(20):              # a beaded edge
+        a = TAU * k / 20
+        p.blob(((RX + B + 0.0) * math.sin(a), CY + (RY + B + 0.0) * math.cos(a), 0.02), (0.055, 0.055, 0.055), group='bd%d' % k)
     p.cyl((0, 0.1, -0.02), 0.08, 0.36, bevel=0.03, seg=16)              # the post
     p.cyl((0, 0, -0.02), 0.42, 0.13, scale=(1, 0.62), bevel=0.06, seg=32)  # the foot
     p.paint_fn(lambda q, n: q.y < 0.14 and n.y > 0.5, lite(YELLOW, 0.35))

@@ -32,6 +32,9 @@ Word-card variants of reused models that did not read at card size (the original
 import sys, os, math, random
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded, circle_poly, star_poly, rot_m, hexcol, G
+import crisp
+from crisp import exact, blade, tiles, ellip, poly_gap
+crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from skit import SProp
 import bpy
 from mathutils import Vector, Matrix, Euler
@@ -265,6 +268,25 @@ class FoodProp(SProp):
         self.layers[name or self._cur]['hard'] = True
 
 
+def ground_food(p, y0=0.0):
+    """shift the mesh pieces and blobs built so far so the lowest point stands on y0 (paint rules in absolute y must allow it)"""
+    lo = 1e9
+    for L in p.layers.values():
+        for pr in L.get('prims', []):
+            lo = min(lo, min(v[1] for v in pr[1])) if pr[0] == 'mesh' else min(lo, pr[1][1] - pr[2][1])
+    d = y0 - lo
+    D = Vector((0, d, 0))
+    for L in p.layers.values():
+        L['prims'] = [('mesh', [(v[0], v[1] + d, v[2]) for v in pr[1]]) + tuple(pr[2:]) if pr[0] == 'mesh' else
+                      ('box', (pr[1][0], pr[1][1] + d, pr[1][2])) + tuple(pr[2:]) for pr in L.get('prims', [])]
+        for els in L['groups'].values():
+            for e in els:
+                e['pos'] = (e['pos'][0], e['pos'][1] + d, e['pos'][2])
+        L['paints'] = [(k, (lambda f: (lambda q, n: f(q - D, n)))(data), c) if k == 'fn' else
+                       (k, dict(data, center=data['center'] + D), c) if k == 'ell' else (k, data, c) for k, data, c in L['paints']]
+    return d
+
+
 def bowl_r(R, H, y, foot=0.55):
     """outer radius of the shared bowl at height y (for stickers on its wall)"""
     Rf = R * foot
@@ -273,26 +295,40 @@ def bowl_r(R, H, y, foot=0.55):
 
 
 def bread():
-    p = FoodProp('prop_word_bread', base=WOOD, target_faces=1000, voxel=0.009, smooth=3)
-    # a proper sandwich loaf lying along x: the bread-slice outline (as toast) extruded, a domed golden-brown top with
-    # three pale score marks, the +x end cut to show the soft crumb
-    out = [(-0.24, 0.0), (0.24, 0.0), (0.26, 0.3), (0.31, 0.38), (0.32, 0.47), (0.27, 0.56), (0.15, 0.6), (0.0, 0.61),
-           (-0.15, 0.6), (-0.27, 0.56), (-0.32, 0.47), (-0.31, 0.38), (-0.26, 0.3)]
-    poly = [q[:2] for q in rounded(out, 0.06, n=3, closed=True)]
-    Mx = Matrix(((0, 0, 1), (0, 1, 0), (-1, 0, 0)))      # local (a, y, c) -> game (c, y, -a): outline across z, length along x
-    v, f = slab_mesh([(-a, y) for a, y in poly], -0.47, 0.47, 0.07, seg=3)
+    CR, TOP, CRUMB = 0xd48a45, 0xa9632c, 0xfff0cf
+    p = FoodProp('prop_word_bread', base=CR, target_faces=1200, voxel=0.01)
+    # a farmhouse loaf lying along x: straight sides, a big puffed-up top that bulges over them, slashes where it burst,
+    # and one thick slice cut from the +x end, leaning away to show the soft crumb
+    def outline(d=0.0):
+        side = [(-0.25, 0.0), (0.25, 0.0), (0.27, 0.27), (0.335, 0.36), (0.35, 0.47), (0.3, 0.59), (0.17, 0.665), (0.0, 0.685),
+                (-0.17, 0.665), (-0.3, 0.59), (-0.35, 0.47), (-0.335, 0.36), (-0.27, 0.27)]
+        return [q[:2] for q in rounded(offset_poly(side, d) if d else side, 0.07, n=4, closed=True)]
+    Mx = Matrix(((0, 0, 1), (0, 1, 0), (-1, 0, 0)))
+    def loaf(x0, x1, r, d=0.0, M=Mx, t=(0, 0, 0)):
+        v, f = slab_mesh([(-a, y) for a, y in outline(d)], x0, x1, r, seg=3)
+        p.mesh(xform(v, M, t), f)
+    loaf(-0.66, 0.3, 0.1)
+    p.paint_fn(lambda q, n: q.y > 0.36 + 0.025 * math.sin(q.x * 9 + q.z * 4), mix(CR, TOP, 0.6))
+    for k, c in enumerate((-0.42, -0.16, 0.1)):         # the bursts: pale almond-shaped slashes across the top
+        p.paint_fn(lambda q, n, c=c: q.y > 0.5 and n.y > 0.35 and abs(q.x - c + 0.35 * q.z) < 0.05 * math.sqrt(max(0.0, 1 - (q.z / 0.27) ** 2)), 0xf3cf94)
+    # the slice: lying against the loaf's foot, turned to the child
+    Ms = rot_m((-14, -30, 0)) @ Matrix(((1, 0, 0), (0, 1, 0), (0, 0, 1)))
+    at = Vector((0.52, 0.02, 0.3))
+    p.layer('slice', base=mix(CR, TOP, 0.45), target_faces=600, voxel=0.01)
+    v, f = slab_mesh(outline(), -0.06, 0.06, 0.03, seg=2)
+    p.mesh(xform(v, Ms, at), f)
+    exact(p, 'crumb', CRUMB)
+    v, f = slab_mesh(outline(0.045), 0.05, 0.068, 0.008, seg=1)
+    p.mesh(xform(v, Ms, at), f)
+    exact(p, 'endcut', CRUMB)
+    v, f = slab_mesh([(-a, y) for a, y in outline(0.045)], 0.29, 0.308, 0.008, seg=1)
     p.mesh(xform(v, Mx), f)
-    p.paint_fn(lambda q, n: n.y > 0.55, BROWN)                                   # the baked top
-    p.paint_fn(lambda q, n: n.y > 0.55 and q.y > 0.5 and any(abs((q.x - c) + 0.6 * q.z) < 0.022 for c in (-0.24, 0.0, 0.24)), TAN)
-    p.paint_fn(lambda q, n: q.y < 0.03 and n.y < -0.5, dark(WOOD, 0.15))
-    # the cut end: a cream crumb face a little proud of the crust, so it gets its own ink edge
-    p.layer('crumb', base=CREAM)
-    p.hard()
-    face = [q[:2] for q in rounded(offset_poly(out, 0.05), 0.045, n=3, closed=True)]
-    v, f = slab_mesh([(-a, y) for a, y in face], 0.44, 0.485, 0.014, seg=1)
-    p.mesh(xform(v, Mx), f)
+    p.layer('crumb')
+    for x, y, r in ((-0.12, 0.42, 0.022), (0.1, 0.5, 0.017), (0.13, 0.26, 0.02), (-0.08, 0.2, 0.016), (0.0, 0.34, 0.014), (-0.16, 0.56, 0.014)):
+        c = Ms @ Vector((x, y, 0.068)) + at
+        p.paint('air', tuple(c), (r, r, r), 0xf3dcae)
     p.layer('skin')
-    finish(p, 0.96, 0.61)          # measured bounds (x width, height)
+    finish(p, 1.45, 0.7)
 
 
 def cracker():
@@ -318,13 +354,15 @@ def cracker():
     p.mesh(xform(v, lean, t0), f)
     Li = lean.inverted()
     p.paint_fn(lambda q, n: (Li @ n).z < 0.5, 0xd99a3c)                           # golden-brown baked edges
-    # the pricked holes: nine round dents, crisp, each with a thin ink edge
-    p.layer('holes', base=0xb0742a)
-    p.hard()
+    # nine pricked holes, a ring of toastier colour round each, and a scatter of salt
     for ix in (-1, 0, 1):
         for iy in (-1, 0, 1):
-            v, f = slab_mesh([(ix * 0.17 + x, iy * 0.17 + y) for x, y in circle_poly(0.034, 14)], T - 0.004, T + 0.006, 0.003, seg=1)
-            p.mesh(xform(v, lean, t0), f)
+            c = lean @ Vector((ix * 0.17, iy * 0.17, T)) + t0
+            p.paint('toasty', tuple(c), (0.056, 0.056, 0.05), 0xeab04c)
+            p.paint('hole', tuple(c), (0.028, 0.028, 0.05), 0xa9672a)
+    exact(p, 'salt', WHITE)
+    for k, (x, y) in enumerate(((-0.09, 0.1), (0.08, 0.24), (0.25, 0.07), (-0.25, -0.08), (0.09, -0.1), (-0.07, -0.25), (0.24, -0.24), (-0.23, 0.25))):
+        ellip(p, tuple(lean @ Vector((x, y, T + 0.004)) + t0), (0.016, 0.013, 0.012), rot=(0, 0, k * 40), nu=3, nv=6)
     p.layer('skin')
     finish(p, 0.68, 0.68)          # measured bounds (x width, height)
 
@@ -451,22 +489,31 @@ def yogurt():
 
 
 def lolly():
-    p = FoodProp('prop_word_lolly', base=ORANGE, target_faces=700, voxel=0.01, smooth=3)
-    # an ice lolly with the colours baked in: an orange top, the lower third a paler orange, one white highlight band,
-    # a wooden stick
-    p.box((0, 0.62, 0), (0.19, 0.3, 0.085), bevel=0.08)
-    p.blob((0.0, 0.92, 0), (0.19, 0.08, 0.085), group='top')
-    p.paint_fn(lambda q, n: q.y < 0.45, light(ORANGE, 0.45))
-    p.paint_fn(lambda q, n: abs(q.y - 0.45) < 0.018, WHITE)
-    p.paint_fn(lambda q, n: n.z > 0.5 and -0.13 < q.x < -0.07 and 0.55 < q.y < 0.88, light(ORANGE, 0.75))
-    p.layer('stick', base=TAN, target_faces=200, voxel=0.008)
-    p.box((0, 0.19, 0), (0.05, 0.2, 0.025), bevel=0.022)
-    p.paint_fn(lambda q, n: q.y < 0.03, dark(TAN, 0.1))
+    p = FoodProp('prop_word_lolly', base=0xff5a69, target_faces=1300, voxel=0.01)
+    # an ice lolly in three fruity bands: rounded top, two soft grooves from the mould, a bite out of one shoulder
+    W, T, Y = 0.25, 0.12, 0.34
+    poly = [(-W, 0.0), (W, 0.0)] + [(W * math.cos(a), 0.52 + W * 0.95 * math.sin(a)) for a in [math.pi * k / 14 for k in range(15)]]
+    poly = [q[:2] for q in rounded(poly, 0.05, n=3, closed=True)]
+    v, f = slab_mesh(poly, -T, T, 0.075, seg=4)
+    p.mesh(xform(v, None, (0, Y, 0)), f)
+    C = Vector((W, Y + 0.52 + W * 0.72, 0))
+    bites = [((0, 0), 0.11), ((-0.1, 0.035), 0.055), ((-0.055, -0.085), 0.055), ((0.03, -0.115), 0.05)]
+    p.layers['skin']['cuts'] = [((C.x + d[0], C.y + d[1], 0), r) for d, r in bites]
+    p.paint_fn(lambda q, n: q.y < 0.84 + 0.014 * math.sin(q.x * 24), 0xffa531)
+    p.paint_fn(lambda q, n: q.y < 0.6 + 0.014 * math.sin(q.x * 24 + 2), 0xffdf55)
+    # the grooves read as two long soft shapes a tone lighter, following the bands
+    long = lambda q, n: n.z > 0.8 and abs(abs(q.x) - 0.092) < 0.03 * math.sqrt(max(0.0, 1 - max(0.0, abs(q.y - 0.7) - 0.2) ** 2 / 0.0009))
+    p.paint_fn(lambda q, n: long(q, n) and q.y > 0.84 + 0.014 * math.sin(q.x * 24), 0xff8790)
+    p.paint_fn(lambda q, n: long(q, n) and 0.6 + 0.014 * math.sin(q.x * 24 + 2) < q.y <= 0.84 + 0.014 * math.sin(q.x * 24), 0xffbf6b)
+    p.paint_fn(lambda q, n: long(q, n) and q.y <= 0.6 + 0.014 * math.sin(q.x * 24 + 2), 0xffec95)
+    p.paint_fn(lambda q, n: abs(n.z) < 0.6 and min(math.hypot(q.x - C.x - d[0], q.y - C.y - d[1]) - r for d, r in bites) < 0.014, 0xffb3b8)
+    p.layer('stick', base=0xf0cf98, target_faces=260, voxel=0.008)
+    v, f = slab_mesh([q[:2] for q in rounded([(-0.06, 0.0), (0.06, 0.0), (0.06, 0.42), (-0.06, 0.42)], 0.055, n=4, closed=True)], -0.03, 0.03, 0.015, seg=2)
+    p.mesh(v, f)
     p.layer('skin')
-    finish(p, 0.38, 0.98)          # measured bounds (x width, height)
+    finish(p, 0.5, 1.1)
 
 
-# =====================================================================================================
 def toast():
     p = FoodProp('prop_word_toast', base=BROWN, target_faces=900, voxel=0.009, smooth=3)
     p.hard()
@@ -479,12 +526,16 @@ def toast():
     p.hard()
     face = [q[:2] for q in rounded(offset_poly(out, 0.06), 0.05, n=3, closed=True)]   # round AFTER the inset: no folded corners
     slab(p, face, 0.07, 0.11, 0.018, seg=1)
-    # the butter pat, softening: a rounded square with one melting drip and a lit top edge
-    p.layer('butter', base=YELLOW, target_faces=320, voxel=0.006)
-    p.box((0.02, 0.5, 0.13), (0.12, 0.1, 0.03), rot=(0, 0, 9), bevel=0.035)
-    p.capsule((-0.04, 0.42, 0.13), (-0.05, 0.33, 0.125), 0.034, group='drip', r2=0.03)
-    p.blob((-0.05, 0.315, 0.125), (0.04, 0.042, 0.03), group='drip')
-    p.paint_fn(lambda q, n: n.y > 0.45 and q.y > 0.56, light(YELLOW, 0.55))
+    inner = poly_gap(face)
+    p.paint_fn(lambda q, n: inner(q.x, q.y) > 0.075 + 0.015 * math.sin(7 * math.atan2(q.y - 0.45, q.x)), 0xffcf8d)   # paler middle
+    # a pat of butter sliding down on its own melted pool
+    p.layer('melt', base=0xffdf6b, target_faces=420, voxel=0.007)
+    for x, y, r in ((0.0, 0.5, 0.17), (0.11, 0.47, 0.1), (-0.12, 0.53, 0.1), (-0.06, 0.38, 0.1), (0.07, 0.34, 0.055)):
+        p.blob((x, y, 0.11), (r, r * 0.92, 0.026), group='pool')
+    p.capsule((-0.075, 0.36, 0.115), (-0.08, 0.24, 0.115), 0.042, group='pool', r2=0.036)
+    p.blob((-0.08, 0.225, 0.115), (0.046, 0.05, 0.034), group='pool')
+    p.layer('butter', base=0xfff0a3, target_faces=300, voxel=0.007)
+    p.box((0.01, 0.52, 0.155), (0.125, 0.1, 0.045), rot=(0, 0, 10), bevel=0.03)
     p.layer('skin')
     finish(p, 0.86, 0.88)          # measured bounds (x width, height)
 
@@ -497,10 +548,7 @@ def jam():
     p.paint_fn(lambda q, n: q.y > FILL, SKY)                                  # empty glass above the jam
     p.paint_fn(lambda q, n: q.y < 0.035 and n.y < 0.3, SKY)                   # the thick glass foot
     r_of = lambda y: Rj
-    p.layer('glint', base=WHITE, target_faces=100, voxel=0.005)
-    p.hard()
-    p.sticker([q[:2] for q in rounded([(-0.018, -0.12), (0.018, -0.12), (0.018, 0.12), (-0.018, 0.12)], 0.017, n=3, closed=True)],
-              0.27, r_of, thick=0.012, ang=-1.0, lift=0.004)
+    p.paint_fn(lambda q, n: abs(ang(q) + 0.95) < 0.09 and 0.09 < q.y < 0.33 and n.y < 0.5, light(RED, 0.35))    # light through the glass
     # the label and its strawberry
     p.layer('label', base=WHITE, target_faces=150, voxel=0.006)
     p.hard()
@@ -513,32 +561,32 @@ def jam():
     p.layer('berrytop', base=GREEN, target_faces=100, voxel=0.005)
     p.hard()
     p.sticker(star_poly(0.045, 0.45, 5, rot=-90), 0.226, r_of, thick=0.012, lift=0.02)
-    # the gingham cloth cover: a puffy domed top gathered at the neck, a wavy flared hem
-    p.layer('cover', base=WHITE, target_faces=400, voxel=0.008)   # (never 'cloth*': the engine hides those)
-    cp = rounded([(0, 0.5), (0.2, 0.5), (0.315, 0.43), (0.33, 0.415), (0.31, 0.405), (0.215, 0.55), (0.24, 0.6),
-                  (0.235, 0.635), (0.17, 0.66), (0, 0.67)], 0.025, n=3)
+    # the gingham cloth cover: a puffy domed top gathered at the neck, a wavy flared hem (its faces follow the checks)
+    exact(p, 'cover', WHITE, flat=True)      # (never 'cloth*': the engine hides those)
+    cp = [(0.0, 0.5), (0.2, 0.5), (0.3, 0.405), (0.345, 0.38), (0.352, 0.395), (0.305, 0.44), (0.262, 0.49), (0.226, 0.545),
+          (0.246, 0.585), (0.252, 0.625), (0.232, 0.662), (0.17, 0.69), (0.085, 0.7), (0, 0.702)]
+    SEG = 80
 
     def hem(a, r, y):
-        w = max(0.0, min(1.0, (0.54 - y) / 0.1)) if r > 0.2 else 0.0
-        return r * (1 + 0.06 * math.cos(9 * a) * w), y - 0.03 * (0.5 + 0.5 * math.cos(9 * a)) * w
-    revolve(p, cp, hem, seg=72)
-    S = 0.08
+        w = max(0.0, min(1.0, (0.545 - y) / 0.13)) if r > 0.21 else 0.0
+        return r * (1 + 0.055 * math.cos(10 * a) * w), y - 0.035 * (0.5 + 0.5 * math.cos(10 * a)) * w
+    revolve(p, cp, hem, seg=SEG)
+    rows = [0.0, 0.395, 0.44, 0.49, 0.545, 0.585, 0.625, 0.662]
 
-    def ging(q, n):
-        if n.y > 0.6:
-            i, j = math.floor(q.x / S + 0.5), math.floor(q.z / S + 0.5)
-        else:
-            i, j = math.floor(ang(q) * 0.26 / S + 0.5), math.floor((q.y - 0.42) / S)
-        return i % 2, j % 2
-    p.paint_fn(lambda q, n: sum(ging(q, n)) == 1, light(RED, 0.5))
-    p.paint_fn(lambda q, n: sum(ging(q, n)) == 2, RED)
+    def ging(q):
+        if q.y > 0.662:                     # the lid top: straight checks
+            return math.floor(q.x / 0.085 + 0.5) % 2 + math.floor(q.z / 0.085 + 0.5) % 2
+        j = sum(1 for y in rows if q.y - 0.0 > y - (0.02 if y < 0.5 else 0.0)) // 1
+        return math.floor((ang(q) + TAU) / (TAU / SEG) / 2) % 2 + j % 2
+    p.paint_fn(lambda q, n: ging(q) == 1, light(RED, 0.5))
+    p.paint_fn(lambda q, n: ging(q) == 2, RED)
     # the string round the gather, with a little bow at the front
     p.layer('string', base=WOOD, target_faces=260, voxel=0.006)
-    p.ring((0, 0.552, 0), 0.212, 0.017, seg=40)
+    p.ring((0, 0.545, 0), 0.228, 0.02, seg=40)
     for s in (-1, 1):
-        p.blob((s * 0.045, 0.565, 0.222), (0.045, 0.028, 0.018), rot=(0, -s * 20, s * 20), group='bow%d' % s)
-        p.capsule((s * 0.012, 0.545, 0.228), (s * 0.035, 0.49, 0.25), 0.015, group='end%d' % s)
-    p.blob((0, 0.553, 0.228), (0.021, 0.021, 0.017), group='knot')
+        p.blob((s * 0.055, 0.565, 0.245), (0.055, 0.034, 0.02), rot=(0, -s * 20, s * 20), group='bow%d' % s)
+        p.capsule((s * 0.012, 0.54, 0.25), (s * 0.045, 0.46, 0.315), 0.017, group='end%d' % s)
+    p.blob((0, 0.553, 0.252), (0.026, 0.026, 0.02), group='knot')
     # a little spoon of jam leaning on the jar
     spoon(p, (0.33, 0.05, 0.25), (0.205, 0.29, 0.19), up=(0.1, 0.75, 0.65), food=RED, size=0.75)
     p.layer('skin')
@@ -569,20 +617,19 @@ def honey():
     # the dipper: a short fat wood handle up to the right, its grooved head held just over the opening
     A = Vector((-0.02, 0.665, 0.04))            # head centre
     d = Vector((0.78, 0.6, -0.12)).normalized()
-    p.layer('dipper', base=WOOD, target_faces=480, voxel=0.006)
-    p.tube([tuple(A + d * t) for t in (0.0, 0.12, 0.24, 0.36, 0.42)], [0.03, 0.03, 0.033, 0.036, 0.034], rseg=12)
-    p.blob(tuple(A + d * 0.43), (0.046, 0.046, 0.046), group='knob')
+    p.layer('dipper', base=0xd8924f, target_faces=1100, voxel=0.006)
     rot = euler_to(d)
-    for k, t in enumerate((-0.07, -0.03, 0.01, 0.05)):
-        p.blob(tuple(A + d * t), (0.072, 0.02, 0.072), rot=rot, group='g%d' % k)
-    p.capsule(tuple(A - d * 0.095), tuple(A + d * 0.07), 0.048, group='core')
-    p.paint_fn(lambda q, n: (q - A).dot(d) > 0.09 and n.y > 0.55 and n.z > -0.2, light(WOOD, 0.4))   # lit band
+    turned = [(0, -0.12), (0.035, -0.118)]
+    for k in range(5):                # the turned head: five round ribs with grooves between
+        y, r = -0.098 + 0.044 * k, (0.068, 0.082, 0.086, 0.082, 0.066)[k]
+        turned += [(r * 0.78, y - 0.02), (r, y - 0.012), (r, y + 0.012), (r * 0.78, y + 0.02)]
+    turned += [(0.03, 0.12), (0.028, 0.2), (0.034, 0.38), (0.036, 0.44), (0.05, 0.465), (0.052, 0.49), (0.036, 0.52), (0, 0.525)]
+    p.lathe(rounded(turned, 0.008, n=2), pos=tuple(A), rot=rot, seg=28)
     # honey on the underside of the head, running into one fat drip (the drip bone stretches it)
     p.layer('honeydrip', base=ORANGE, target_faces=350, voxel=0.006)
     p.blob(tuple(A + Vector((0.0, -0.05, 0.0))), (0.06, 0.03, 0.055), group='coat')
     p.capsule(tuple(A + Vector((0, -0.06, 0))), tuple(A + Vector((0, -0.1, 0))), 0.026, group='coat', r2=0.022)
     p.blob(tuple(A + Vector((0, -0.12, 0))), (0.044, 0.05, 0.044), group='coat')
-    p.paint_fn(lambda q, n: n.dot(Vector((-0.5, 0.3, 0.8)).normalized()) > 0.9 and q.y < A.y - 0.09, light(ORANGE, 0.5))
     p.layer('skin')
     drip_top = A.y - 0.045
     isdrip = lambda q: drip_top > q.y > 0.5 and math.hypot(q.x - A.x, q.z - A.z) < 0.07
@@ -596,22 +643,19 @@ def cereal():
     rim = bowl(p, 0.5, 0.3, BLUE, tf=600)
     # milk: a soft white pool filling the bowl to just under the lip
     p.layer('milk', base=WHITE, target_faces=300, voxel=0.01)
-    p.lathe(rounded([(0, 0.2), (0.43, 0.2), (0.44, 0.3), (0.38, 0.325), (0, 0.335)], 0.03, n=3), seg=40)
+    p.lathe(rounded([(0, 0.2), (0.43, 0.2), (0.44, 0.31), (0.39, 0.34), (0, 0.35)], 0.03, n=3), seg=40)
     # 14 chunky loops heaped in the middle, faces tipped toward the child so they read as rings
-    p.layer('loops', base=YELLOW, target_faces=1200, voxel=0.006)
     rnd = random.Random(7)
-    cols = [RED, YELLOW, GREEN, ORANGE, PURPLE]
-    spots = [(0.0, 0.47, 0.06), (-0.14, 0.43, 0.1), (0.14, 0.44, 0.08), (-0.07, 0.4, 0.22), (0.09, 0.39, 0.24),
-             (-0.26, 0.37, 0.12), (0.27, 0.37, 0.1), (-0.2, 0.36, -0.08), (0.2, 0.37, -0.1), (0.0, 0.42, -0.12),
-             (-0.31, 0.35, 0.25), (0.32, 0.35, 0.24), (0.0, 0.36, 0.33), (-0.08, 0.53, -0.02)]
-    loops = []
-    for k, (x, y, z) in enumerate(spots):
-        tilt = rnd.uniform(-60, -38)
-        p.ring((x, y, z), 0.062, 0.032, rot=(tilt, rnd.uniform(-30, 30), rnd.uniform(-25, 25)), seg=20, rseg=10)
-        loops.append((Vector((x, y, z)), cols[k % 5]))
-    for c in cols[1:]:
-        p.paint_fn(lambda q, n, c=c: min(loops, key=lambda L: (q - L[0]).length)[1] == c, c)
-    p.paint_fn(lambda q, n: min(loops, key=lambda L: (q - L[0]).length)[1] == RED, RED)
+    cols = [0xff6b6b, 0xffce3d, 0x74cf5c, 0xffa03c, 0xb48cff]
+    spots = [(-0.02, 0.5, 0.06), (-0.19, 0.44, 0.1), (0.16, 0.45, 0.08), (-0.1, 0.4, 0.25), (0.12, 0.4, 0.27),
+             (-0.32, 0.38, 0.14), (0.31, 0.385, 0.13), (-0.2, 0.42, -0.12), (0.2, 0.42, -0.14), (0.0, 0.46, -0.13), (-0.02, 0.375, 0.37)]
+    for k, (x, y, z) in enumerate(spots):          # each colour its own layer: every hoop gets its ink edge
+        nm = 'loops%d' % (k % 5)
+        if nm in p.layers:
+            p.layer(nm)
+        else:
+            exact(p, nm, cols[k % 5])
+        p.ring((x, y, z), 0.08, 0.041, rot=(rnd.uniform(30, 56), rnd.uniform(-22, 22), rnd.uniform(-16, 16)), seg=16, rseg=8)
     # spoon resting on the rim, handle out to the right
     spoon(p, (0.16, 0.37, 0.06), (0.5, 0.78, 0.1), up=(-0.4, 0.75, 0.4), size=1.1)
     p.layer('skin')
@@ -626,16 +670,24 @@ def soup():
         p.ring((s * 0.49, 0.24, 0), 0.085, 0.034, rot=(90, 0, 0), a0=-0.35 + (0 if s > 0 else math.pi), a1=math.pi + 0.35 + (0 if s > 0 else math.pi), seg=24, rseg=10)
     p.layer('soup', base=0xff6a3d, target_faces=300, voxel=0.01)
     p.lathe(rounded([(0, 0.22), (0.43, 0.22), (0.44, 0.31), (0.4, 0.345), (0.22, 0.378), (0, 0.386)], 0.03, n=3), seg=40)
-    p.paint_fn(lambda q, n: n.y > 0.85 and rxz(q) < 0.08, light(0xff6a3d, 0.25))
-    # a white cream swirl on top
-    p.layer('swirl', base=WHITE, target_faces=300, voxel=0.006)
+    # a spiral of cream, bits of carrot and pea, a basil leaf
+    p.layer('swirl', base=0xffe3c4, target_faces=420, voxel=0.007)
     sw = []
-    for k in range(26):
-        t = k / 25
-        a = t * 1.7 * TAU
-        r = 0.03 + 0.2 * t
-        sw.append((r * math.sin(a) - 0.04, 0.39 - 0.02 * t * t, r * math.cos(a) * 0.9 + 0.04))
-    p.tube(sw, [0.022 + 0.008 * math.sin(math.pi * k / 25) for k in range(26)], rseg=8)
+    for k in range(30):
+        t = k / 29
+        a = t * 1.8 * TAU + 0.6
+        r = 0.03 + 0.21 * t
+        sw.append((r * math.sin(a) - 0.05, 0.385 - 0.035 * t * t, r * math.cos(a) * 0.9 + 0.06))
+    p.tube(sw, [0.026 * math.sin(math.pi * (0.12 + 0.8 * k / 29)) + 0.006 for k in range(30)], rseg=8)
+    p.layer('bits', base=0xffa93c, target_faces=420, voxel=0.008)
+    for k, (x, z) in enumerate(((-0.27, 0.22), (0.05, 0.34), (0.31, 0.02), (-0.33, -0.05))):
+        p.cyl((x, 0.335, z), 0.05, 0.035, rot=(12 * z, 0, -12 * x), bevel=0.012, seg=16)
+    p.layer('peas', base=0x7fcf4f, target_faces=360, voxel=0.008)
+    for k, (x, z) in enumerate(((-0.14, 0.34), (0.2, 0.28), (-0.36, 0.1), (0.27, 0.16))):
+        p.blob((x, 0.352, z), (0.036, 0.036, 0.036), group='p%d' % k)
+    exact(p, 'basil', LEAF)
+    blade(p, (-0.04, 0.4, 0.1), (-0.15, 0.43, 0.24), 0.07, up=(0, 1, 0.3), bend=0.12, two=GREEN, nu=7, nv=2)
+    blade(p, (-0.04, 0.4, 0.1), (0.09, 0.43, 0.22), 0.07, up=(0, 1, 0.3), bend=0.12, two=GREEN, nu=7, nv=2)
     # three fat steam curls (bones steam.1-3 sway them)
     p.layer('steam', base=WHITE, target_faces=550, voxel=0.008)
     curls = [(-0.2, -0.05, 0.78, 1), (0.02, 0.02, 0.92, -1), (0.22, -0.06, 0.76, 1)]
@@ -652,168 +704,204 @@ def soup():
 
 
 def pasta():
-    p = FoodProp('prop_word_pasta', base=YELLOW, target_faces=300, voxel=0.01, smooth=3)
-    rim = bowl(p, 0.5, 0.3, YELLOW, tf=600)
-    # ten big bow ties heaped up over the rim: each a slab pinched tight in the middle, crinkly ends, a knot
-    PASTA = 0xf9de88
-    p.layer('bows', base=PASTA, target_faces=1050, voxel=0.006)
-    sc = 1.2
-    wing = [(0.0, 0.018), (0.04, 0.045), (0.09, 0.07)] + [(0.125 - 0.014 * (k % 2), 0.07 - 0.0175 * k) for k in range(9)] + [(0.09, -0.07), (0.04, -0.045), (0.0, -0.018)]
-    outline = wing + [(-x, -y) for x, y in wing[1:-1]]
-    outline = [(x * sc, y * sc) for x, y in (q[:2] for q in rounded(outline, 0.01, n=2, closed=True))]
-    v0, f0 = slab_mesh(outline, -0.02, 0.02, 0.012, seg=2)
-    v0 = [(x, y, z + 1.4 * x * x) for x, y, z in v0]          # wings lifted a little: a bow tie is never flat
-    rnd = random.Random(3)
-    spots = [(0.0, 0.56, -0.02, -62), (-0.2, 0.5, -0.06, -66), (0.2, 0.51, -0.07, -64), (-0.1, 0.46, 0.17, -58),
-             (0.13, 0.45, 0.16, -60), (-0.33, 0.4, 0.06, -55), (0.33, 0.41, 0.04, -55), (-0.0, 0.4, 0.31, -40),
-             (-0.24, 0.38, 0.28, -42), (0.24, 0.38, 0.27, -44)]
-    bows = []
-    for k, (x, y, z, tilt) in enumerate(spots):
-        R = rot_m((tilt, rnd.uniform(-25, 25), rnd.uniform(-30, 30)))
+    p = FoodProp('prop_word_pasta', base=0x4f9fe8, target_faces=300, voxel=0.01)
+    bowl(p, 0.55, 0.3, 0x4f9fe8, tf=620)
+    # penne: fat ridged tubes with slanted, open ends, heaped over the rim
+    PASTA, INNER = 0xffd977, 0xd99a3a
+    p.layer('heap', base=0xf2b84f, target_faces=200, voxel=0.012)
+    p.blob((0, 0.32, 0), (0.42, 0.16, 0.42), group='h')
+    exact(p, 'penne', PASTA)
+    p.layers['penne']['weighted'] = False
+    exact(p, 'holes', INNER)
+    rnd = random.Random(4)
+    spots = [(-0.3, 0.42, 0.2, 60, 5), (0.02, 0.41, 0.36, -80, 0), (0.33, 0.42, 0.18, 130, 4), (-0.36, 0.42, -0.08, 100, 8), (0.37, 0.43, -0.1, 70, -6),
+             (-0.17, 0.52, 0.17, 62, 14), (0.15, 0.53, 0.16, 118, 10), (0.0, 0.5, -0.14, 85, 10), (-0.22, 0.52, -0.06, 150, 12), (0.24, 0.53, -0.04, 20, 12),
+             (0.0, 0.43, -0.34, 80, 5), (-0.02, 0.6, 0.05, 70, 6)]
+    R0, R1, HL, NS = 0.074, 0.046, 0.15, 14
+    for x, y, z, yaw, pitch in spots:
+        M = rot_m((0, yaw, 0)) @ rot_m((0, 0, 0)) @ rot_m((-pitch, 0, 0))
         c = Vector((x, y, z))
-        p.mesh([tuple(R @ Vector(v) + c) for v in v0], f0)
-        p.blob(tuple(c + R @ Vector((0, 0, 0.014))), (0.026, 0.034, 0.03), group='k%d' % k)
-        bows.append((c, R.inverted()))
-
-    def local(q):
-        c, Ri = min(bows, key=lambda b: (q - b[0]).length)
-        return Ri @ (q - c)
-    # the pinched middle is a deeper golden colour, so every piece reads as a bow
-    p.paint_fn(lambda q, n: abs(local(q).x) < 0.028 * sc, mix(PASTA, ORANGE, 0.45))
-    p.paint_fn(lambda q, n: n.y < -0.5, dark(PASTA, 0.12))
-    # the sauce: a soft red dollop over the top with two runs, one basil leaf
-    p.layer('sauce', base=RED, target_faces=380, voxel=0.007)
-    p.blob((0.0, 0.64, 0.04), (0.15, 0.065, 0.13), group='sa')
-    p.blob((-0.08, 0.62, 0.11), (0.08, 0.05, 0.07), group='sa')
-    p.blob((0.1, 0.625, -0.02), (0.08, 0.05, 0.08), group='sa')
-    p.capsule((0.1, 0.62, 0.12), (0.15, 0.54, 0.19), 0.036, group='run1', r2=0.032)
-    p.paint_fn(lambda q, n: n.y > 0.6 and q.y > 0.685 and q.x < -0.02 and q.z > 0.02, light(RED, 0.4))
-    p.layer('leaf', base=GREEN, target_faces=140, voxel=0.005)
-    p.blob((0.03, 0.71, 0.05), (0.055, 0.017, 0.095), rot=(-25, 35, 0), group='lf')
-    p.paint_fn(lambda q, n: abs((q.x - 0.03) * math.cos(math.radians(35)) - (q.z - 0.05) * math.sin(math.radians(35))) < 0.007, LEAF)
+        def ring(r, s, zz):
+            return [tuple(M @ Vector((r * math.cos(TAU * i / NS), r * math.sin(TAU * i / NS), s * HL + zz * r * math.sin(TAU * i / NS))) + c) for i in range(NS)]
+        p.layer('penne')
+        vs = ring(R1, -1, 0.7) + ring(R0, -1, 0.7) + ring(R0, 1, -0.7) + ring(R1, 1, -0.7) + ring(R1 * 0.98, 0.7, -0.7) + ring(R1 * 0.98, -0.7, 0.7)
+        fs = []
+        for k in range(6):
+            for i in range(NS):
+                j, k2 = (i + 1) % NS, (k + 1) % 6
+                if k == 4:
+                    continue
+                fs.append((k * NS + i, k * NS + j, k2 * NS + j, k2 * NS + i))
+        p.mesh(vs, fs)
+        p.layer('holes')
+        for s in (-1, 1):
+            rr = ring(R1, s * 0.86, -0.7 * s)
+            p.mesh(rr + [tuple(M @ Vector((0, 0, s * HL * 0.86)) + c)], [(NS, i, (i + 1) % NS) for i in range(NS)])
+    # tomato sauce spooned over the top, running down between the tubes; two basil leaves
+    p.layer('sauce', base=0xf0452e, target_faces=1000, voxel=0.008)
+    for x, y, z, r, h in ((0, 0.67, 0.0, 0.18, 0.07), (-0.1, 0.645, 0.06, 0.11, 0.05), (0.11, 0.645, 0.04, 0.11, 0.05), (0.02, 0.64, 0.12, 0.1, 0.05), (0.0, 0.72, 0.0, 0.11, 0.05)):
+        p.blob((x, y, z), (r, h, r), group='s')
+    for a, ln in ((-0.95, 0.14), (0.05, 0.25), (1.05, 0.15), (2.4, 0.14), (-2.2, 0.14)):
+        d = Vector((math.sin(a), 0, math.cos(a)))
+        p.capsule(tuple(Vector((0, 0.64, 0.03)) + d * 0.15), tuple(Vector((0, 0.62 - ln * 0.75, 0.03)) + d * (0.15 + ln)), 0.055, group='s', r2=0.045)
+    p.layer('chunks', base=0xff7a55, target_faces=160, voxel=0.008)
+    for x, y, z in ((-0.1, 0.7, 0.13), (0.13, 0.69, 0.1), (0.05, 0.67, 0.2)):
+        p.blob((x, y, z), (0.036, 0.022, 0.03), group='c%d' % int(x * 100))
+    exact(p, 'basil', LEAF)
+    blade(p, (0.0, 0.765, 0.02), (-0.2, 0.83, 0.1), 0.085, up=(0.2, 0.7, 0.7), bend=0.12, two=GREEN, nu=8, nv=2)
+    blade(p, (0.0, 0.765, 0.02), (0.18, 0.85, 0.06), 0.085, up=(-0.2, 0.7, 0.7), bend=0.12, two=GREEN, nu=8, nv=2)
     p.layer('skin')
-    finish(p, 1.00, 0.75)          # measured bounds (x width, height)
+    finish(p, 1.12, 0.86)
 
 
 def noodles():
-    p = FoodProp('prop_word_noodles', base=RED, target_faces=300, voxel=0.01, smooth=3)
-    rim = bowl(p, 0.5, 0.3, RED, tf=600)
-    NOOD = 0xf9e7b8
-    p.layer('broth', base=0xffd39a, target_faces=200, voxel=0.01)
-    p.lathe(rounded([(0, 0.22), (0.43, 0.22), (0.44, 0.31), (0.38, 0.325), (0, 0.33)], 0.03, n=3), seg=40)
-    # a tangle of long fat noodles heaped over the rim
-    p.layer('noodles', base=NOOD, target_faces=1700, voxel=0.006)
-    rnd = random.Random(11)
-    for k in range(9):
-        a0 = rnd.uniform(0, TAU)
-        pts = []
-        for i in range(14):
-            t = i / 13
-            a = a0 + t * 2.4
-            r = 0.36 * math.sin(math.pi * (0.1 + 0.8 * t)) * rnd.uniform(0.85, 1.0)
-            y = 0.34 + 0.12 * math.sin(math.pi * t) * (1 - r / 0.45) + 0.02 * math.sin(t * 9 + k)
-            pts.append((r * math.sin(a), y, r * math.cos(a)))
-        p.tube(pts, 0.03, rseg=10)
-    # two noodles lifted high on the fork, hanging back down into the bowl in soft waves
-    F = Vector((0.06, 0.9, 0.12))      # tine tips
-    for s in (-1, 1):
-        pts = []
-        for i in range(13):
-            t = i / 12
-            pts.append((F.x + s * 0.025 + 0.035 * math.sin(t * 3.5 * math.pi) * s - 0.05 * t, F.y + 0.03 - (F.y - 0.38) * t, F.z + 0.02 + 0.04 * t))
-        p.tube(pts, 0.03, rseg=10)
-    p.paint_fn(lambda q, n: n.y > 0.75 and q.y > 0.45 and q.y < 0.5, light(NOOD, 0.5))
-    # the fork: grey metal, one white band, four fat tines pointing down into the noodles
-    p.layer('forkmetal', base=GREY, target_faces=650, voxel=0.006)
-    for i in range(4):
-        x = F.x - 0.06 + 0.04 * i
-        p.capsule((x, F.y, F.z), (x, F.y + 0.12, F.z), 0.016, group='t%d' % i)
-    p.box((F.x, F.y + 0.15, F.z), (0.085, 0.045, 0.022), bevel=0.02)
-    H1, H2 = Vector((F.x, F.y + 0.19, F.z)), Vector((F.x + 0.16, F.y + 0.5, F.z - 0.04))
-    p.tube([tuple(H1.lerp(H2, t)) for t in (0, 0.25, 0.5, 0.75, 1.0)], [0.022, 0.025, 0.03, 0.034, 0.034], rseg=12)
-    p.blob(tuple(H2), (0.036, 0.036, 0.036), group='hend')
-    p.paint_fn(lambda q, n: q.y > F.y + 0.25 and n.x < -0.3 and n.z > 0.3, WHITE)
-    # noodles wrapped round the tines (a fat twist hiding the tine roots)
-    p.layer('wrap', base=NOOD, target_faces=300, voxel=0.006)
-    p.ring((F.x, F.y + 0.07, F.z), 0.075, 0.03, rot=(0, 0, 8), seg=24, rseg=10)
-    p.ring((F.x, F.y + 0.02, F.z), 0.072, 0.03, rot=(0, 0, -6), seg=24, rseg=10)
+    NOOD, NOOD2 = 0xffe29a, 0xf7cf74
+    p = FoodProp('prop_word_noodles', base=RED, target_faces=300, voxel=0.01)
+    R, H = 0.56, 0.36
+    bowl(p, R, H, RED, tf=620)
+    p.paint_fn(lambda q, n: H - 0.12 < q.y < H - 0.075 and rxz(q) > 0.3, light(RED, 0.75))      # a cream stripe round the bowl
+    p.layer('broth', base=0xffb765, target_faces=200, voxel=0.01)
+    p.lathe(rounded([(0, H - 0.08), (R - 0.07, H - 0.08), (R - 0.06, H + 0.0), (R - 0.1, H + 0.02), (0, H + 0.03)], 0.03, n=3), seg=40)
+    # long loops of fat noodles: rings that lean on each other, wound up into a soft nest
+    exact(p, 'noodA', NOOD)
+    exact(p, 'noodB', NOOD2)
+    for k in range(11):
+        a = k * 2.4
+        lvl = k / 10
+        rad = 0.36 - 0.17 * lvl
+        cx, cz = 0.09 * (1 - lvl) * math.sin(a), 0.09 * (1 - lvl) * math.cos(a)
+        y = H + 0.03 + 0.2 * lvl
+        p.layer('noodA' if k % 2 else 'noodB')
+        N = 30
+        pts = [(cx + rad * math.sin(TAU * i / N), y + 0.028 * math.sin(TAU * i / N * 3 + k) + 0.05 * math.sin(TAU * i / N + a), cz + rad * math.cos(TAU * i / N)) for i in range(N)]
+        p.tube(pts, 0.038, closed=True, rseg=7)
+    # a big forkful lifted out of the bowl: noodles wound round the tines, long ends swinging back down
+    F = Vector((0.03, 0.98, 0.08))
+    for k, (dx, dz, w, s) in enumerate(((-0.075, 0.04, 0.03, 1), (-0.025, 0.07, 0.035, -1), (0.03, 0.065, 0.03, 1), (0.08, 0.03, 0.035, -1), (0.0, -0.03, 0.03, 1))):
+        p.layer('noodA' if k % 2 else 'noodB')
+        pts = [(F.x + dx * (1 + 0.6 * t) + w * math.sin(t * 7 + k) * s, F.y + 0.02 - (F.y - H - 0.1) * t, F.z + dz * (1 + t)) for t in [i / 12 for i in range(13)]]
+        p.tube(pts, 0.036, rseg=7)
+    for k, (dy, r, tz) in enumerate(((0.085, 0.1, 10), (0.035, 0.115, -8), (-0.02, 0.105, 7))):
+        p.layer('noodA' if k % 2 == 0 else 'noodB')
+        p.ring((F.x, F.y + dy, F.z), r, 0.04, rot=(6, 0, tz), seg=22, rseg=7)
+    # the fork, big and simple
+    p.layer('forkmetal', base=0xc3cad3, target_faces=700, voxel=0.007)
+    for i in range(3):
+        x = F.x - 0.062 + 0.062 * i
+        p.capsule((x, F.y - 0.07, F.z), (x, F.y + 0.18, F.z), 0.02, group='t%d' % i)
+    p.box((F.x, F.y + 0.19, F.z), (0.092, 0.045, 0.026), bevel=0.024)
+    H1, H2 = Vector((F.x, F.y + 0.22, F.z)), Vector((F.x + 0.15, F.y + 0.52, F.z - 0.03))
+    p.tube([tuple(H1.lerp(H2, t)) for t in (0, 0.25, 0.5, 0.75, 1.0)], [0.03, 0.03, 0.037, 0.044, 0.042], rseg=12)
+    p.blob(tuple(H2), (0.045, 0.045, 0.045), group='hend')
     p.layer('skin')
-    isfork = lambda q: q.y > 0.56 and rxz(q, (F.x, F.z)) < 0.3
+    isfork = lambda q: q.y > 0.68 and rxz(q, (F.x, F.z)) < 0.4
     p.bone('body', (0, 0, 0), (0, 0.4, 0), region=lambda q: not isfork(q))
-    p.bone('fork', (F.x, 0.6, F.z), (H2.x, H2.y, H2.z), parent='body', region=isfork)
-    finish(p, 1.00, 1.43)          # measured bounds (x width, height)
+    p.bone('fork', (F.x, 0.7, F.z), (H2.x, H2.y, H2.z), parent='body', region=isfork)
+    finish(p, 1.12, 1.54)
 
 
 def pizza():
-    p = FoodProp('prop_word_pizza', base=0xfbe0a8, target_faces=450, voxel=0.008, smooth=3)
-    # a fat slice, point toward the child; the crust end is propped up so the topping faces the camera
-    tilt = 50
-    M = rot_m((tilt, 0, 0))
-    TY = 0.48 * math.sin(math.radians(tilt)) - 0.028       # the tip touches y 0
-    L = lambda v: M @ Vector(v) + Vector((0, TY, 0))
-    tri = [(0.0, 0.48)] + [(0.36 * math.sin(a), -0.28 + 0.06 * math.cos(a) - 0.06) for a in [math.radians(x) for x in range(40, -41, -10)]]
-    tri = [q[:2] for q in rounded(tri, 0.06, n=3, closed=True)]
-    half_w = lambda z: 0.231 * (0.48 - z) / 0.82
-    Mf = M @ Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))        # local slab (x, y, z) -> game (x, z_up, -y), then tilted
-    v, f = slab_mesh([(x, -z) for x, z in tri], -0.03, 0.03, 0.025, seg=2)
-    p.mesh(xform(v, Mf, (0, TY, 0)), f)
-    # the crust: a puffy tan roll along the back arc
-    p.layer('crust', base=TAN, target_faces=450, voxel=0.007)
-    arcp = [(0.4 * math.sin(a), 0.03, -0.32 + 0.065 * math.cos(a) - 0.06) for a in [math.radians(x) for x in range(-46, 47, 8)]]
-    p.tube([tuple(L(q)) for q in arcp], [0.06, 0.075, 0.08, 0.082, 0.082, 0.082, 0.082, 0.082, 0.082, 0.08, 0.075, 0.06], rseg=12)
-    p.paint_fn(lambda q, n: n.dot(Vector((0, 0.6, -0.8))) > 0.5, mix(TAN, WOOD, 0.45))   # baked top of the crust
-    # the cheese: on top, its two long edges hanging in fat wavy drips
-    p.layer('cheese', base=YELLOW, target_faces=600, voxel=0.006)
-    ct = [(0.0, 0.43)] + [(0.33 * math.sin(a), -0.26 + 0.05 * math.cos(a) - 0.06) for a in [math.radians(x) for x in range(38, -39, -12)]]
-    ct = [q[:2] for q in rounded(ct, 0.05, n=3, closed=True)]
-    v, f = slab_mesh([(x, -z) for x, z in ct], 0.025, 0.06, 0.016, seg=2)
-    p.mesh(xform(v, Mf, (0, TY, 0)), f)
-    for k, (side, z, ln) in enumerate([(-1, -0.2, 0.06), (-1, 0.05, 0.09), (-1, 0.27, 0.05), (1, -0.12, 0.08), (1, 0.15, 0.06)]):
-        x = side * (half_w(z) - 0.035)
-        base = L((x, 0.04, z))
-        p.capsule(tuple(base), tuple(base + Vector((side * 0.025, -ln, 0.015))), 0.028, group='d%d' % k, r2=0.026)
-    p.paint_fn(lambda q, n: n.y > 0.5 and n.z > 0.5 and q.x < -0.04 and abs(q.x + q.z * 0.3) < 0.06, light(YELLOW, 0.5))
-    # three pepperoni and two green pepper bits
-    p.layer('pepperoni', base=RED, target_faces=300, voxel=0.005)
-    for (x, z) in ((-0.1, -0.16), (0.1, -0.16), (0.0, 0.1)):
-        p.cyl(tuple(L((x, 0.05, z))), 0.072, 0.03, rot=(tilt, 0, 0), bevel=0.012, seg=24)
-    p.layer('peppers', base=GREEN, target_faces=200, voxel=0.005)
-    for (x, z, a) in ((0.07, -0.02, 30), (-0.075, -0.03, -40), (0.0, 0.27, 0)):
-        c = L((x, 0.075, z))
-        R = M @ rot_m((0, a, 0))
-        pts = [tuple(c + R @ Vector((0.038 * math.cos(t), 0, 0.038 * math.sin(t)))) for t in [math.radians(d) for d in range(-110, 111, 30)]]
-        p.tube(pts, 0.017, rseg=8)
+    CR, BAKE, CHEESE, SAUCE = 0xf0b765, 0xc97f35, 0xffcf45, 0xe8482f
+    p = FoodProp('prop_word_pizza', base=0xf6d08c, target_faces=700, voxel=0.009)
+    # one big slice standing on its point, tipped back a little: puffy baked crust along the top, stretchy cheese that
+    # melts over both edges, fat pepperoni, basil
+    M = rot_m((-10, 0, 0))
+    off = Vector((0, 0.01, 0))
+    L = lambda v: tuple(M @ Vector(v) + off)
+    W, TOP = 0.5, 1.12
+    edge = lambda y: W * y / TOP                     # half width at height y
+    wedge = [(0.0, 0.0), (W, TOP - 0.05), (W * 0.55, TOP + 0.015), (0, TOP + 0.035), (-W * 0.55, TOP + 0.015), (-W, TOP - 0.05)]
+    wedge = [q[:2] for q in rounded(wedge, 0.06, n=4, closed=True)]
+    v, f = slab_mesh(wedge, -0.06, 0.03, 0.03, seg=2)
+    p.mesh(xform(v, M, off), f)
+    p.paint_fn(lambda q, n: n.z < -0.5, mix(CR, BAKE, 0.5))
+    # crust: a fat uneven roll, browned on top, with a few baked bubbles
+    p.layer('crust', base=CR, target_faces=900, voxel=0.01)
+    N = 16
+    arcp = [(-W - 0.035 + (2 * W + 0.07) * i / N, TOP - 0.035 + 0.08 * (1 - (2 * i / N - 1) ** 2), -0.005) for i in range(N + 1)]
+    rad = [0.085 + 0.022 * math.sin(math.pi * i / N) ** 0.4 + 0.009 * math.sin(i * 2.1) for i in range(N + 1)]
+    p.tube([L(q) for q in arcp], rad, rseg=14)
+    for q in (arcp[0], arcp[-1]):
+        p.blob(L(q), (0.075, 0.085, 0.085), group='e%d' % (q[0] > 0))
+    p.paint_fn(lambda q, n: n.y > 0.35 + 0.14 * math.sin(q.x * 14), mix(CR, BAKE, 0.55))
+    p.paint_fn(lambda q, n: n.y > 0.8 + 0.12 * math.sin(q.x * 17 + 1), BAKE)
+    # a line of sauce, then the cheese with long smooth drips
+    p.layer('sauce', base=SAUCE, target_faces=260, voxel=0.01)
+    v, f = slab_mesh([q[:2] for q in rounded(offset_poly([(0.0, 0.0), (W, TOP), (-W, TOP)], 0.012), 0.05, n=3, closed=True)], 0.0, 0.05, 0.02, seg=2)
+    p.mesh(xform(v, M, off), f)
+    p.layer('cheese', base=CHEESE, target_faces=1000, voxel=0.009)
+    ch = [q[:2] for q in rounded([(0.0, 0.05), (W * 0.9, TOP - 0.06), (-W * 0.9, TOP - 0.06)], 0.05, n=4, closed=True)]
+    v, f = slab_mesh(ch, 0.02, 0.085, 0.03, seg=3)
+    p.mesh(xform(v, M, off), f)
+    for s, y, ln in ((-1, 0.87, 0.12), (-1, 0.62, 0.17), (1, 0.8, 0.17), (1, 0.5, 0.11)):
+        x = s * (edge(y) - 0.03)
+        p.capsule(L((x, y + 0.05, 0.05)), L((x + s * 0.012, y - ln, 0.05)), 0.052, group='d', r2=0.036)
+        p.blob(L((x + s * 0.012, y - ln - 0.01, 0.05)), (0.042, 0.05, 0.04), group='d')
+        p.blob(L((x - s * 0.03, y + 0.05, 0.045)), (0.08, 0.1, 0.04), group='d')
+    p.paint_fn(lambda q, n: n.z > 0.6 and any(math.hypot(q.x - x, q.y - y) < r for x, y, r in ((-0.04, 0.92, 0.05), (0.13, 0.63, 0.04), (-0.13, 0.55, 0.035), (0.03, 0.27, 0.03))), 0xffe07f)
+    # pepperoni: domed discs with a darker rim and little fat flecks
+    p.layer('pepperoni', base=0xe0503f, target_faces=900, voxel=0.007)
+    PEP = ((-0.2, 0.87, 0.125), (0.19, 0.82, 0.125), (-0.03, 0.55, 0.12))
+    for x, y, r in PEP:
+        p.lathe(rounded([(0, 0), (r, 0), (r, 0.03), (r * 0.8, 0.05), (0, 0.045)], 0.012, n=2), pos=L((x, y, 0.075)), rot=(80, 0, 0), seg=28)
+    inv = M.inverted()
+    def pep(q):
+        l = inv @ (q - off)
+        return min((math.hypot(l.x - x, l.y - y) / r, l.x - x, l.y - y) for x, y, r in PEP)
+    p.paint_fn(lambda q, n: pep(q)[0] > 0.82, 0xbf3a33)
+    p.paint_fn(lambda q, n: n.z > 0.5 and any(math.hypot(pep(q)[1] - a, pep(q)[2] - b) < 0.017 for a, b in ((-0.045, 0.03), (0.04, 0.045), (0.02, -0.045))), 0xf58a72)
+    exact(p, 'basil', LEAF)
+    for a, b in (((0.02, 0.73, 0.09), (0.15, 0.62, 0.13)), ((-0.05, 1.0, 0.09), (0.05, 0.92, 0.13))):
+        blade(p, L(a), L(b), 0.055, up=(0, 0.1, 1), bend=0.15, two=GREEN, nu=7, nv=2)
     p.layer('skin')
-    finish(p, 0.56, 0.69)          # measured bounds (x width, height)
+    ground_food(p)
+    finish(p, 1.2, 1.25)
 
 
 def sausage():
-    p = FoodProp('prop_word_sausage', base=WHITE, target_faces=200, voxel=0.01, smooth=3)
-    well = plate(p, 0.52, tf=360)
-    SAUS = 0xd2643f
-    RR = [0.088, 0.108, 0.116, 0.118, 0.118, 0.118, 0.116, 0.108, 0.088]
-    # the front one lies on the plate; the second rests across the top of it, so both sausages read from the front.
-    # Each is its own layer (an ink line between them), with hard-edged grill bars and one glossy band in its own frame.
-    lay = [(-0.05, 0.1, 0.0, 8), (0.07, -0.04, 0.17, -14)]
-    for k, (dx, z, lift, yaw) in enumerate(lay):
-        p.layer('sausage%d' % k, base=SAUS, target_faces=680, voxel=0.006)
+    p = FoodProp('prop_word_sausage', base=WHITE, target_faces=200, voxel=0.01)
+    well = plate(p, 0.6, tf=420)
+    # two plump curved sausages with twisted ends and dark grill bars, a curl of mustard along the front one
+    SAUS, BAR = 0xd0653a, 0x9c4123
+    for k, (z, lift, bow, yaw, L) in enumerate(((0.14, 0.0, 0.1, 6, 0.47), (-0.16, 0.05, -0.09, -5, 0.45))):
+        R = 0.128
         Ry = rot_m((0, yaw, 0))
-        o = Vector((dx, well + 0.106 + lift, z))
-        pts = []
-        for i in range(9):
-            t = i / 8
-            pts.append(tuple(Ry @ Vector((-0.4 + 0.8 * t, 0.025 * math.sin(math.pi * t), 0.08 * math.sin(math.pi * t))) + Vector((dx, well + RR[i] - 0.012 + lift, z))))
-        p.curve(pts, RR, group='s', per=3)
-        for e, (q0, q1) in enumerate(((pts[0], pts[1]), (pts[-1], pts[-2]))):
-            dd = (Vector(q0) - Vector(q1)).normalized()
-            p.capsule(tuple(Vector(q0) + dd * 0.06), tuple(Vector(q0) + dd * 0.1), 0.026, group='k%d' % e)
-            p.blob(tuple(Vector(q0) + dd * 0.12), (0.042, 0.042, 0.042), group='k%d' % e)
+        o = Vector((0.0, well + R - 0.01 + lift, z))
+        N = 20
+        pts, rad = [], []
+        for i in range(N + 1):
+            u = -1 + 2 * i / N
+            pts.append(Ry @ Vector((L * u, 0.05 * u * u, bow * (1 - u * u))) + o)
+            rad.append(R * max(0.2, (1 - abs(u) ** 5.5)) ** 0.5)
+        p.layer('sausage%d' % k, base=SAUS, target_faces=700, voxel=0.009)
+        p.tube([tuple(q) for q in pts], rad, rseg=20)
+        for a, b in ((pts[0], pts[1]), (pts[-1], pts[-2])):       # the twisted skin at each end
+            d = (a - b).normalized()
+            p.capsule(tuple(a), tuple(a + d * 0.05), 0.034, r2=0.024, group='t%d' % (d.x > 0))
+            p.blob(tuple(a + d * 0.075), (0.036, 0.042, 0.042), group='t%d' % (d.x > 0))
         Ri = Ry.inverted()
-        loc = lambda q, o=o, Ri=Ri: Ri @ (q - o)
-        p.paint_fn(lambda q, n, loc=loc: n.y + n.z > 0.5 and (lambda l: abs(l.x) < 0.3 and ((l.x + 0.5 * l.y + 0.1) % 0.2) < 0.052)(loc(q)), dark(SAUS, 0.26))
-        p.paint_fn(lambda q, n, loc=loc: n.dot(Vector((0, 0.62, 0.78))) > 0.975 and abs(loc(q).x + 0.04) < 0.2, light(SAUS, 0.5))
+
+        def bar(q, n, o=o, Ri=Ri, bow=bow, L=L):
+            l = Ri @ (q - o)
+            zz = l.z - bow * (1 - (l.x / L) ** 2)
+            return abs(l.x) < L * 0.72 and l.y + zz * 0.6 > -0.03 and abs(((l.x + 0.45 * zz + L) / 0.19) % 1 - 0.5) < 0.085
+        p.paint_fn(bar, BAR)
+        if k == 0:
+            p.layer('mustard', base=0xffd23a, target_faces=500, voxel=0.007)
+            zig = []
+            for i in range(33):
+                u = -0.74 + 1.48 * i / 32
+                a = 0.75 + 0.42 * math.sin(i * math.pi / 3.2)
+                c = Ry @ Vector((L * u, 0.05 * u * u, bow * (1 - u * u))) + o
+                zig.append(tuple(c + Vector((0, math.sin(a), math.cos(a))) * (R + 0.006)))
+            p.tube(zig, 0.024, rseg=8)
+    # a sprig of parsley at the side
+    exact(p, 'parsley', LEAF)
+    for a in (-60, -20, 25, 70):
+        r = math.radians(a)
+        blade(p, (0.44, well + 0.02, 0.05), (0.44 + 0.13 * math.cos(r), well + 0.09, 0.05 + 0.13 * math.sin(r)), 0.05, up=(0, 1, 0), two=GREEN, nu=5, nv=2)
     p.layer('skin')
-    finish(p, 1.20, 0.51)          # measured bounds (x width, height)
+    finish(p, 1.2, 0.42)
 
 
 def chips():
@@ -842,29 +930,30 @@ def pancake():
     # three pillowy pancakes, each its own layer so an ink line separates them: golden sides, a browned face
     T = 0.115
     tops = []
-    GOLD = mix(TAN, WOOD, 0.35)
+    GOLD = 0xf6cf86
     for k, (dx, dz, r) in enumerate([(0.0, 0.0, 0.37), (0.035, -0.01, 0.355), (-0.025, 0.015, 0.36)]):
         p.layer('pancake%d' % k, base=GOLD, target_faces=340, voxel=0.008)
         y0 = well + k * (T - 0.006)
         e = T / 2
         prof = [(0, y0)] + [(r - e + e * math.cos(a), y0 + e - e * math.sin(a)) for a in [math.radians(d) for d in range(-90, 91, 20)]] + [(0, y0 + T)]
         p.lathe(prof, pos=(dx, 0, dz), seg=48)
-        p.paint_fn(lambda q, n: n.y > 0.55, BROWN)
-        p.paint_fn(lambda q, n: n.y < -0.6, mix(GOLD, BROWN, 0.5))
+        p.paint_fn(lambda q, n: n.y > 0.45, 0xd99648)
+        p.paint_fn(lambda q, n: n.y < -0.45, 0xd99648)
         tops.append(y0 + T)
-    # the syrup puddle on top running over two sides, the butter square
-    p.layer('syrup', base=ORANGE, target_faces=550, voxel=0.007)
+    # the syrup: one glossy pool on top that runs over the edge in long smooth tongues
+    p.layer('syrup', base=0xc9701c, target_faces=1300, voxel=0.008)
     top = tops[-1]
-    p.cyl((-0.01, top - 0.006, 0.01), 0.27, 0.026, bevel=0.012, seg=40)
-    for (a, ln) in ((0.55, 0.2), (0.9, 0.12), (-0.95, 0.24), (-0.45, 0.1)):
-        x, z = 0.355 * math.sin(a), 0.355 * math.cos(a)
-        p.capsule((x * 0.72, top + 0.01, z * 0.72), (x * 1.02, top - 0.012, z * 1.02), 0.04, group='lip%.2f' % a)
-        p.capsule((x * 1.04, top - 0.012, z * 1.04), (x * 1.05, top - ln, z * 1.05), 0.035, group='run%.2f' % a, r2=0.03)
-        p.blob((x * 1.05, top - ln - 0.01, z * 1.05), (0.037, 0.042, 0.037), group='run%.2f' % a)
-    p.paint_fn(lambda q, n: n.y > 0.8 and q.x < -0.06 and q.z > 0.04 and rxz(q) < 0.2, light(ORANGE, 0.45))
+    p.blob((-0.02, top + 0.002, 0.01), (0.3, 0.03, 0.3), group='pool')
+    for (a, ln, w) in ((0.12, 0.2, 0.05), (0.62, 0.12, 0.045), (-0.42, 0.13, 0.042), (-0.95, 0.24, 0.05), (1.35, 0.2, 0.045), (2.6, 0.15, 0.045), (-2.3, 0.18, 0.045)):
+        d = Vector((math.sin(a), 0, math.cos(a)))
+        o = Vector((-0.025, 0, 0.015))
+        for s, h in ((0.2, 0.004), (0.26, 0.004), (0.31, 0.0), (0.345, -0.018), (0.366, -0.045)):
+            p.blob(tuple(o + d * s + Vector((0, top + h, 0))), (w * 1.15, 0.026, w * 1.15), rot=(0, math.degrees(a), 0), group='pool')
+        p.capsule(tuple(o + d * 0.372 + Vector((0, top - 0.05, 0))), tuple(o + d * 0.385 + Vector((0, top - ln, 0))), w * 0.78, group='pool', r2=w * 0.66)
+        p.blob(tuple(o + d * 0.387 + Vector((0, top - ln - 0.008, 0))), (w * 0.88, w, w * 0.8), group='pool')
     p.layer('butter', base=YELLOW, target_faces=250, voxel=0.006)
-    p.box((0.03, top + 0.07, 0.02), (0.09, 0.058, 0.09), rot=(0, 25, 0), bevel=0.03)
-    p.paint_fn(lambda q, n: n.y > 0.6, light(YELLOW, 0.5))
+    p.box((0.0, top + 0.075, 0.02), (0.1, 0.055, 0.1), rot=(0, 25, 0), bevel=0.03)
+    p.paint_fn(lambda q, n: n.y > 0.6, light(YELLOW, 0.6))
     p.layer('skin')
     finish(p, 0.85, 0.52)          # measured bounds (x width, height)
 
@@ -892,7 +981,7 @@ def cake():
     p.paint_fn(lambda q, n: cutface(q, n) and B + 0.155 < q.y < B + 0.205, RED)        # jam
     p.paint_fn(lambda q, n: cutface(q, n) and (B + 0.13 < q.y <= B + 0.155 or B + 0.205 <= q.y < B + 0.23), WHITE)  # cream
     # pink icing: a cap over the top with drips down the side
-    p.layer('icing', base=PINK, target_faces=1300, voxel=0.007)
+    p.layer('icing', base=PINK, target_faces=1500, voxel=0.008)
     cap = rounded([(0, Hs - 0.01), (R + 0.015, Hs - 0.01), (R + 0.02, Hs + 0.035), (0, Hs + 0.045)], 0.02, n=3)
     p.lathe(cap, pos=(0, B, 0), a0=gap1 + 0.02, a1=gap0 - 0.02 + TAU, seg=48)
     p.lathe(cap, pos=(pull.x, B + 0.005, pull.z), a0=gap0 + 0.02, a1=gap1 - 0.02, seg=10)
@@ -908,7 +997,6 @@ def cake():
         y0 = B + Hs + 0.02
         p.capsule((x, y0, z), (x, y0 - ln, z), 0.042, group='dr%d' % k, r2=0.036)
         p.blob((x, y0 - ln - 0.005, z), (0.044, 0.046, 0.04), group='dr%d' % k)
-    p.paint_fn(lambda q, n: n.y > 0.8 and -0.35 < q.x < -0.1 and q.z > -0.1 and q.z < 0.15, light(PINK, 0.45))
     # cream dollops round the top edge
     p.layer('cream', base=WHITE, target_faces=900, voxel=0.006)
     top = B + Hs + 0.04
@@ -930,12 +1018,16 @@ def cake():
     p.paint_fn(lambda q, n: n.dot(Vector((-0.5, 0.6, 0.62)).normalized()) > 0.9, light(RED, 0.55))
     p.layer('stalk', base=LEAF, target_faces=120, voxel=0.005)
     p.tube([tuple(ch + Vector(v)) for v in ((0, 0.05, 0), (0.01, 0.1, -0.01), (0.04, 0.15, -0.02))], 0.012, rseg=8)
-    p.layer('candle', base=WHITE, target_faces=300, voxel=0.006)
+    exact(p, 'candle', WHITE, flat=True)
     cx, cz = 0.06, -0.06
-    p.cyl((cx, top - 0.02, cz), 0.034, 0.3, bevel=0.012, seg=20)
-    p.paint_fn(lambda q, n: ((q.y - top + q.x * 0.7) % 0.06) < 0.028, BLUE)
-    p.layer('wick', base=INK, target_faces=60, voxel=0.004)
-    p.capsule((cx, top + 0.275, cz), (cx, top + 0.31, cz), 0.009, group='w')
+    NS, NR = 14, 14                  # a barber-pole twist: the faces themselves spiral, two blue, two white
+    ring = lambda k: [(cx + 0.042 * math.sin(TAU * (i + k * 0.5) / NS), top - 0.02 + 0.3 * k / NR, cz + 0.042 * math.cos(TAU * (i + k * 0.5) / NS)) for i in range(NS)]
+    vs = [q for k in range(NR + 1) for q in ring(k)] + [(cx, top + 0.29, cz)]
+    fs = [(k * NS + i, k * NS + (i + 1) % NS, (k + 1) * NS + (i + 1) % NS, (k + 1) * NS + i) for k in range(NR) for i in range(NS)]
+    p.mesh(vs, fs + [(NR * NS + i, NR * NS + (i + 1) % NS, len(vs) - 1) for i in range(NS)])
+    p.paint_fn(lambda q, n: n.y < 0.7 and math.floor((math.atan2(q.x - cx, q.z - cz) / TAU * NS - (q.y - top + 0.02) / 0.3 * NR * 0.5) / 3.5 + 40) % 2 == 0, BLUE)
+    exact(p, 'wick', INK)
+    p.tube([(cx, top + 0.27, cz), (cx, top + 0.33, cz)], 0.011, rseg=6)
     p.layer('candleflame', base=YELLOW, target_faces=240, voxel=0.005)
     fl = Vector((cx, top + 0.36, cz))
     p.blob(tuple(fl), (0.04, 0.05, 0.035), group='f')
@@ -955,32 +1047,34 @@ def popcorn():
     p.lathe(prof, seg=48)
     p.paint_fn(lambda q, n: (math.floor((ang(q) + TAU) / (TAU / 14)) % 2 == 0) and q.y < 0.515 and n.y < 0.6, RED)
     p.paint_fn(lambda q, n: q.y < 0.03 and n.y < 0, GREY)
-    # about twenty puffy kernels heaped up over the rim (each a little cloud of 3-4 lumps)
-    PC = 0xfbe9b4
-    p.layer('corn', base=PC, target_faces=1900, voxel=0.007)
+    # puffy popped kernels heaped over the rim: each a little cloud of round lobes, butter-gold where it burst
+    PC, GOLD = 0xfff1c9, 0xf7c34e
+    p.layer('corn', base=PC, target_faces=2300, voxel=0.009)
     rnd = random.Random(9)
     pts = []
-    for ring, (r, y, n) in enumerate([(0.0, 0.84, 1), (0.13, 0.78, 5), (0.24, 0.66, 7), (0.31, 0.57, 8)]):
+    for ring, (r, y, n) in enumerate([(0.0, 0.85, 1), (0.15, 0.77, 5), (0.28, 0.63, 8)]):
         for j in range(n):
-            a = j / n * TAU + ring * 0.5 + rnd.uniform(-0.15, 0.15)
-            pts.append(Vector((r * math.sin(a), y + rnd.uniform(-0.02, 0.02), r * math.cos(a))))
+            a = j / n * TAU + ring * 0.5 + rnd.uniform(-0.1, 0.1)
+            pts.append(Vector((r * math.sin(a), y + rnd.uniform(-0.015, 0.015), r * math.cos(a))))
+    hearts = []
 
     def kernel(c, k, s=1.0):
-        for i in range(4):
-            off = Vector((rnd.uniform(-1, 1), rnd.uniform(-0.6, 1), rnd.uniform(-1, 1))).normalized() * 0.045 * s
-            rr = rnd.uniform(0.042, 0.055) * s
-            p.blob(tuple(c + off), (rr, rr * 0.92, rr), group='k%d' % k)
-        p.blob(tuple(c), (0.05 * s, 0.045 * s, 0.05 * s), group='k%d' % k)
+        q = rot_m((rnd.uniform(-40, 40), rnd.uniform(0, 360), rnd.uniform(-40, 40)))
+        for i, v in enumerate(((0.052, 0.03, 0.02), (-0.052, 0.03, 0.015), (0.0, 0.045, -0.05), (0.0, 0.012, 0.058), (0.0, 0.07, 0.01))):
+            rr = (0.052, 0.05, 0.05, 0.047, 0.045)[i] * s
+            p.blob(tuple(c + q @ Vector(v) * s), (rr, rr, rr), group='k%d' % k, stiffness=4)
+        hearts.append((c + q @ Vector((0.03, -0.035, 0.04)) * s, 0.034 * s))
     for k, c in enumerate(pts):
-        kernel(c, k)
-    p.blob((0, 0.6, 0), (0.27, 0.12, 0.27), group='heap')
-    p.paint_fn(lambda q, n: n.y < -0.5 and rxz(q) < 0.08, YELLOW)
+        kernel(c, k, 1.12)
+    p.blob((0, 0.58, 0), (0.27, 0.16, 0.27), group='heap')
+    golden = lambda q, n: any((q - h).length < r for h, r in hearts)
+    p.paint_fn(golden, GOLD)
     # two kernels popping up above (pop.1, pop.2)
-    p.layer('popped', base=PC, target_faces=360, voxel=0.006)
+    p.layer('popped', base=PC, target_faces=600, voxel=0.007)
     P1, P2 = Vector((-0.17, 1.08, 0.06)), Vector((0.15, 1.2, -0.02))
-    kernel(P1, 90, 0.95)
-    kernel(P2, 91, 0.9)
-    p.paint_fn(lambda q, n: n.y < -0.6, YELLOW)
+    kernel(P1, 90, 1.0)
+    kernel(P2, 91, 0.95)
+    p.paint_fn(golden, GOLD)
     p.layer('skin')
     ispop = lambda c: (lambda q: (q - c).length < 0.13)
     p.bone('body', (0, 0, 0), (0, 0.6, 0), region=lambda q: q.y < 0.97)
@@ -990,40 +1084,45 @@ def popcorn():
 
 
 def chocolate():
-    p = FoodProp('prop_word_chocolate', base=BROWN, target_faces=1000, voxel=0.007, smooth=3)
+    CH, LT, DK = 0x8a5230, 0xa66a40, 0x6b3c22
+    p = FoodProp('prop_word_chocolate', base=CH, target_faces=700, voxel=0.008)
     p.hard()
-    S, T = 0.17, 0.05                    # square size, slab half-thickness
-    W, Hh = S * 2, S * 4
-    # the slab and eight pillowy squares standing up on the front
-    slab(p, [q[:2] for q in rounded([(-W / 2, 0), (W / 2, 0), (W / 2, Hh), (-W / 2, Hh)], 0.045, n=2, closed=True)], -T, T * 0.6, 0.03, seg=2)
-    for i in range(2):
-        for j in range(4):
-            x0, y0 = -W / 2 + i * S + 0.022, j * S + 0.022
-            sq = [q[:2] for q in rounded([(x0, y0), (x0 + S - 0.044, y0), (x0 + S - 0.044, y0 + S - 0.044), (x0, y0 + S - 0.044)], 0.045, n=2, closed=True)]
-            slab(p, sq, 0.0, T + 0.02, 0.035, seg=1)
-    # the bite: a big round mouthful with three tooth scallops, out of the top-right corner
-    C = Vector((W / 2 + 0.03, Hh + 0.03, 0))
-    cuts = [(tuple(C), 0.13)]
-    for a in (192, 228, 262):
-        v = C + Vector((math.cos(math.radians(a)), math.sin(math.radians(a)), 0)) * 0.12
-        cuts.append((tuple(v), 0.062))
+    S, T = 0.21, 0.055                   # square size, slab half-thickness
+    NX, NY = 3, 5
+    W, Hh = S * NX, S * NY
+    C = Vector((W / 2 + 0.03, Hh + 0.02, 0))          # the bite, out of the top-right corner: a mouthful with tooth scallops
+    bites = [((0, 0), 0.19)] + [((0.18 * math.cos(math.radians(a)), 0.18 * math.sin(math.radians(a))), 0.075) for a in (186, 210, 234, 258)]
+    cuts = [((C.x + d[0], C.y + d[1], 0), r) for d, r in bites]
+    gone = lambda x, y, m=0.0: any(math.hypot(x - c[0], y - c[1]) < r + m for c, r in cuts)
+    slab(p, [q[:2] for q in rounded([(-W / 2, 0), (W / 2, 0), (W / 2, Hh), (-W / 2, Hh)], 0.04, n=3, closed=True)], -T, T, 0.025, seg=2)
     p.layers['skin']['cuts'] = cuts
-    p.paint_fn(lambda q, n: n.z < 0.5, dark(BROWN, 0.22))
-    p.paint_fn(lambda q, n: n.z > 0.5 and n.y > 0.3 and q.z > T, light(BROWN, 0.3))
-    # the purple foil round the lower half with a yellow band; its front is peeled down and rolled into a curl
-    # (the silver inside of the foil shows on the curl)
-    p.layer('foil', base=PURPLE, target_faces=550, voxel=0.007)
-    fh, fw = Hh * 0.48, W / 2 + 0.022
-    back = [q[:2] for q in rounded([(-fw, 0), (fw, 0), (fw, fh), (-fw, fh)], 0.03, n=2, closed=True)]
-    slab(p, back, -T - 0.02, 0.0, 0.02, seg=2)
-    front = [q[:2] for q in rounded([(-fw, 0), (fw, 0), (fw, fh - 0.075), (-fw, fh - 0.075)], 0.03, n=2, closed=True)]
-    slab(p, front, -0.01, T + 0.035, 0.02, seg=2)
-    curl = [(x, fh - 0.06, T + 0.065) for x in [-fw - 0.008 + (2 * fw + 0.016) * k / 8 for k in range(9)]]
-    p.tube(curl, 0.042, rseg=14)
-    p.paint_fn(lambda q, n: 0.09 < q.y < 0.17 and q.z > -T - 0.03 and not (q.z > T + 0.02 and q.y > fh - 0.11), YELLOW)
-    p.paint_fn(lambda q, n: q.y > fh - 0.1 and q.z > T + 0.02 and (n.y > 0.2 or n.z < -0.2), GREY)
+    p.paint_fn(lambda q, n: gone(q.x, q.y, 0.012) and n.z < 0.6, LT)
+    # the squares: chunky bevelled blocks standing up from the bar
+    exact(p, 'squares', LT)
+    p.layers['squares']['cuts'] = cuts
+    for i in range(NX):
+        for j in range(2, NY):
+            x0, y0 = -W / 2 + i * S + 0.016, j * S + 0.016
+            x1, y1 = x0 + S - 0.032, y0 + S - 0.032
+            if gone((x0 + x1) / 2, (y0 + y1) / 2):
+                continue
+            v = []
+            for ins, z in ((0.0, T - 0.02), (0.012, T + 0.012), (0.042, T + 0.045)):
+                v += [(x0 + ins, y0 + ins, z), (x1 - ins, y0 + ins, z), (x1 - ins, y1 - ins, z), (x0 + ins, y1 - ins, z)]
+            f = [(3, 2, 1, 0), (8, 9, 10, 11)] + [(r * 4 + k, r * 4 + (k + 1) % 4, r * 4 + 4 + (k + 1) % 4, r * 4 + 4 + k) for r in (0, 1) for k in range(4)]
+            p.mesh(v, f)
+    # the wrapper: purple paper with a yellow band and star, silver foil torn in a zigzag above it
+    fh, fw = S * 2.35, W / 2 + 0.028
+    p.layer('foil', base=0xd7dde6, target_faces=500, voxel=0.008)
+    zig = [(-fw, 0.1), (fw, 0.1)] + [(fw - 2 * fw * k / 10, fh + (0.075 if k % 2 else 0.02)) for k in range(11)]
+    slab(p, [q[:2] for q in rounded(zig, 0.02, n=2, closed=True)], -T - 0.022, T + 0.06, 0.02, seg=2)
+    p.layer('paper', base=PURPLE, target_faces=700, voxel=0.009)
+    slab(p, [q[:2] for q in rounded([(-fw - 0.016, 0), (fw + 0.016, 0), (fw + 0.016, fh - 0.045), (-fw - 0.016, fh - 0.045)], 0.035, n=3, closed=True)], -T - 0.036, T + 0.078, 0.03, seg=3)
+    p.paint_fn(lambda q, n: 0.14 < q.y < 0.33, YELLOW)
+    exact(p, 'star', WHITE)
+    p.prism([(x, y + 0.235) for x, y in star_poly(0.08, 0.5, 5)], T + 0.06, T + 0.1, bevel=0)
     p.layer('skin')
-    finish(p, 0.39, 0.68)          # measured bounds (x width, height)
+    finish(p, 0.72, 1.05)
 
 
 def jelly():
@@ -1039,7 +1138,7 @@ def jelly():
     revolve(p, prof, flute, seg=96)
     # the flute valleys a deeper red so the eight lobes read from the front; one white highlight band (see-through)
     p.paint_fn(lambda q, n: math.cos(8 * ang(q) + PH) < -0.55 and q.y > well + 0.01, dark(RED, 0.2))
-    p.paint_fn(lambda q, n: -1.0 < ang(q) < -0.66 and well + 0.14 < q.y < well + 0.56 and n.z > -0.2 and math.cos(8 * ang(q) + PH) > -0.3, WHITE)
+    p.paint_fn(lambda q, n: -1.0 < ang(q) < -0.66 and well + 0.14 < q.y < well + 0.56 and n.z > -0.2 and math.cos(8 * ang(q) + PH) > 0.1, light(RED, 0.45))
     p.paint_fn(lambda q, n: n.y < -0.5, dark(RED, 0.25))
     p.layer('skin')
     isj = lambda q: q.y > well + 0.05 and rxz(q) < 0.43           # the jelly only: the plate rim never wobbles
@@ -1108,8 +1207,6 @@ def water():
     D = Vector((0.0, 0.84, 0.0))
     drop = rounded([(0, -0.075), (0.05, -0.068), (0.075, -0.035), (0.077, 0.0), (0.064, 0.045), (0.04, 0.09), (0.016, 0.13), (0, 0.15)], 0.02, n=3)
     p.lathe(drop, pos=tuple(D), seg=28)
-    p.layer('dshine', base=WHITE, target_faces=60, voxel=0.004)
-    p.blob(tuple(D + Vector((-0.032, 0.02, 0.058))), (0.02, 0.03, 0.012), rot=(0, -25, 15), group='s')
     p.layer('skin')
     isdrop = lambda q: q.y > 0.72
     p.bone('body', (0, 0, 0), (0, 0.5, 0), region=lambda q: not isdrop(q))
@@ -1142,38 +1239,37 @@ def ice():
 
 
 def rice():
-    p = FoodProp('prop_word_rice', base=BLUE, target_faces=300, voxel=0.01, smooth=3)
-    R, H = 0.42, 0.27
-    rim = bowl(p, R, H, BLUE, tf=600)
-    # the blue-and-white pattern: a white line under the lip and a ring of white dot stickers
-    p.layer('dots', base=WHITE)
-    p.hard()
+    p = FoodProp('prop_word_rice', base=BLUE, target_faces=300, voxel=0.01)
+    R, H = 0.46, 0.29
+    bowl(p, R, H, BLUE, tf=620)
+    # the blue-and-white pattern: a white ring of dots round the bowl
+    exact(p, 'dots', WHITE)
     for k in range(12):
-        p.sticker(circle_poly(0.032, 10), 0.14, lambda y: bowl_r(R, H, y), thick=0.012, ang=k * TAU / 12 + 0.12, lift=0.004)
-    # a tall rounded dome of rice, pebbled with fat grains
-    p.layer('rice', base=WHITE, target_faces=660, voxel=0.007)
-    p.blob((0, H + 0.05, 0), (0.33, 0.33, 0.33), group='dome')
+        p.sticker(circle_poly(0.034, 14), 0.155, lambda y: bowl_r(R, H, y), thick=0.012, ang=k * TAU / 12 + 0.12, lift=0.004)
+    # a tall dome of rice: a soft mound with fat single grains lying all over it
+    p.layer('rice', base=0xffefd2, target_faces=420, voxel=0.01)
+    C = Vector((0, H + 0.03, 0))
+    DR = Vector((0.37, 0.36, 0.37))
+    p.lathe([(DR.x * math.sin(a), C.y + DR.y * -math.cos(a)) if a > 1.55 else (0, C.y - 0.01) for a in [math.pi * (0.49 + 0.51 * k / 16) for k in range(17)]], seg=40)
+    exact(p, 'grains', WHITE)
     rnd = random.Random(1)
-    grains = []
-    for k in range(130):
-        u = rnd.uniform(0, TAU)
-        v = math.acos(rnd.uniform(0.0, 1.0))
-        dv = Vector((math.sin(v) * math.sin(u), math.cos(v), math.sin(v) * math.cos(u)))
-        c = Vector((0, H + 0.05, 0)) + dv * 0.32
-        rot = (rnd.uniform(0, 180), rnd.uniform(0, 180), rnd.uniform(0, 180))
-        p.blob(tuple(c), (0.048, 0.026, 0.026), rot=rot, group='g%d' % k)
-        grains.append((c, rot_m(rot).inverted()))
-    p.paint_fn(lambda q, n: n.y < -0.3, CREAM)
-    # grain marks: some grains a cream tint so the surface reads as rice, not a snowball
-    marks = grains[::2]
-    p.paint_fn(lambda q, n: any((lambda l: (l.x / 0.046) ** 2 + (l.y / 0.026) ** 2 + (l.z / 0.026) ** 2 < 1.2)(Ri @ (q - c)) for c, Ri in marks), mix(CREAM, TAN, 0.45))
-    # three peas on top
-    p.layer('peas', base=GREEN, target_faces=200, voxel=0.005)
-    for k, (x, z) in enumerate(((-0.05, 0.05), (0.05, 0.06), (0.0, -0.03))):
-        p.blob((x, H + 0.43, z), (0.052, 0.05, 0.052), group='p%d' % k)
-    p.paint_fn(lambda q, n: n.dot(Vector((-0.4, 0.7, 0.6)).normalized()) > 0.9, light(GREEN, 0.5))
+    N = 100
+    for k in range(N):
+        y = 0.97 - 0.93 * (k + 0.5) / N                 # evenly spread (golden angle), each lying flat on the mound
+        a = k * 2.39996
+        s = math.sqrt(1 - y * y)
+        d = Vector((s * math.sin(a), y, s * math.cos(a)))
+        c = C + Vector((d.x * DR.x, d.y * DR.y, d.z * DR.z))
+        t1 = d.cross(Vector((0.3, 1, 0.2))).normalized()
+        t2 = d.cross(t1).normalized()
+        w = rnd.uniform(0, math.pi)
+        ellip(p, tuple(c), (0.027, 0.064, 0.022), rot=euler_to(t1 * math.cos(w) + t2 * math.sin(w), d), nu=3, nv=6)
+    # three fat peas on top
+    p.layer('peas', base=0x74cf4a, target_faces=420, voxel=0.008)
+    for k, (x, z) in enumerate(((-0.075, 0.05), (0.07, 0.065), (0.0, -0.05))):
+        p.blob((x, H + 0.43, z), (0.07, 0.068, 0.07), group='p%d' % k)
     p.layer('skin')
-    finish(p, 0.82, 0.74)          # measured bounds (x width, height)
+    finish(p, 0.94, 0.82)
 
 
 MODELS = dict(prop_word_toast=toast, prop_word_jam=jam, prop_word_honey=honey, prop_word_cereal=cereal, prop_word_soup=soup,
