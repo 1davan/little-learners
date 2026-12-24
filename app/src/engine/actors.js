@@ -23,22 +23,27 @@ const MAKERS = Object.fromEntries(Object.entries({ bear: makeBear, bunny: makeBu
 export function makeAnimal(kind = 'bear') { return (MAKERS[kind] || makeBear)(); }
 
 // ---------- reusable animations (all take a tween scope) ----------
-// Hop with anticipation squash, stretch in the air and a squashy landing (volume-preserving).
+// These move the character itself (games wait for them); the motion layer in creature.js adds the arms, legs, ears
+// and settling on top.
+// Hop: gathers itself, springs, hangs a moment at the top, sinks into the landing and comes to rest.
 export async function hop(s, g, h = 0.6, dur = 0.42, { sound = false } = {}) {
   if (g.userData.busyAnim) return;
   g.userData.busyAnim = true;
   const y0 = g.position.y;
   const base = g.userData.baseScale ?? g.scale.y;
-  const pre = 0.08, land = 0.2, air = Math.max(0.12, dur - pre);
+  const pre = 0.11, land = 0.26, air = Math.max(0.16, dur - pre * 0.6);
+  const deep = Math.min(0.2, 0.1 + h * 0.1); // a bigger jump needs a deeper crouch
   const sq = (k) => g.scale.set(base / Math.sqrt(k), base * k, base / Math.sqrt(k));
-  await s.anim(pre, (_, p) => sq(1 - 0.2 * Math.sin(p * Math.PI / 2)));
+  await s.anim(pre, (e) => sq(1 - deep * e), Ease.inOut);
   await s.anim(air, (_, p) => {
-    g.position.y = y0 + Math.sin(p * Math.PI) * h;
-    sq(p < 0.5 ? 0.8 + p * 0.64 : 1.12 - (p - 0.5) * 0.24);
+    g.position.y = y0 + 4 * p * (1 - p) * h;
+    // long on the way up and down, round at the top
+    const v = Math.abs(1 - 2 * p);
+    sq(p < 0.14 ? 1 - deep + (deep + 0.1) * (p / 0.14) : 1 + 0.1 * v * v);
   });
   g.position.y = y0;
   if (sound) sfx.land();
-  await s.anim(land, (_, p) => sq(1 - 0.18 * Math.sin(p * Math.PI) * (1 - p * 0.5) + Math.sin(p * Math.PI * 2) * 0.05 * p));
+  await s.anim(land, (_, p) => sq(1 - Math.exp(-p * 3.6) * Math.cos(p * 7.6 - 1.25) * deep * 1.05 * Math.min(1, p * 9) + (p < 0.111 ? 0.1 * (1 - p * 9) : 0)));
   g.scale.setScalar(base);
   g.userData.busyAnim = false;
 }
@@ -49,11 +54,11 @@ export async function dance(s, g) {
   const base = g.userData.baseScale ?? 1;
   const y0 = g.position.y;
   const r0 = g.rotation.y;
-  await s.anim(1.0, (_, p) => {
+  await s.anim(1.2, (_, p) => {
     g.rotation.y = r0 + Ease.inOut(p) * Math.PI * 2;
-    g.position.y = y0 + Math.abs(Math.sin(p * Math.PI * 3)) * 0.5;
-    const sq = 1 + Math.sin(p * Math.PI * 6) * 0.08;
-    g.scale.set(base / Math.sqrt(sq), base * sq, base / Math.sqrt(sq));
+    const up = Math.abs(Math.sin(p * Math.PI * 3)), k = 1 + (0.07 * up - 0.13 * (1 - up) ** 3) * Math.min(1, p * 8, (1 - p) * 8);
+    g.position.y = y0 + up * 0.36;
+    g.scale.set(base / Math.sqrt(k), base * k, base / Math.sqrt(k));
   });
   g.rotation.y = r0; g.position.y = y0; g.scale.setScalar(base);
   g.userData.busyAnim = false;
@@ -61,25 +66,26 @@ export async function dance(s, g) {
 
 export async function wiggle(s, g, amt = 0.25, dur = 0.5) {
   const r0 = g.rotation.z;
-  await s.anim(dur, (_, p) => { g.rotation.z = r0 + Math.sin(p * Math.PI * 4) * amt * (1 - p); });
+  await s.anim(dur, (_, p) => { g.rotation.z = r0 + Math.sin(p * Math.PI * 4) * amt * (1 - p) * Math.min(1, p * 6); });
   g.rotation.z = r0;
 }
 
 export async function shake(s, g, amt = 0.15, dur = 0.45) {
   const x0 = g.position.x;
-  await s.anim(dur, (_, p) => { g.position.x = x0 + Math.sin(p * Math.PI * 8) * amt * (1 - p); });
+  await s.anim(dur, (_, p) => { g.position.x = x0 + Math.sin(p * Math.PI * 6) * amt * (1 - p) * Math.min(1, p * 6); });
   g.position.x = x0;
 }
 
-// Springy appearance: grows past full size, squashes, settles. A soft bloop plays as it lands.
+// Appearance: grows a little past full size, sinks back and settles. A soft bloop plays as it lands.
 export async function popIn(s, g, scale = 1, dur = 0.45, { sound = true } = {}) {
   g.scale.setScalar(0.001);
   g.visible = true;
   if (sound) s.wait(dur * 0.35).then(() => sfx.bloop(Math.random() * 3));
   await s.anim(dur, (_, p) => {
-    const e = Ease.elastic(p);
-    const k = Math.max(0.001, e * scale);
-    const st = 1 + (1 - p) * Math.sin(p * Math.PI * 3) * 0.12;
+    const grow = p < 0.5 ? Ease.out(p / 0.5) * 1.07 : 1 + 0.07 * Math.cos((p - 0.5) * Math.PI * 3) * (1 - (p - 0.5) * 2);
+    const k = Math.max(0.001, grow * scale);
+    // stretched while it shoots up, a touch squat as it settles
+    const st = 1 + (p < 0.5 ? 0.14 * Math.sin((p / 0.5) * Math.PI) : -0.05 * Math.sin((p - 0.5) * 2 * Math.PI));
     g.scale.set(k / Math.sqrt(st), k * st, k / Math.sqrt(st));
   });
   g.scale.setScalar(scale);
@@ -87,43 +93,30 @@ export async function popIn(s, g, scale = 1, dur = 0.45, { sound = true } = {}) 
 
 export async function popOut(s, g, dur = 0.22) {
   const k0 = g.scale.x;
-  await s.anim(dur, (_, p) => g.scale.setScalar(Math.max(0.001, k0 * (p < 0.3 ? 1 + p * 0.4 : 1.12 * (1 - Ease.in((p - 0.3) / 0.7))))));
+  await s.anim(dur, (_, p) => g.scale.setScalar(Math.max(0.001, k0 * (p < 0.3 ? 1 + p * 0.27 : 1.08 * (1 - Ease.in((p - 0.3) / 0.7))))));
   g.visible = false;
 }
 
+// A friendly hello: the wing swings up, waves from the shoulder and comes down again, the head tipped toward it.
 export function wave(s, pip) {
-  const w = pip.userData.wings?.[1];
-  if (!w) return Promise.resolve();
-  const r0 = w.rotation.z;
-  return s.anim(1.2, (_, p) => { w.rotation.z = r0 + 0.9 + Math.sin(p * Math.PI * 6) * 0.5 * (p < 0.9 ? 1 : 0); }).then(() => { w.rotation.z = r0; });
+  const o = pip.userData.pose;
+  if (!o) return Promise.resolve();
+  const e = (a, b, p) => { const q = Math.max(0, Math.min(1, (p - a) / (b - a))); return q * q * (3 - 2 * q); };
+  return s.anim(1.3, (_, p) => {
+    const k = e(0.06, 0.26, p) * (1 - e(0.78, 1, p));
+    o.upR = 1.3 * k - 0.15 * Math.sin(Math.min(1, p / 0.12) * Math.PI) + Math.sin(p * Math.PI * 6.5) * 0.3 * k;
+    o.upL = 0.15 * k; o.hz = -0.13 * k; o.bz = 0.05 * k;
+  }).then(() => { o.upR = o.upL = o.hz = o.bz = 0; });
 }
 
-// Idle life for any character: breathing, head sway, blinking and the odd ear / wing twitch.
+// Idle life. Rigged characters get all of theirs (breath, blinks, glances, fidgets) from the motion layer; games still
+// call this every frame, and it puts back the two values they count on being reset. Code-built ones simply breathe.
 export function breathe(g, t, phase = 0) {
   const u = g.userData;
   if (u.still || (typeof u.kind === 'string' && u.kind.startsWith('prop_'))) return;
-  const b = u.body;
-  if (b) { const k = 1 + Math.sin(t * 2.2 + phase) * 0.025; b.scale.y = (b.userData.sy ?? (b.userData.sy = b.scale.y)) * k; }
-  const h = u.head;
-  if (h && !u.poking) h.rotation.z = Math.sin(t * 1.3 + phase) * 0.05;
-  // blink
-  const eyes = u.face?.userData?.eyes;
-  if (eyes) {
-    if (u.blinkAt === undefined) u.blinkAt = t + 1 + Math.random() * 3;
-    if (t >= u.blinkAt && !u.blinking) { u.blinking = t; u.eyeY = eyes.map((e) => e.scale.y); }
-    if (u.blinking) {
-      const p = (t - u.blinking) / 0.13;
-      if (p >= 1) { eyes.forEach((e, i) => (e.scale.y = u.eyeY[i])); u.blinking = 0; u.blinkAt = t + 2.2 + Math.random() * 3.5; }
-      else eyes.forEach((e, i) => (e.scale.y = u.eyeY[i] * (0.12 + 0.88 * Math.abs(1 - 2 * p))));
-    }
-  }
-  // wings flutter a little now and then (Pip, gull)
-  if (u.wings && u.kind === 'pip' && !u.poking) {
-    const f = Math.max(0, Math.sin(t * 0.9 + phase) - 0.92) * 6;
-    const w = u.wings[0];
-    if (w.userData.rz0 === undefined) w.userData.rz0 = w.rotation.z; // flutter around the wing's own rest angle
-    w.rotation.z = w.userData.rz0 + f * Math.sin(t * 30) * 0.3;
-  }
+  const b = u.body, h = u.head;
+  if (b) b.scale.y = (b.userData.sy ?? (b.userData.sy = b.scale.y)) * (u.creature ? 1 : 1 + Math.sin(t * 2.2 + phase) * 0.025);
+  if (h) h.rotation.z = u.creature ? 0 : Math.sin(t * 1.3 + phase) * 0.05;
 }
 
 // ---------- poke reactions live in react.js (varied, escalating, naps after 15 taps) ----------

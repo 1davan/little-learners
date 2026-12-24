@@ -1,13 +1,17 @@
 // Tap reactions: poking a character (that isn't the answer) or a bit of scenery makes it react.
-// Characters have ~15 different reactions, chosen at random without repeating the last few; they get bigger and
-// sillier the more you tap (taps 1-5 small, 6-10 medium, 11-14 big), and on the 15th tap the character gets
-// sleepy: it yawns and naps for a while (taps then only make it snore), then wakes with a stretch.
+// Each reaction is a small piece of acting: it gathers itself, does the thing, and settles, with the eyes and mouth
+// leading and the arms a beat behind. They are chosen at random without repeating the last few and get sillier the
+// more you tap (taps 1-5 small, 6-10 medium, 11-14 big). On the 15th tap the character gets sleepy: it yawns and naps
+// for a while (taps then only make it stir), then wakes with a stretch.
 // The tap count drains away if the child leaves it alone for a few seconds.
+//
+// Reactions write offsets into userData.pose, which the motion layer (creature.js) adds just before each render: the
+// game's own position, rotation and scale are never touched, so a character can be poked while it is walking.
 import * as T from '../three.js';
 import { sfx } from './audio.js';
 import { fx } from './fx.js';
-import { Ease } from './tween.js';
-import { setFace } from './faces.js';
+import { setFace, talk, blink } from './faces.js';
+import { enliven, newPose } from './creature.js';
 
 const LIMIT = 15;          // taps before the nap
 const NAP = 4.5;           // seconds asleep (3 taps wake it early)
@@ -15,181 +19,259 @@ const DRAIN = 6;           // seconds of no taps before the count starts droppin
 
 // the animal's own call, if it has one
 const CALL = {
-  pip: 'cheep', bear: 'mmm', bunny: 'boing2', cat: 'meow', frog: 'ribbit', elephant: 'trumpet', hedgehog: 'squeak',
+  pip: 'cheep', bear: 'mmm', bunny: 'squeak', cat: 'meow', frog: 'ribbit', elephant: 'trumpet', hedgehog: 'squeak',
   crab: 'tap', gull: 'gull', duck: 'quack', cow: 'moo', pig: 'oink', sheep: 'baa', hen: 'cluck', horse: 'neigh', chick: 'cheep',
   monkey: 'ooh',
 };
 const play = (n, ...a) => { const f = sfx[n]; if (f) { f(...a); return true; } return false; };
-const snd = (...names) => { for (const n of names) if (play(n)) return; };
+const call = (g, sec = 0.5) => { play(CALL[g.userData.kind]) || play('hello'); if (g.userData.face) talk(g.userData.face, sec); };
 
 const _p = new T.Vector3();
 function top(g, k = 1) { g.getWorldPosition(_p); const s = g.getWorldScale(new T.Vector3()).y; _p.y += (g.userData.height || 2.3) * s * k; return _p.clone(); }
 
-// ---------- shared motion helpers (all restore what they touch) ----------
-function base(g) { return g.userData.baseScale ?? g.scale.y; }
-async function squash(s, g, dur, fn) {
-  const b = base(g), y0 = g.position.y, rz = g.rotation.z, ry = g.rotation.y, rx = g.rotation.x;
-  await s.anim(dur, (_, p) => {
-    const r = fn(p) || {};
-    const k = r.k ?? 1;
-    g.scale.set(b / Math.sqrt(k) * (r.sx ?? 1), b * k, b / Math.sqrt(k) * (r.sx ?? 1));
-    g.position.y = y0 + (r.y || 0);
-    g.rotation.z = rz + (r.rz || 0);
-    g.rotation.y = ry + (r.ry || 0);
-    g.rotation.x = rx + (r.rx || 0);
-  });
-  g.scale.setScalar(b); g.position.y = y0; g.rotation.set(rx, ry, rz);
+// ---------- acting helpers ----------
+// A curve through [time, value] keys, easing in and out of each one.
+function curve(keys, p) {
+  let i = 1;
+  while (i < keys.length - 1 && p > keys[i][0]) i++;
+  const [t0, a] = keys[i - 1], [t1, b] = keys[i];
+  const q = Math.max(0, Math.min(1, (p - t0) / (t1 - t0 || 1)));
+  return a + (b - a) * q * q * (3 - 2 * q);
 }
-function armsTo(s, g, up, dur) {
-  const arms = g.userData.arms || g.userData.wings || g.userData.claws;
-  if (!arms) return Promise.resolve();
-  const r0 = arms.map((a) => a.rotation.z);
-  return s.anim(dur, (_, p) => {
-    const e = Math.sin(p * Math.PI);
-    arms[0].rotation.z = r0[0] + up * e; arms[1].rotation.z = r0[1] - up * e;
-  }).then(() => { arms[0].rotation.z = r0[0]; arms[1].rotation.z = r0[1]; });
-}
-function headTo(s, g, { x = 0, y = 0, z = 0 }, dur, shape = (p) => Math.sin(p * Math.PI)) {
-  const h = g.userData.head;
-  if (!h || h === g) return Promise.resolve();
-  const r0 = h.rotation.clone();
-  return s.anim(dur, (_, p) => { const e = shape(p); h.rotation.set(r0.x + x * e, r0.y + y * e, r0.z + z * e); })
-    .then(() => h.rotation.copy(r0));
+const bell = (p, i = 0.25, o = 0.3) => curve([[0, 0], [i, 1], [1 - o, 1], [1, 0]], p);
+const arc = (a, b, p) => { const q = (p - a) / (b - a); return q <= 0 || q >= 1 ? 0 : 4 * q * (1 - q); }; // a jump: up and down under gravity
+const swing = (p, n) => Math.sin(p * Math.PI * 2 * n);
+// Perform: tracks = { poseKey: keys | (p) => value }. Every offset is back at zero when it ends.
+async function act(s, g, dur, tracks) {
+  const o = g.userData.pose, ks = Object.keys(tracks);
+  await s.anim(dur, (_, p) => { for (const k of ks) o[k] = typeof tracks[k] === 'function' ? tracks[k](p) : curve(tracks[k], p); });
+  for (const k of ks) o[k] = 0;
 }
 function face(g, emo) { const f = g.userData.face; if (f) setFace(f, emo); }
 function kick(g, x = 0, y = 3, z = 0) { g.userData.kick && g.userData.kick(new T.Vector3(x, y, z)); }
-function eyesShut(g, amt) { for (const e of g.userData.face?.userData?.eyes || []) e.scale.y = amt; }
+const side = () => (Math.random() < 0.5 ? -1 : 1);
 
 // ---------- the reactions ----------
 // each: (s, g, big) => Promise ; big is 0..1 (grows with the tap count)
 const R = {
+  // a happy jump: crouch, spring, arms up at the top, soft landing
   giggleHop: async (s, g, big) => {
-    snd('giggle', 'boing'); kick(g, 0, -4); face(g, 'joy');
-    await squash(s, g, 0.45 + big * 0.15, (p) => ({ y: Math.sin(p * Math.PI) * (0.5 + big * 0.7), k: p < 0.15 ? 1 - p * 1.2 : p > 0.85 ? 0.85 + (1 - p) : 1.08 }));
-    fx.float(top(g), '♪', { color: '#ff7ab6', size: 6 });
+    play('giggle'); face(g, 'joy');
+    const H = 0.42 + big * 0.45;
+    await act(s, g, 0.78 + big * 0.1, {
+      k: [[0, 0], [0.18, -0.15], [0.3, 0.09], [0.52, 0.03], [0.7, 0.05], [0.79, -0.13], [0.9, 0.035], [1, 0]],
+      y: (p) => arc(0.24, 0.74, p) * H,
+      up: [[0, 0], [0.18, -0.12], [0.4, 1.0], [0.62, 0.8], [0.84, -0.08], [1, 0]],
+      hx: [[0, 0], [0.18, 0.16], [0.4, -0.16], [0.8, 0.1], [1, 0]],
+    });
     face(g, 'happy');
   },
+  // winds up the other way, then a twirl
   spin: async (s, g, big) => {
-    snd('swoosh', 'whoosh'); kick(g, 4, 1);
-    await squash(s, g, 0.6, (p) => ({ ry: Ease.inOut(p) * Math.PI * 2 * (big > 0.6 ? 2 : 1), k: 1 + Math.sin(p * Math.PI) * 0.12, y: Math.sin(p * Math.PI) * 0.25 }));
+    play('swoosh'); face(g, 'joy');
+    const d = side(), n = big > 0.6 ? 2 : 1;
+    await act(s, g, 0.95 + (n - 1) * 0.3, {
+      ry: (p) => d * (p < 0.2 ? -0.4 * curve([[0, 0], [0.2, 1]], p) : -0.4 + (Math.PI * 2 * n + 0.4) * curve([[0.2, 0], [0.86, 1]], p)),
+      k: [[0, 0], [0.2, -0.1], [0.42, 0.07], [0.78, 0.04], [0.88, -0.07], [1, 0]],
+      y: (p) => arc(0.26, 0.82, p) * 0.16,
+      up: [[0, 0], [0.2, -0.1], [0.5, 0.95], [0.8, 0.6], [1, 0]],
+      hy: (p) => d * 0.35 * Math.sin(p * Math.PI),
+    });
   },
+  // jelly: a push that wobbles out
   wobble: async (s, g, big) => {
-    snd('wobble', 'boing2', 'boing'); kick(g, 3, 0);
-    await squash(s, g, 0.6, (p) => ({ k: 1 + Math.sin(p * Math.PI * 5) * (0.12 + big * 0.08) * (1 - p), rz: Math.sin(p * Math.PI * 4) * 0.12 * (1 - p) }));
+    face(g, 'surprise'); kick(g, 2.5 * side(), 0);
+    const d = side();
+    s.wait(0.28).then(() => { if (g.userData.poking) face(g, 'joy'); });
+    await act(s, g, 0.95, {
+      k: (p) => -0.13 * (1 + big * 0.4) * Math.cos(p * Math.PI * 5) * (1 - p) ** 2 * curve([[0, 0], [0.1, 1], [1, 1]], p),
+      rz: (p) => d * 0.13 * swing(p, 2) * (1 - p) ** 1.5,
+      hz: (p) => -d * 0.16 * swing(p - 0.06, 2) * (1 - p) ** 1.4 * curve([[0, 0], [0.12, 1], [1, 1]], p),
+      up: [[0, 0], [0.2, 0.45], [0.55, 0.2], [1, 0]],
+    });
   },
+  // turns its face away, cheeks glowing, then a peek back
   shy: async (s, g) => {
-    snd('aww', 'twinkle'); face(g, 'calm');
-    const cheeks = g.userData.face?.userData?.cheeks || [];
-    for (const c of cheeks) { c.visible = true; c.scale.multiplyScalar(1.5); }
-    fx.float(top(g), '♥', { color: '#ff5a8a', size: 7 });
-    await Promise.all([headTo(s, g, { y: 0.6, z: 0.15 }, 0.9), squash(s, g, 0.9, (p) => ({ rz: Math.sin(p * Math.PI * 3) * 0.05 }))]);
-    for (const c of cheeks) c.scale.multiplyScalar(1 / 1.5);
+    play('aww'); face(g, 'shy');
+    const d = side();
+    await act(s, g, 1.5, {
+      hy: [[0, 0], [0.22, 0.5 * d], [0.55, 0.52 * d], [0.72, 0.16 * d], [0.86, 0.1 * d], [1, 0]],
+      hx: [[0, 0], [0.22, 0.2], [0.55, 0.22], [0.75, 0.04], [1, 0]],
+      hz: [[0, 0], [0.25, 0.14 * d], [0.6, 0.12 * d], [1, 0]],
+      byaw: (p) => 0.09 * swing(p, 2) * bell(p),
+      fwd: [[0, 0], [0.3, 0.7], [0.65, 0.7], [1, 0]],
+      up: [[0, 0], [0.3, -0.12], [0.65, -0.12], [1, 0]],
+    });
     face(g, 'happy');
   },
+  // jumps out of its skin, then sees it's only you
   surprise: async (s, g, big) => {
-    snd('pop', 'boing'); face(g, 'scared'); kick(g, 0, -6);
-    await squash(s, g, 0.35, (p) => ({ y: Math.sin(p * Math.PI) * (0.8 + big * 0.5), k: 1.2 - p * 0.2 }));
-    face(g, 'joy'); snd('giggle', 'twinkle');
-    await squash(s, g, 0.25, (p) => ({ k: 1 - Math.sin(p * Math.PI) * 0.15 }));
+    play('gasp'); face(g, 'surprise'); kick(g, 0, -4);
+    await act(s, g, 0.62, {
+      k: [[0, 0], [0.1, -0.1], [0.26, 0.13], [0.6, 0.04], [0.72, -0.1], [0.88, 0.03], [1, 0]],
+      y: (p) => arc(0.12, 0.66, p) * (0.4 + big * 0.35),
+      up: [[0, 0], [0.24, 1.15], [0.6, 0.9], [1, 0]],
+      hx: [[0, 0], [0.25, -0.2], [1, 0]],
+    });
+    face(g, 'joy'); play('giggle');
+    await act(s, g, 0.6, { bx: (p) => 0.05 * swing(p, 3) * bell(p), hx: (p) => -0.1 * bell(p) + 0.05 * swing(p, 3) * bell(p) });
   },
   dance: async (s, g) => {
-    snd('jingle', 'twinkle'); face(g, 'joy');
-    fx.float(top(g), '♫', { color: '#a77bff', size: 7 });
-    await Promise.all([armsTo(s, g, 1.1, 0.9), squash(s, g, 0.9, (p) => ({ rz: Math.sin(p * Math.PI * 4) * 0.14, y: Math.abs(Math.sin(p * Math.PI * 4)) * 0.18 }))]);
+    play('twinkle'); face(g, 'joy');
+    const d = side();
+    await act(s, g, 1.5, {
+      rz: (p) => d * 0.1 * swing(p, 2) * bell(p, 0.15, 0.2),
+      bz: (p) => -d * 0.07 * swing(p - 0.05, 2) * bell(p, 0.15, 0.2),
+      hz: (p) => d * 0.16 * swing(p - 0.09, 2) * bell(p, 0.15, 0.2),
+      y: (p) => 0.13 * Math.abs(swing(p, 2)) * bell(p, 0.12, 0.18),
+      k: (p) => (0.05 * Math.abs(swing(p, 2)) - 0.06 * (1 - Math.abs(swing(p, 2))) ** 3) * bell(p, 0.12, 0.18),
+      upL: (p) => (0.75 + 0.45 * swing(p - 0.07, 2) * d) * bell(p, 0.18, 0.24),
+      upR: (p) => (0.75 - 0.45 * swing(p - 0.07, 2) * d) * bell(p, 0.18, 0.24),
+    });
     face(g, 'happy');
   },
   wave: async (s, g) => {
-    play(CALL[g.userData.kind]) || snd('hello', 'chirp');
-    const arms = g.userData.arms || g.userData.wings || g.userData.claws;
-    if (arms) {
-      const a = arms[1], r0 = a.rotation.z;
-      await s.anim(0.9, (_, p) => { a.rotation.z = r0 - Math.sin(Math.min(1, p * 3) * Math.PI / 2) * 1.6 * (p > 0.85 ? (1 - p) / 0.15 : 1) + Math.sin(p * Math.PI * 6) * 0.3; });
-      a.rotation.z = r0;
-    } else await headTo(s, g, { z: 0.25 }, 0.6, (p) => Math.sin(p * Math.PI * 3));
+    call(g); face(g, 'happy');
+    await act(s, g, 1.3, {
+      upR: (p) => curve([[0, 0], [0.1, -0.12], [0.28, 1.2], [0.78, 1.15], [1, 0]], p) + 0.27 * swing(p, 3.4) * bell(p, 0.32, 0.28),
+      upL: [[0, 0], [0.3, 0.12], [0.8, 0.1], [1, 0]],
+      hz: [[0, 0], [0.28, -0.15], [0.75, -0.13], [1, 0]],
+      bz: [[0, 0], [0.3, 0.06], [0.75, 0.05], [1, 0]],
+      k: [[0, 0], [0.12, -0.05], [0.3, 0.035], [0.8, 0.02], [1, 0]],
+    });
   },
   tickle: async (s, g, big) => {
-    snd('giggle', 'squeak'); face(g, 'joy');
-    await squash(s, g, 0.7, (p) => ({ sx: 1 + Math.sin(p * Math.PI * 14) * 0.05, k: 1 + Math.sin(p * Math.PI * 14) * 0.06 * (1 + big), rz: Math.sin(p * Math.PI * 10) * 0.05 }));
-    fx.float(top(g), 'hee!', { color: '#ff9f3f', size: 5 });
+    play('giggle'); face(g, 'joy');
+    const d = side();
+    await act(s, g, 1.1, {
+      bz: (p) => 0.12 * d * bell(p, 0.15, 0.35) + 0.035 * swing(p, 6) * bell(p),
+      by: (p) => 0.015 * swing(p, 7) * bell(p),
+      bk: (p) => (-0.05 + 0.022 * swing(p, 7) * (1 + big)) * bell(p, 0.12, 0.3),
+      hz: (p) => -0.14 * d * bell(p, 0.2, 0.3), hx: (p) => (-0.12 + 0.05 * swing(p, 3.5)) * bell(p),
+      fwd: (p) => 0.55 * bell(p, 0.15, 0.3), up: (p) => 0.12 * swing(p, 5) * bell(p),
+    });
     face(g, 'happy');
   },
+  // ah... ah... CHOO
   sneeze: async (s, g) => {
-    await headTo(s, g, { x: -0.35 }, 0.35, (p) => Ease.out(p));
-    snd('sneeze', 'pop'); kick(g, 0, 2, 5);
-    fx.float(top(g, 0.75), '✨', { size: 6 });
-    await Promise.all([headTo(s, g, { x: 0.3 }, 0.3), squash(s, g, 0.3, (p) => ({ k: 1 - Math.sin(p * Math.PI) * 0.2 }))]);
+    face(g, 'yawn');
+    s.wait(0.62).then(() => { if (g.userData.poking) { play('sneeze') || play('pop'); kick(g, 0, 1, 5); face(g, 'sleep'); } });
+    s.wait(1.0).then(() => { if (g.userData.poking) face(g, 'surprise'); });
+    await act(s, g, 1.45, {
+      hx: [[0, 0], [0.16, -0.16], [0.22, -0.12], [0.4, -0.32], [0.47, 0.34], [0.6, 0.12], [0.72, -0.04], [1, 0]],
+      bx: [[0, 0], [0.4, -0.1], [0.47, 0.24], [0.62, 0.02], [1, 0]],
+      k: [[0, 0], [0.4, 0.07], [0.47, -0.13], [0.6, 0.03], [0.72, 0], [1, 0]],
+      up: [[0, 0], [0.4, 0.5], [0.48, -0.1], [0.62, 0.25], [1, 0]],
+    });
+    if (g.userData.face) blink(g.userData.face, 2);
   },
+  // teeters... and flops over, lies there laughing, rolls back up
   flop: async (s, g) => {
-    snd('slideDown', 'boing'); kick(g, -5, 2);
-    const side = Math.random() < 0.5 ? -1 : 1;
-    await squash(s, g, 0.4, (p) => ({ rz: side * Ease.out(p) * 1.1 }));
-    snd('thunk', 'land');
-    await squash(s, g, 0.45, (p) => ({ rz: side * 1.1 * (1 - Ease.back(p)) }));
-    snd('giggle', 'twinkle');
+    face(g, 'surprise');
+    const d = side();
+    s.wait(0.5).then(() => { if (g.userData.poking) { play('land'); kick(g, -4 * d, 2); face(g, 'joy'); play('giggle'); } });
+    await act(s, g, 1.75, {
+      rz: [[0, 0], [0.12, -0.12 * d], [0.29, 1.12 * d], [0.35, 1.02 * d], [0.4, 1.08 * d], [0.66, 1.08 * d], [0.86, -0.1 * d], [0.94, 0.03 * d], [1, 0]],
+      k: [[0, 0], [0.12, 0.04], [0.29, -0.08], [0.38, 0.02], [0.66, -0.05], [0.84, 0.05], [1, 0]],
+      // the upper arm flails; the one it lands on tucks in under it
+      [d > 0 ? 'upR' : 'upL']: (p) => curve([[0, 0], [0.2, 1.1], [0.32, 0.7], [0.6, 0.7], [0.86, 0.3], [1, 0]], p) + 0.12 * swing(p, 8) * bell(p, 0.4, 0.35),
+      [d > 0 ? 'upL' : 'upR']: [[0, 0], [0.14, 0.9], [0.27, -0.2], [0.7, -0.2], [0.86, 0.3], [1, 0]],
+      hz: [[0, 0], [0.2, -0.2 * d], [0.32, 0.12 * d], [0.6, 0], [0.8, -0.15 * d], [1, 0]],
+    });
+    face(g, 'happy');
   },
+  // one ear, the other ear, a little shake of the head
   earWiggle: async (s, g) => {
-    snd('boing2', 'boing');
-    for (let i = 0; i < 3; i++) { kick(g, (i % 2 ? -1 : 1) * 7, 2); await s.wait(0.14); }
-    await squash(s, g, 0.25, (p) => ({ k: 1 + Math.sin(p * Math.PI) * 0.08 }));
+    const d = side();
+    for (let i = 0; i < 3; i++) s.wait(0.1 + i * 0.17).then(() => kick(g, (i % 2 ? -1 : 1) * 5 * d, 1.5));
+    await act(s, g, 0.95, {
+      hz: (p) => 0.16 * d * swing(p, 2) * bell(p, 0.15, 0.4),
+      hy: (p) => 0.1 * d * swing(p - 0.1, 2) * bell(p, 0.2, 0.4),
+      bk: [[0, 0], [0.2, -0.04], [0.5, 0.025], [1, 0]],
+    });
   },
   sing: async (s, g) => {
-    play(CALL[g.userData.kind]) || snd('twinkle');
-    const notes = ['♪', '♫', '♬'];
-    for (let i = 0; i < 3; i++) s.wait(i * 0.22).then(() => fx.float(top(g), notes[i], { color: ['#ff5a5a', '#4a90ff', '#5fd068'][i], size: 6 }));
-    await headTo(s, g, { z: 0.2 }, 0.9, (p) => Math.sin(p * Math.PI * 3));
+    call(g, 1.1); face(g, 'happy');
+    const d = side();
+    await act(s, g, 1.4, {
+      hz: (p) => 0.15 * d * swing(p, 1.5) * bell(p, 0.15, 0.25),
+      hx: (p) => -0.14 * bell(p, 0.2, 0.3),
+      bz: (p) => 0.05 * d * swing(p - 0.06, 1.5) * bell(p, 0.15, 0.25),
+      bk: (p) => 0.03 * Math.abs(swing(p, 1.5)) * bell(p),
+      up: (p) => 0.35 * bell(p, 0.25, 0.3),
+    });
   },
-  starEyes: async (s, g) => {
-    snd('twinkle', 'chime');
-    fx.float(top(g), '⭐', { size: 7 }); s.wait(0.15).then(() => fx.float(top(g), '✨', { size: 6 }));
-    const eyes = g.userData.face?.userData?.eyes || [];
-    await s.anim(0.6, (_, p) => { const k = 1 + Math.sin(p * Math.PI) * 0.45; for (const e of eyes) e.scale.set(k, k, 1); });
-    for (const e of eyes) e.scale.set(1, 1, 1);
+  // leans right in for a good look at you
+  peer: async (s, g) => {
+    play('mmm'); face(g, 'surprise');
+    s.wait(0.75).then(() => { if (g.userData.poking) face(g, 'joy'); });
+    await act(s, g, 1.35, {
+      bx: [[0, 0], [0.12, -0.05], [0.36, 0.2], [0.6, 0.2], [0.82, -0.02], [1, 0]],
+      hx: [[0, 0], [0.12, 0.05], [0.36, -0.22], [0.6, -0.2], [1, 0]],
+      hz: [[0, 0], [0.36, 0], [0.5, 0.18], [0.66, 0.16], [0.9, 0], [1, 0]],
+      fwd: [[0, 0], [0.36, -0.35], [0.62, -0.3], [1, 0]],
+    });
+    face(g, 'happy');
   },
   trampoline: async (s, g, big) => {
+    play('bloop'); face(g, 'joy');
     for (let i = 0; i < 3; i++) {
-      snd('boing', 'bloop'); kick(g, 0, -4);
-      await squash(s, g, 0.28, (p) => ({ y: Math.sin(p * Math.PI) * (0.35 + i * 0.15 + big * 0.2), k: p < 0.2 ? 0.85 : 1.08 }));
+      const H = 0.24 + i * 0.13 + big * 0.12;
+      await act(s, g, 0.4 + i * 0.05, {
+        y: (p) => arc(0.16, 0.96, p) * H,
+        k: [[0, i ? -0.1 : 0], [0.14, -0.13], [0.32, 0.07], [0.85, 0.05], [1, i < 2 ? -0.1 : 0]],
+        up: [[0, 0.2], [0.45, 0.95], [1, 0.2]],
+        ry: (p) => (i === 2 ? 0 : 0.12 * (i ? -1 : 1) * Math.sin(p * Math.PI)),
+      });
     }
+    await act(s, g, 0.36, { k: [[0, 0], [0.25, -0.1], [0.65, 0.03], [1, 0]], up: [[0, 0.2], [1, 0]] });
+    face(g, 'happy');
   },
+  // hides its eyes, waits... boo!
   peekaboo: async (s, g) => {
-    face(g, 'calm');
-    await Promise.all([armsTo(s, g, 1.9, 0.5), headTo(s, g, { x: 0.35 }, 0.5)]);
-    eyesShut(g, 0.12);
-    await s.wait(0.15);
-    eyesShut(g, 1); face(g, 'scared');
-    snd('pop', 'boing'); fx.float(top(g), 'boo!', { color: '#4a90ff', size: 6 });
-    await squash(s, g, 0.3, (p) => ({ y: Math.sin(p * Math.PI) * 0.4, k: 1.15 }));
+    face(g, 'sleep');
+    s.wait(0.86).then(() => { if (g.userData.poking) { face(g, 'joy'); play('pop'); } });
+    await act(s, g, 1.6, {
+      upL: [[0, 0], [0.22, 1.35], [0.48, 1.38], [0.6, 1.1], [0.8, 0.95], [1, 0]],
+      upR: [[0, 0], [0.22, 1.35], [0.48, 1.38], [0.6, 1.1], [0.8, 0.95], [1, 0]],
+      hx: [[0, 0], [0.22, 0.26], [0.5, 0.28], [0.6, -0.16], [0.8, -0.1], [1, 0]],
+      bk: [[0, 0], [0.24, -0.07], [0.5, -0.09], [0.6, 0.07], [0.74, -0.02], [1, 0]],
+      y: (p) => arc(0.53, 0.76, p) * 0.2,
+    });
     face(g, 'happy');
   },
 };
-const SMALL = ['giggleHop', 'wobble', 'wave', 'sing', 'shy', 'earWiggle', 'starEyes'];
-const MED = ['spin', 'tickle', 'dance', 'surprise', 'peekaboo', 'sneeze', 'giggleHop', 'trampoline'];
+const SMALL = ['giggleHop', 'wobble', 'wave', 'sing', 'shy', 'earWiggle', 'peer'];
+const MED = ['spin', 'tickle', 'dance', 'surprise', 'peekaboo', 'sneeze', 'giggleHop', 'peer'];
+const NO_FLOP = new Set(['elephant', 'crab', 'hedgehog']); // too wide to lie on their sides
 const BIG = ['flop', 'trampoline', 'spin', 'dance', 'surprise', 'sneeze'];
 
 // ---------- the nap ----------
 async function nap(s, g) {
-  const u = g.userData;
+  const u = g.userData, o = u.pose;
   u.napping = true;
-  snd('yawn', 'slideDown');
-  face(g, 'calm');
-  await Promise.all([armsTo(s, g, 1.4, 0.9), headTo(s, g, { x: -0.3 }, 0.9), squash(s, g, 0.9, (p) => ({ k: 1 + Math.sin(p * Math.PI) * 0.12 }))]);
-  eyesShut(g, 0.1);
+  play('yawn'); face(g, 'yawn');
+  await act(s, g, 1.5, {
+    up: [[0, 0], [0.45, 1.25], [0.65, 1.2], [1, 0]], hx: [[0, 0], [0.4, -0.3], [0.65, -0.28], [1, 0]],
+    bk: [[0, 0], [0.45, 0.08], [0.68, 0.07], [1, 0]],
+  });
+  // the head sinks, catches itself once, and goes
+  face(g, 'sleepy');
+  await s.anim(1.0, (_, p) => { o.hx = curve([[0, 0], [0.4, 0.2], [0.52, 0.02], [1, 0.27]], p); o.hz = curve([[0, 0], [1, 0.14]], p); o.bk = curve([[0, 0], [1, -0.05]], p); });
+  face(g, 'sleep');
   u.napUntil = performance.now() + NAP * 1000;
-  // gentle snoring bob while asleep
-  const head = u.head;
   let zz = 0;
   while (performance.now() < u.napUntil && g.parent && !s.dead) {
-    await squash(s, g, 1.2, (p) => ({ k: 1 + Math.sin(p * Math.PI * 2) * 0.03 }));
+    // slow breaths: in... and out
+    await s.anim(1.7, (_, p) => { const e = Math.sin(p * Math.PI) ** 2; o.bk = -0.05 + 0.055 * e; o.hx = 0.27 - 0.05 * e; });
     if (++zz % 2) fx.float(top(g), 'z', { color: '#7b8cff', size: 5 });
-    eyesShut(g, 0.1);
   }
-  // wake up: stretch and a happy hop
-  eyesShut(g, 1); face(g, 'happy');
-  snd('twinkle', 'chime');
-  await Promise.all([armsTo(s, g, 1.6, 0.7), squash(s, g, 0.7, (p) => ({ k: 1 + Math.sin(p * Math.PI) * 0.15 }))]);
-  if (head && head !== g) head.rotation.x = 0;
+  face(g, 'surprise'); play('twinkle');
+  await s.anim(0.3, (_, p) => { const e = 1 - p * p * (3 - 2 * p); o.hx = 0.27 * e; o.hz = 0.14 * e; o.bk = -0.05 * e; });
+  o.hx = o.hz = o.bk = 0;
+  face(g, 'happy');
+  await act(s, g, 0.95, { up: [[0, 0], [0.4, 1.4], [0.6, 1.35], [1, 0]], bk: [[0, 0], [0.4, 0.1], [0.62, 0.08], [0.82, -0.04], [1, 0]], hx: [[0, 0], [0.42, -0.2], [1, 0]] });
   u.taps = 0;
-  u.napping = false;
 }
 
 // ---------- public ----------
@@ -202,28 +284,24 @@ export function canPoke(g) {
 
 export async function poke(s, g) {
   const u = g.userData;
+  enliven(g); // (gives code-built characters a pose too)
   const now = performance.now() / 1000;
   // drain the counter if left alone for a while
   if (u.lastTap && now - u.lastTap > DRAIN) u.taps = Math.max(0, (u.taps || 0) - Math.floor((now - u.lastTap) / 1.5));
   u.lastTap = now;
   if (u.napping) {
-    // asleep: a soft snore; three taps wake it up early with a stretch
+    // asleep: it stirs; three taps wake it up early with a stretch
     u.wakeTaps = (u.wakeTaps || 0) + 1;
-    if (u.wakeTaps >= 3) { u.napUntil = 0; u.wakeTaps = 0; play('pop'); return; }
-    if (!u.snoreBusy) {
-      u.snoreBusy = true;
-      play('snore') || play('bloop', 0);
-      fx.float(top(g), 'z', { color: '#7b8cff', size: 4 });
-      await squash(s, g, 0.3, (p) => ({ k: 1 - Math.sin(p * Math.PI) * 0.05 }));
-      u.snoreBusy = false;
-    }
+    if (u.wakeTaps >= 3) { u.napUntil = 0; u.wakeTaps = 0; return; }
+    play('snore') || play('mmm');
+    kick(g, 2, 1);
     return;
   }
   if (u.poking) {
-    // mid-reaction: still answer the tap instantly (sound, a jiggle of the floppy bits, a little sparkle)
-    play(['pop', 'bloop', 'squeak', 'boop'][(Math.random() * 4) | 0]);
-    kick(g, (Math.random() - 0.5) * 6, 3);
-    if (Math.random() < 0.5) fx.float(top(g, 0.9), ['✨', '♪', '♥'][(Math.random() * 3) | 0], { color: '#ff7ab6', size: 4 });
+    // mid-reaction: still answer the tap instantly (a soft sound, a blink, a jiggle of the floppy bits)
+    play('pup');
+    kick(g, (Math.random() - 0.5) * 5, 2);
+    if (u.face) blink(u.face);
     u.taps = (u.taps || 0) + 0.5; // fast tapping still tires it out eventually
     return;
   }
@@ -235,24 +313,24 @@ export async function poke(s, g) {
     if (u.taps >= LIMIT) { u.wakeTaps = 0; await nap(s, g); return; }
     const pool = u.taps <= 5 ? SMALL : u.taps <= 10 ? MED : BIG;
     const recent = u.recent || (u.recent = []);
-    const opts = pool.filter((k) => !recent.includes(k));
+    const opts = pool.filter((k) => !recent.includes(k) && !(k === 'flop' && NO_FLOP.has(u.kind)));
     const pick = opts[(Math.random() * opts.length) | 0] || pool[0];
     recent.push(pick); if (recent.length > 3) recent.shift();
     const big = Math.min(1, (u.taps - 1) / (LIMIT - 2));
-    // the character's own voice on a good share of taps
-    if (Math.random() < 0.45 && pick !== 'wave' && pick !== 'sing') s.wait(0.05).then(() => play(CALL[u.kind]));
-    if (u.kind === 'hedgehog' && Math.random() < 0.5) await R.wobble(s, g, big);
-    else await R[pick](s, g, big);
-    if (u.taps === LIMIT - 3) fx.float(top(g), '🥱', { size: 6 });
+    // the character's own voice on a good share of the quiet ones
+    if (Math.random() < 0.5 && ['wobble', 'earWiggle'].includes(pick)) s.wait(0.12).then(() => call(g));
+    await R[pick](s, g, big);
   } catch (e) { console.warn('poke', e); }
   finally {
+    Object.assign(u.pose, newPose());
     if (u.face && prevEmo) setFace(u.face, prevEmo);
+    u.napping = false;
     u.poking = false;
   }
 }
 
 // ---------- scenery: trees, flowers, clouds, sun, barn, palm... ----------
-// Any top-level piece of scenery under `root` that the tap ray hits gets a springy boing (and the occasional sparkle).
+// Any top-level piece of scenery under `root` that the tap ray hits gives a springy nod: it dips, stretches and settles.
 const ray = new T.Raycaster();
 export function pokeScenery(s, root, camera, x, y) {
   if (!root) return false;
@@ -277,18 +355,17 @@ async function boing(s, o) {
   u.boinging = true;
   u.sTaps = (u.sTaps || 0) + 1;
   const sc = o.scale.clone(), rz = o.rotation.z, ry = o.rotation.y;
-  const kind = u.cloud ? 'cloud' : u.flower ? 'flower' : 'thing';
+  const kind = u.cloud ? 'cloud' : u.flower ? 'flower' : 'thing', d = side();
   const tired = u.sTaps > LIMIT;
-  if (!tired) snd(...(kind === 'cloud' ? ['puff', 'bloop'] : kind === 'flower' ? ['twinkle', 'boing2'] : ['boing', 'bloop']));
-  const amp = tired ? 0.03 : 0.14;
-  await s.anim(0.55, (_, p) => {
-    const k = 1 + Math.sin(p * Math.PI * 4) * amp * (1 - p);
+  if (!tired) play(kind === 'cloud' ? 'puff' : kind === 'flower' ? 'twinkle' : 'rustle') || play('bloop');
+  const amp = tired ? 0.25 : 1;
+  await s.anim(0.8, (_, p) => {
+    const k = 1 + curve([[0, 0], [0.16, -0.12], [0.38, 0.09], [0.6, -0.035], [0.8, 0.012], [1, 0]], p) * amp;
     o.scale.set(sc.x / Math.sqrt(k), sc.y * k, sc.z / Math.sqrt(k));
-    if (kind === 'flower') o.rotation.y = ry + Ease.out(p) * Math.PI * 2;
-    else o.rotation.z = rz + Math.sin(p * Math.PI * 3) * 0.06 * (1 - p);
+    o.rotation.z = rz + d * curve([[0, 0], [0.2, 0.07], [0.45, -0.05], [0.7, 0.02], [1, 0]], p) * amp;
+    if (kind === 'flower') o.rotation.y = ry + curve([[0, 0], [0.14, -0.25], [0.85, Math.PI * 2], [1, Math.PI * 2]], p);
   });
   o.scale.copy(sc); o.rotation.z = rz; o.rotation.y = ry;
-  if (!tired && Math.random() < 0.3) fx.float(o.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, 2, 0)), ['✨', '♪', '★'][(Math.random() * 3) | 0], { color: '#ffb020', size: 5 });
   if (u.sTaps > LIMIT) setTimeout(() => (u.sTaps = 0), NAP * 1000);
   u.boinging = false;
 }
