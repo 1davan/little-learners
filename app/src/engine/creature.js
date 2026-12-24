@@ -8,7 +8,8 @@ import * as T from '../three.js';
 import { GLTFLoader } from '../../vendor/addons/GLTFLoader.js';
 import { clone as skClone } from '../../vendor/addons/SkeletonUtils.js';
 import { toon, toonUnique, inkOutline } from './toon.js';
-import { makeFace, updateFaces, attention } from './faces.js';
+import { makeFace, updateFaces, attention, talk } from './faces.js';
+import { voiceBusy } from './speech.js';
 import { scene, onFrame, onBeforeRender, onAfterRender, camera } from './stage.js';
 
 const templates = new Map();
@@ -146,6 +147,7 @@ export function makeCreature(kind) {
   // rest pose for every bone, so reactions can blend back to it
   for (const b of Object.values(bones)) b.userData.q0 = b.quaternion.clone();
   u.springs = makeSprings(bones);
+  u.talk = (sec = 0.6) => { if (u.face) talk(u.face, sec); }; // open the mouth or beak as if calling
   u.kick = (dir, amt = 1) => kick(u.springs, dir, amt);
   enliven(g);
   return g;
@@ -153,7 +155,7 @@ export function makeCreature(kind) {
 
 // The front surface of a model's head, as a height map in face space, so the eyes, mouth and cheeks lie on the head
 // whatever shape it was sculpted. Trunks, ears, arms and hair are left out: the face goes on the skin under them.
-const NOT_FACE = /^(trunk|ear|arm|leg|wing|claw|tail|tuft|mane|forelock|comb|wattle)/;
+const NOT_FACE = /^(trunk|ear|arm|leg|wing|claw|tail|tuft|mane|forelock|comb|wattle|beak)/;
 function faceField(tpl, R, scale) {
   const N = 48, W = 1.05 * R, z = new Float32Array(N * N).fill(-1);
   let node = null;
@@ -356,6 +358,7 @@ export function garmentProp(kind, name) {
 // Purely visual offsets applied just before each render and undone right after, so games keep full control of
 // positions/rotations and never fight these. Characters that a game slides around automatically walk with their
 // own gait; heads follow the child's finger; standing characters breathe, shift their weight and find things to do.
+// (Beaks: rest closed; a positive turn about x drops the lower half. The most each can open without tearing.)
 // Order: whole body (root) -> body -> head -> arms -> legs (which stay planted under the moving body) -> springs -> face.
 
 // How each one carries itself. gait; tempo (1 = average, less = heavier and slower); stride = ground covered per
@@ -379,13 +382,14 @@ const WHO = {
   gull: { gait: 'waddle', tempo: 1.15, stride: 1.0, acts: ['nod', 'preen', 'wings', 'tilt'] },
   crab: { gait: 'scuttle', tempo: 1.1, stride: 0.9, acts: ['snip', 'bounce', 'snip'] },
 };
+const GAPE = { pip: 0.55, duck: 0.55, chick: 0.4, hen: 0.35, gull: 0.35 };
 const ANYONE = { gait: 'walk', tempo: 1, stride: 1.5, acts: ['tilt', 'bounce'] };
 
 // A pose is a set of offsets that add up: tap reactions write one (userData.pose), idle acts another.
 //   x y z: move the whole character; k: stretch (+) or squash (-), keeping its volume; rx ry rz: turn it about its feet
 //   by bx byaw bz bk: lift, bow, twist, lean and swell the body over planted feet; hx hy hz: nod, turn and tilt the head
-//   up upL upR: raise both / one arm, wing or claw outward; fwd: arms forward; leg: lift the right foot; trunk: curl it
-export function newPose() { return { x: 0, y: 0, z: 0, k: 0, rx: 0, ry: 0, rz: 0, by: 0, bx: 0, byaw: 0, bz: 0, bk: 0, hx: 0, hy: 0, hz: 0, up: 0, upL: 0, upR: 0, fwd: 0, leg: 0, trunk: 0 }; }
+//   up upL upR: raise both / one arm, wing or claw outward; fwd: arms forward; leg: lift the right foot; trunk: curl it; beak: open it (0..1)
+export function newPose() { return { x: 0, y: 0, z: 0, k: 0, rx: 0, ry: 0, rz: 0, by: 0, bx: 0, byaw: 0, bz: 0, bk: 0, hx: 0, hy: 0, hz: 0, up: 0, upL: 0, upR: 0, fwd: 0, leg: 0, trunk: 0, beak: 0 }; }
 const ZERO = newPose(), KEYS = Object.keys(ZERO), P = newPose(), A = newPose();
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -404,8 +408,8 @@ const ACTS = {
   shake: [0.75, (p, o) => { const e = hold(p, 0.2, 0.55); o.byaw += 0.13 * wave(p, 3.5) * e; o.hy -= 0.1 * wave(p - 0.06, 3.5) * e; o.up += 0.18 * e; }],
   sniff: [1.2, (p, o, s) => { const e = hold(p, 0.2, 0.25); o.hx += (-0.08 + 0.035 * wave(p, 4)) * e; o.hy += 0.12 * s * e; o.bx -= 0.02 * wave(p, 4) * e; }],
   toeTap: [1.5, (p, o) => { const e = hold(p, 0.15, 0.2); o.leg += 0.34 * Math.max(0, wave(p, 3)) * e; o.bz += 0.03 * e; }],
-  peck: [1.5, (p, o) => { const e = Math.max(0, wave(p, 1)) ** 2 + Math.max(0, -wave(p, 1)) ** 2 * 0.8; o.bx += 0.3 * e; o.hx += 0.2 * e; o.up += 0.12 * e; }],
-  preen: [2.2, (p, o, s) => { const e = hold(p, 0.25, 0.25); o.hy += 0.62 * s * e; o.hx += (0.22 + 0.05 * wave(p, 4)) * e; o[s > 0 ? 'upR' : 'upL'] += 0.28 * e; }],
+  peck: [1.5, (p, o) => { const e = Math.max(0, wave(p, 1)) ** 2 + Math.max(0, -wave(p, 1)) ** 2 * 0.8; o.bx += 0.3 * e; o.hx += 0.2 * e; o.up += 0.12 * e; o.beak += 0.7 * Math.max(0, Math.sin(p * TAU * 6)) * smooth(0.35, 0.8, e); }],
+  preen: [2.2, (p, o, s) => { const e = hold(p, 0.25, 0.25); o.hy += 0.62 * s * e; o.hx += (0.22 + 0.05 * wave(p, 4)) * e; o[s > 0 ? 'upR' : 'upL'] += 0.28 * e; o.beak += 0.4 * Math.max(0, wave(p, 7)) * smooth(0.8, 1, e); }],
   wings: [0.95, (p, o) => { const e = hold(p, 0.12, 0.35); o.up += (0.32 + 0.3 * wave(p, 2.5)) * e; o.by += 0.012 * wave(p - 0.1, 2.5) * e; o.hx -= 0.06 * e; }],
   snip: [1.3, (p, o, s) => { const e = hold(p, 0.15, 0.3); o[s > 0 ? 'upR' : 'upL'] += (0.3 + 0.12 * wave(p, 3)) * e; o.bz += 0.025 * s * e; }],
   puff: [1.6, (p, o) => { const e = hold(p, 0.4, 0.35); o.bk -= 0.045 * e; o.hx -= 0.05 * e; }],
@@ -613,6 +617,7 @@ function animate(g, dt, t, now) {
     hopLeg += clamp(vy * 0.09, -0.35, 0.45) * m.air; plant *= 1 - m.air;
     hx -= clamp(vy * 0.02, -0.1, 0.1) * m.air;
   }
+  if (u.face?.userData.speak) { hx -= u.face.userData.gape * 0.05; hz += Math.sin(t * 2.3 + m.ph) * 0.05; } // a talker's head is never still
   if (plant > 1 - m.air) plant = 1 - m.air;
 
   // ================ apply ================
@@ -684,7 +689,7 @@ function animate(g, dt, t, now) {
       const drift = Math.sin(T0 * 1.9 - 0.7 - i * 0.5) * 0.028 * calm * m.free;
       const flap = wingy && u.wings ? w * (gait === 'waddle' ? 0.16 + 0.16 * (0.5 + 0.5 * Math.sin(m.phase * 2 - 0.6 + i * 0.5)) : 0.08) : 0;
       const raise = (armOut * f + ease + drift + flap) + P.up + (i ? P.upR : P.upL);
-      if (u.wings) feather(a, i, m, dt);
+      if (u.wings) feather(a, i, m, dt, u.kind === 'duck' || u.kind === 'gull' ? 0.4 : 1); // (their wings fold back: less twist, or they go edge-on)
       turn(a, (i ? al : -al) * f * (wingy ? 0.5 : 1) - P.fwd, 0, s * raise);
     }
     // a wing beat carries the body: down goes the wing, up goes the bird
@@ -711,6 +716,14 @@ function animate(g, dt, t, now) {
     L.position.y += (hop ? 0 : up * lift * legW) + (P.leg && odd ? P.leg * 0.1 : 0);
   }
 
+  // beak: feelings, calls and speech (Pip is the narrator, so Pip's beak follows the recorded voice)
+  if (b.beak) {
+    const F = u.face?.userData;
+    if (F) F.speak = u.kind === 'pip' && !u.napping && voiceBusy();
+    const open = clamp((F?.gape || 0) + P.beak, 0, 1);
+    if (open > 0.005) { save(b.beak); b.beak.rotation.x += open * (GAPE[u.kind] || 0.35); }
+  }
+
   // trunk curl
   if (P.trunk && u.trunk) u.trunk.forEach((s, i) => { save(s); s.rotation.x -= P.trunk * (0.35 + i * 0.25); });
 }
@@ -721,7 +734,7 @@ const mix3 = (a, b, c, t) => (t < 0.5 ? a + (b - a) * smooth(0, 1, t * 2) : b + 
 // A wing is not a plank: as it beats it twists, cups air on the way down and trails on the way up. The game only
 // raises and lowers it (rotation.z); the rest is added here from how fast it is moving.
 const _rel = new T.Quaternion();
-function feather(a, i, m, dt) {
+function feather(a, i, m, dt, twist) {
   const q0 = a.userData.q0;
   if (!q0) return;
   _rel.copy(q0).invert().multiply(a.quaternion);
@@ -731,7 +744,7 @@ function feather(a, i, m, dt) {
   m.wingV[i] += (clamp(vel, -14, 14) - m.wingV[i]) * Math.min(1, dt * 16);
   const v = m.wingV[i], s = i ? 1 : -1;
   if (Math.abs(v) < 0.02 && Math.abs(ang) < 0.02) return;
-  a.quaternion.multiply(_tq.setFromEuler(_e.set(0, clamp(v * 0.05, -0.5, 0.5) * -s, 0, 'XYZ')));
+  a.quaternion.multiply(_tq.setFromEuler(_e.set(0, clamp(v * 0.05, -0.5, 0.5) * -s * twist, 0, 'XYZ')));
   turn(a, clamp(v * -0.018, -0.18, 0.18), s * clamp(ang, 0, 1.4) * 0.16, 0);
   a.scale.y *= 1 + clamp(-v * 0.012, -0.05, 0.1);
 }

@@ -109,6 +109,7 @@ export function setFace(face, emo) {
   const was = p.emotion;
   p.emotion = emo;
   p.want = d;
+  if (was !== emo) p.since = 0;
   for (const e of p.eyes) { e.scale.set(d.eye[0], d.eye[1], 1); e.visible = true; }
   // a change of heart often comes with a blink
   if (p.live && was !== emo && !d.arc && Math.random() < 0.6) blink(face);
@@ -136,8 +137,7 @@ export function makeFace(R, { mouth = true, noseColor = null, eyeX = 0.36, eyeY 
     const e = new T.Group();
     e.position.set(x, y, surf(x, y));
     const d = patch(22, 12, paint(), { colors: true });
-    const hi = new T.Mesh(geo.sphere(eyeR * 0.33, 14, 10), basic(0xffffff));
-    const hi2 = new T.Mesh(geo.sphere(eyeR * 0.15, 10, 8), basic(0xffffff));
+    const hi = patch(10, 8, basic(0xffffff)), hi2 = patch(8, 6, basic(0xffffff));
     d.add(hi, hi2);
     e.add(d);
     e.userData = { s, d, hi, hi2 };
@@ -147,7 +147,12 @@ export function makeFace(R, { mouth = true, noseColor = null, eyeX = 0.36, eyeY 
     b.userData.s = s; b.userData.x = x; b.userData.y = y + browY * R;
     // brows stay on the head: no higher than its edge (a crab's eye stalk, a frog's bump)
     b.userData.top = Infinity;
-    if (surf.on) { let hi = y; while (hi < R && surf.on(x, hi)) hi += 0.02 * R; b.userData.top = hi - 0.5 * eyeR; }
+    if (surf.on) {
+      let top = y;
+      while (top < R && surf.on(x, top)) top += 0.02 * R;
+      p.room = Math.min(1, (top - y) / (eyeR * 2.3)); // little room above the eye (eyes on stalks): it can't widen as far
+      b.userData.top = top + (p.room < 0.95 ? 0.45 : -0.34) * eyeR; // ...and its brow rides on the rim, clear of the pupil
+    }
     f.add(b); p.brows.push(b);
 
     const t = new T.Mesh(tearGeo(), toon(C.tear));
@@ -184,6 +189,7 @@ export function makeFace(R, { mouth = true, noseColor = null, eyeX = 0.36, eyeY 
   // live state: every parameter is a little spring chasing the current feeling
   p.v = {}; p.dv = {};
   p.gx = p.gy = 0; p.open = [1, 1]; p.wide = [1, 1];
+  p.room ??= 1; p.since = 9; p.speak = false; p.gape = 0; p.syl = { t: 0, dur: 0, amp: 0 };
   p.nextBlink = 0.6 + Math.random() * 4; p.bt = 0; p.blinkQ = 0; p.lids = 1;
   p.dart = { t: 0, next: Math.random() * 2, x: 0, y: 0 };
   p.ph = Math.random() * 10; p.key = {};
@@ -281,9 +287,9 @@ function pose(f, dt, t) {
   // eyes
   for (let i = 0; i < 2; i++) {
     const e = p.eyes[i], u = e.userData, d = u.d;
-    const sx = Math.max(0.05, Math.abs(e.scale.x)), sy = Math.max(0.02, Math.abs(e.scale.y));
+    const sx = Math.max(0.05, Math.abs(e.scale.x)), sy = Math.max(0.02, Math.abs(e.scale.y)), room = (v) => (v > 1 ? 1 + (v - 1) * p.room ** 2 : v);
     const k = snap ? 1 : Math.min(1, dt * 24);
-    p.wide[i] += (sx - p.wide[i]) * k; p.open[i] += (sy - p.open[i]) * k;
+    p.wide[i] += (room(sx) - p.wide[i]) * k; p.open[i] += (room(sy) - p.open[i]) * k;
     // undo the socket's own scale and turn: they are instructions, not transforms
     d.scale.set(1 / sx, 1 / sy, 1 / (e.scale.z || 1));
     let tx = 0, ty = 0;
@@ -302,14 +308,27 @@ function pose(f, dt, t) {
     drawBrow(p, b, on, v);
   }
 
+  // speaking: syllables of uneven length and size, with little stops between words
+  p.since += dt;
+  let say = 0;
+  if (p.talk > 0 || p.speak || p.syl.amp) {
+    const y = p.syl;
+    y.t += dt;
+    if (y.t >= y.dur) {
+      const more = p.talk > 0.1 || p.speak, stop = more && y.amp && Math.random() < 0.16;
+      y.t = 0; y.dur = 0.1 + Math.random() * 0.09; y.amp = !more ? 0 : stop ? 0.001 : 0.5 + Math.random() * 0.5;
+    }
+    say = y.amp * Math.sin(Math.min(1, y.t / y.dur) * Math.PI) ** 0.8;
+    if (p.talk > 0) p.talk -= dt;
+  }
+  // how far a beak should gape (0..1): the same feelings a mouth shows, and a laugh that chatters and dies down
+  const laugh = v.arc > 0.5 ? 0.22 * Math.sin(p.since * 24) * Math.max(0, 1 - p.since / 0.9) : 0;
+  p.gape = clamp(Math.max((Math.max(0, v.up) + Math.max(0, v.dn)) / 0.3 + laugh, say * 0.8), 0, 1);
+
   // mouth
   if (p.lips) {
     let { w, c, up, dn } = v;
-    if (p.talk > 0) {
-      p.talk -= dt;
-      const o = Math.max(0, Math.sin((t + p.ph) * 17)) * Math.min(1, p.talk * 8);
-      dn += o * 0.12; up += o * 0.02; w *= 1 - o * 0.12;
-    }
+    if (say) { dn += say * 0.12 * (1 - clamp(dn / 0.24, 0, 0.7)); up += say * 0.02; w *= 1 - say * 0.12; }
     const q = D.quiver && dt ? Math.sin(t * 21 + p.ph) * 0.006 * D.quiver * Math.max(0, Math.sin(t * 1.9 + p.ph)) : 0;
     c += q;
     if (changed(p, 'm', w, c, up, dn)) drawMouth(p, Math.max(0.03, w), c, Math.max(0, up), Math.max(0, dn));
@@ -381,7 +400,7 @@ function drawEye(p, e, i, wide, open, gx, gy) {
   const bend = mix(-0.75, 1, arc);
   const W = r * wide * mix(0.97, 1.1, shut), H = r * tall * 1.06;
   const cx = e.position.x + gx * r * 0.3 * (1 - shut * 0.6), cy = e.position.y + gy * r * 0.24 * (1 - shut);
-  const lidAt = (a) => Math.min(-1 + 2 * o + 0.26 * (1 - a * a), v.lid + v.tilt * a * s + 0.08 * (1 - a * a));
+  const lidAt = (a) => Math.min(-1 + 2 * o + 0.42 * (1 - a * a), v.lid + v.tilt * a * s + 0.08 * (1 - a * a));
   const line = (a) => shut * (bend * 0.46 * (1 - a * a) - bend * 0.2 - (1 - arc) * 0.2) * r;
   shape(u.d, (a, b, P, K) => {
     const round = Math.sqrt(Math.max(0, 1 - a * a));
@@ -397,23 +416,31 @@ function drawEye(p, e, i, wide, open, gx, gy) {
     const g = (1 - shut) * smooth(0.15, -0.75, b) * smooth(1, 0.35, Math.hypot(a, b)) * 0.75;
     K[0] = mix(INK3[0], GLOW3[0], g); K[1] = mix(INK3[1], GLOW3[1], g); K[2] = mix(INK3[2], GLOW3[2], g);
   });
-  // catch-lights stay with the light, so they slide a little the other way across the eye
+  // catch-lights stay with the light, so they slide a little the other way across the eye. They are painted on the
+  // dome itself (never a bead on top of it), so from the side they don't stand out past the eye.
   const place = (m, ax, ay, size) => {
-    const a = clamp(ax - gx * 0.14, -0.7, 0.7), top = lidAt(a);
-    const b = Math.min(clamp(ay - gy * 0.12, -0.7, 0.7), top - size * 1.1);
+    let A = ax - gx * 0.14, B = ay - gy * 0.12;
+    const far = Math.hypot(A, B), most = 0.88 - size;
+    if (far > most) { A *= most / far; B *= most / far; }
+    const top = lidAt(A);
+    B = Math.min(B, top - size * 1.1);
     const k = (1 - smooth(0.02, 0.3, shut)) * smooth(-0.75, -0.2, top - size) * (1 - smooth(0.05, 0.4, arc));
     m.visible = k > 0.05;
-    const x = cx + a * W, y = cy + b * H, dome = Math.sqrt(Math.max(0, 1 - a * a - b * b)) * 0.42 * r;
-    m.position.set(x - e.position.x, y - e.position.y, p.surf(x, y) - e.position.z + dome + 0.012 * p.R);
-    m.scale.set(k * wide, k * wide * 1.08, k * 0.4);
+    if (!m.visible) return;
+    shape(m, (a, b, P) => {
+      const u1 = A + a * size * k, v1 = B + b * Math.sqrt(Math.max(0, 1 - a * a)) * size * k;
+      const x = cx + u1 * W, y = cy + v1 * H;
+      P[0] = x - e.position.x; P[1] = y - e.position.y;
+      P[2] = p.surf(x, y) - e.position.z + Math.sqrt(Math.max(0, 1 - u1 * u1 - v1 * v1)) * 0.42 * r + 0.012 * p.R + 0.025 * r;
+    });
   };
-  place(u.hi, 0.32, 0.4, 0.33);
+  place(u.hi, 0.3, 0.38, 0.33);
   place(u.hi2, -0.34, -0.34, 0.15);
 }
 
 function drawBrow(p, b, on, v) {
   const { s, x, y } = b.userData, R = p.R, k = Math.min(1, on);
-  const len = 1.4 * p.eyeR * (0.45 + 0.55 * k), th = 0.31 * p.eyeR * on, Yb = Math.min(y + v.y * R, b.userData.top - len * Math.abs(Math.sin(v.rot)) * 0.5);
+  const len = 1.4 * p.eyeR * (0.45 + 0.55 * k), th = 0.31 * p.eyeR * on, rim = b.userData.top - len * Math.abs(Math.sin(v.rot)) * 0.5, Yb = p.room < 0.95 ? rim : Math.min(y + v.y * R, rim);
   const cos = Math.cos(v.rot * s), sin = Math.sin(v.rot * s);
   shape(b, (a, c, P, K) => {
     const out = a * s; // + = the outer end: finer there, fuller at the inner end
