@@ -5,12 +5,15 @@ Set ONLY=name1,name2 to build just some garments while iterating."""
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from lib import Creature
+from clay import *
 from mathutils import Vector
 
 
-class Monkey(Creature):
-    """Soft neck (as the bear): head weights ramp into the body's over the neck so a head turn bends softly.
-    Garments are carved hollow: each garment solid minus the monkey's body, so the free-standing prop is a real
+class Monkey(Clay):
+    """The monkey itself is made of clay parts (see clay.py): separate head, body, arms, legs and tail, so nothing webs.
+    The blobs below describe the same body as one melted solid: that solid carves the hollows of the garments.
+    Garments' head weights ramp into the body's over the neck, so a hood or collar bends softly with a head turn.
+    They are carved hollow: each garment solid minus the monkey's body, so the free-standing prop is a real
     shell (a hat has a head-shaped hollow, a shirt is open at the neck, arms and hem) and nothing hidden pokes out."""
     neck = (1.08, 1.36)
 
@@ -98,32 +101,64 @@ class Monkey(Creature):
         bpy.ops.object.shade_smooth()
         return skin
 
-    def _skin(self):
-        import bpy
-        m = super()._skin() if self._cur == 'skin' else self._garment_skin()
-        if self._cur == 'skin':
-            # a low-poly copy of the body to carve garments with (keeps the hollows cheap)
-            px = bpy.data.objects.new('carver', m.data.copy())
-            bpy.context.scene.collection.objects.link(px)
-            d = px.modifiers.new('dec', 'DECIMATE')
-            d.ratio = 2600 / max(1, len(m.data.polygons))
-            bpy.context.view_layer.objects.active = px
-            bpy.ops.object.modifier_apply(modifier='dec')
-            px.hide_set(True)
-            px.hide_render = True
-            self._carver = px
-            bpy.context.view_layer.objects.active = m
-            return m
+    def _solid(self, name, faces, skip=()):
+        """the melted solid of the monkey (without these blob groups), thinned: carves the garments"""
+        L = self.layers['skin']
+        g0 = L['groups']
+        L['groups'] = {k: v for k, v in g0.items() if not k.startswith(tuple(skip))} if skip else g0
+        px = Creature._skin(self)
+        L['groups'] = g0
+        px.name = px.data.name = name
+        d = px.modifiers.new('dec', 'DECIMATE')
+        d.ratio = faces / max(1, len(px.data.polygons))
+        bpy.context.view_layer.objects.active = px
+        bpy.ops.object.modifier_apply(modifier='dec')
+        px.hide_set(True)
+        px.hide_render = True
+        return px
+
+    def _carve(self, m, solid):
         b = m.modifiers.new('carve', 'BOOLEAN')
         b.operation = 'DIFFERENCE'
-        b.object = self._carver
+        b.object = solid
         b.solver = 'EXACT'
         bpy.context.view_layer.objects.active = m
         bpy.ops.object.modifier_apply(modifier='carve')
         return m
 
+    def _skin(self):
+        if self._cur == 'skin':
+            self._carver = self._solid('carver', 2600)
+            self._carver_trunk = self._solid('carver_trunk', 2000, skip=('arm', 'hand'))
+            return super()._skin()
+        # A top's sleeves are shells of their own (they used to be one piece with the flank, which stretched into a
+        # bat wing whenever an arm went up). The torso is carved without the arms, so no hole opens under a lifted sleeve.
+        L = self.layers[self._cur]
+        g0, tf = L['groups'], L.get('target_faces') or 3000
+        is_sleeve = lambda k: k.startswith(('armL', 'armR', 'cuffarm'))
+        if not self._cur.startswith('cloth_body') or not any(is_sleeve(k) for k in g0):
+            return self._carve(self._garment_skin(), self._carver)
+        made = []
+        for sleeve, share, solid in ((False, 0.66, self._carver_trunk), (True, 0.34, self._carver)):
+            L['groups'] = {k: v for k, v in g0.items() if is_sleeve(k) == sleeve}
+            L['target_faces'] = int(tf * share)
+            m = self._carve(self._garment_skin(), solid)
+            at = m.data.attributes.new('sleeve', 'FLOAT', 'POINT')
+            at.data.foreach_set('value', [1.0 if sleeve else 0.0] * len(m.data.vertices))
+            made.append(m)
+        L['groups'], L['target_faces'] = g0, tf
+        bpy.ops.object.select_all(action='DESELECT')
+        for m in made:
+            m.select_set(True)
+        bpy.context.view_layer.objects.active = made[0]
+        bpy.ops.object.join()
+        made[0].name = made[0].data.name = self._cur
+        return made[0]
+
     def _weights(self, skin, ao, smooth_iters=None):
         super()._weights(skin, ao, smooth_iters)
+        if self._cur == 'skin':
+            return
         vg = skin.vertex_groups
         hi, bi = vg['head'].index, vg['body'].index
         y0, y1 = self.neck
@@ -136,6 +171,25 @@ class Monkey(Creature):
             wb = next((g.weight for g in v.groups if g.group == bi), 0.0)
             vg['head'].add([v.index], wh * k, 'REPLACE')
             vg['body'].add([v.index], wb + wh * (1 - k), 'REPLACE')
+        at = skin.data.attributes.get('sleeve')
+        if at:      # sleeves turn with the arm, the torso of the top stays put
+            on = [d.value > 0.5 for d in at.data]
+            arms = {vg[n].index for n in ('arm.L', 'arm.R')}
+            for v in skin.data.vertices:
+                if on[v.index]:
+                    for g in list(v.groups):
+                        vg[g.group].remove([v.index])
+                    vg['arm.L' if v.co.x < 0 else 'arm.R'].add([v.index], 1.0, 'REPLACE')
+                else:
+                    keep = {g.group: g.weight for g in v.groups if g.group not in arms}
+                    for a in arms:
+                        vg[a].remove([v.index])
+                    if keep:
+                        for g, w in keep.items():
+                            vg[g].add([v.index], w / sum(keep.values()), 'REPLACE')
+                    else:
+                        vg['body'].add([v.index], 1.0, 'REPLACE')
+            skin.data.attributes.remove(at)
 
 
 FUR = 0xa86a40       # warm cocoa brown
@@ -150,6 +204,10 @@ c = Monkey('monkey', base=FUR, target_faces=8000)
 # ---------------- body: small soft pear, lifted so short legs show under it ----------------
 HY = 1.82                     # head centre
 HX, HR, HZ = 0.7, 0.62, 0.6   # head half-extents
+def lerp3(a, b, t, add=(0, 0, 0)):
+    return tuple(a[i] + (b[i] - a[i]) * t + add[i] for i in range(3))
+
+
 BODY = [((0, 0.76, 0.0), (0.44, 0.45, 0.4)),      # torso
         ((0, 0.57, 0.02), (0.47, 0.25, 0.42))]    # tum (the pear's bottom; crotch at y ~ 0.32)
 for pos, size in BODY:
@@ -200,14 +258,27 @@ def _turn(p, deg=20, o=(0.08, 0.36, -0.36)):
 TAIL = [_turn(p) for p in _T0]
 c.curve(TAIL, [0.085, 0.08, 0.075, 0.072, 0.07, 0.066, 0.062, 0.06], group='tail', per=5)
 
-# ---------------- paint ----------------
-# face mask: two eye lobes + a bridge + the muzzle make one clean peach heart (no cheek paint at the jaw)
-c.mirror(lambda s: c.decal('eye_lobe', (s * 0.2, HY + 0.07), (0.235, 0.25, 0.3), PEACH))
-c.decal('bridge', (0, HY - 0.05), (0.3, 0.2, 0.3), PEACH)
-c.decal('muzzle', (0, HY - 0.2), (0.38, 0.25, 0.34), PEACH)
-c.mirror(lambda s: c.paint('inner_ear', (s * 0.8, HY + 0.02, 0.03), (0.08, 0.17, 0.16), INNER, rot=(0, -s * 30, 0)))
-c.decal('belly', (0, 0.66), (0.29, 0.34, 0.3), PEACH)
-c.paint_group(['handL', 'handR', 'footL', 'footR'], PEACH)
+# ---------------- the visible monkey: the same shapes as clay parts, a hair inside the solid above ----------------
+IN = 0.012
+inset = lambda f: (lambda P: f(P) + IN)
+SKULL = U(0.12, ell((0, HY, 0), (HX, HR, HZ)), both(ell((0.3, HY - 0.2, 0.2), (0.28, 0.23, 0.26))))
+HEADF = U(0.09, SKULL, ell((0, HY - 0.215, 0.35), (0.33, 0.21, 0.27)))
+EARF = Frame((0.79, HY + 0.02, -0.03), (0, 1, 0), (0.42, 0, 1))
+EARS = U(0.05, EARF.f(sub(0.06, ell((0, 0, 0), (0.17, 0.215, 0.1)), ell((0.015, 0, 0.11), (0.13, 0.165, 0.08)))), cone((0.5, HY, -0.04), (0.7, HY, -0.04), 0.12))
+mask = Up(0.07, *[disc((s * 0.2, HY + 0.075), (0.225, 0.235), zmin=0.1) for s in (-1, 1)], disc((0, HY - 0.05), (0.3, 0.2), zmin=0.1), disc((0, HY - 0.2), (0.37, 0.24), zmin=0.1))
+c.part('head', inset(U(0.03, HEADF, both(EARS))), bones='head', voxel=0.036, tris=3700, paints=[
+    (PEACH, mask), (INNER, every(both_p(EARF.p(disc((0.015, 0), (0.125, 0.16)))), off(HEADF, 0.02)))])
+TRUNK = U(0.1, ell(*BODY[0]), ell(*BODY[1]), ell((0, 1.13, 0), (0.29, 0.17, 0.27)), both(ell((0.26, 1.02, 0.0), (0.19, 0.13, 0.21))))
+c.part('body', inset(TRUNK), bones='body', voxel=0.045, tris=1250, paints=[(PEACH, disc((0, 0.665), (0.29, 0.335)))], ao=[(HEADF, 0.16, 0.4)])
+PAW = Frame(HAND(1), arr(WR(1)) - arr(SH(1)), (0.1, 0.1, 1))
+MITT = U(0.04, paw3(0.115, 0.12, 0.1, 0.05, 0.045), ell((0.1, 0.0, 0.045), (0.045, 0.062, 0.045), (0, 0, -24)))      # three fingers and a thumb
+c.part('arm', inset(U(0.04, tube([SH(1), lerp3(SH(1), WR(1), 0.55, (0.012, 0.012, 0)), WR(1)], [0.125, 0.112, 0.1]), PAW.f(MITT))), bones='arm.R', mirror=True,
+       voxel=0.026, tris=900, paints=[(PEACH, PAW.p(lambda P, N: -0.085 - P[:, 1]))])
+FT = Frame((FOOT(1)[0], 0.0, FOOT(1)[2] - 0.01), (0, 1, 0), (0.14, 0, 1))
+c.part('leg', floor_flat(inset(U(0.06, cone(*LEG(1), 0.14, 0.135), FT.f(foot3(0.16, 0.105, 0.21, 0.066, 0.045))))), bones='leg.R', mirror=True,
+       voxel=0.028, tris=720, ao=[(TRUNK, 0.1, 0.12)], paints=[(PEACH, lambda P, N: P[:, 1] - 0.17 - 0.25 * (P[:, 2] - 0.08))])
+c.part('tail', tube(TAIL, [0.085, 0.08, 0.075, 0.072, 0.07, 0.066, 0.064, 0.062]), bones=chain_weights(TAIL, ['tail.%d' % i for i in (1, 2, 3, 4)], [0, 2 / 7, 3 / 7, 5 / 7, 1]),
+       voxel=0.028, tris=900)
 
 
 # =====================================================================================================
@@ -1023,8 +1094,8 @@ c.layer('skin')
 # ---------------- rig ----------------
 c.bone('body', (0, 0.15, 0), (0, 1.15, 0), region=lambda p: p.y < 1.4)
 c.bone('head', (0, 1.25, 0), (0, 2.4, 0), parent='body', region=lambda p: p.y > 1.08)
+c.arm_bone(SH(1), HAND(1), yaw=20)
 for s, n in ((-1, 'L'), (1, 'R')):
-    c.bone('arm.' + n, SH(s), HAND(s), parent='body')
     c.group_rules['arm.' + n] = ['arm' + n, 'hand' + n, 'cuffarm' + n, 'thumbarm' + n]
     c.bone('leg.' + n, (s * 0.21, 0.46, 0.03), (s * 0.26, 0.08, 0.3), parent='body')
     c.group_rules['leg.' + n] = ['leg' + n, 'foot' + n] + [k + 'leg' + n for k in ('lace', 'eye', 'top', 'sole', 'collar')]
@@ -1047,21 +1118,23 @@ for i in (1, 2):
     c.group_rules['tuftS.%d' % i] = ['scarfEnd']
 
 FR = 0.62
-c.face(center=(0, HY, 0.012), radius=FR, faceScale=1.0, noseColor=NOSE, snap=False, mouthZ=0.115, eyeSize=1.08)
+# (set by hand, not fit_face: the glasses are made for eyes at this depth)
+c.face(center=(0, HY, 0.0), radius=FR, faceScale=1.0, noseColor=NOSE, snap=False, mouthZ=0.05, eyeSize=1.08)
 anch = dict(nose=(0, HY - 0.04), eyeL=(-0.22, HY + 0.075), eyeR=(0.22, HY + 0.075), mouth=(0, HY - 0.19),
             tummy=(0, 0.7), handL=(-0.83, 0.56, 0.28), handR=(0.83, 0.56, 0.28),
             footL=(-0.26, 0.1, 0.42), footR=(0.26, 0.1, 0.42), earL=(-0.8, HY + 0.02, 0.0), earR=(0.8, HY + 0.02, 0.0),
             top=(0, 2.45, 0.0), neck=(0, 1.16, 0.34), legs=(0, 0.42, 0.48), chest=(0, 0.88, 0.45))
 for k, p in anch.items():
-    c.anchor(k, p, 'head' if p[1] > 1.3 else 'body')
+    c.anchor(k, p, 'arm.' + k[-1] if k.startswith('hand') else 'head' if p[1] > 1.3 else 'body')
 c.extras['outline'] = 0.026
 _orig_empties = c._empties
 def _empties_and_drop(ao):
     _orig_empties(ao)
     import bpy
     bpy.data.objects.remove(c._carver)
+    bpy.data.objects.remove(c._carver_trunk)
 c._empties = _empties_and_drop
-c.build()
+lower_arms(c.build(), 0.24)      # the arms hang relaxed; clothes and body stay bound in the A-pose above
 if os.environ.get('DBG'):
     fc = c.face_info['center']
     print('WROTE dbg face', fc)

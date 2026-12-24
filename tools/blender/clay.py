@@ -551,22 +551,23 @@ class Clay(Creature):
 
     def arm_bone(self, shoulder, hand, yaw=30):
         """arm.L / arm.R. Games lift an arm with rotation.z. Here that swing turns about an axis yawed `yaw` degrees
-        outward, so a lifted paw travels out and up beside the cheek instead of into the head. The bone starts at the
-        shoulder and points square to that axis (it need not lie along the arm)."""
-        sh, a = arr(shoulder), arr([math.sin(math.radians(yaw)), 0, math.cos(math.radians(yaw))])
-        d = arr(hand) - sh
-        d = d - a * (d @ a)
+        outward, so a lifted paw travels out and up beside the cheek instead of into the head. The exported bone starts
+        at the shoulder and points square to that axis (it need not lie along the arm)."""
+        a = arr([math.sin(math.radians(yaw)), 0, math.cos(math.radians(yaw))])
         for s, n in ((-1, 'L'), (1, 'R')):
-            m = arr([s, 1, 1])
-            self.bone('arm.' + n, tuple(sh * m), tuple((sh + d) * m), parent='body')
-            self.swing['arm.' + n] = tuple(a * m)
+            self.bone('arm.' + n, (s * shoulder[0],) + tuple(shoulder[1:]), (s * hand[0],) + tuple(hand[1:]), parent='body')
+            self.swing['arm.' + n] = a * arr([s, 1, 1])
 
     def _armature(self, skin):
         ao = super()._armature(skin)
         if self.swing:
             bpy.ops.object.mode_set(mode='EDIT')
-            for name, a in self.swing.items():
-                ao.data.edit_bones[name].align_roll(-G(a))
+            for name, h, t, *_ in self.bones:
+                if name in self.swing:
+                    a, d = self.swing[name], arr(t) - arr(h)
+                    b = ao.data.edit_bones[name]
+                    b.tail = G(arr(h) + d - a * (d @ a))
+                    b.align_roll(-G(a))
             bpy.ops.object.mode_set(mode='OBJECT')
         return ao
 
@@ -662,21 +663,36 @@ class Clay(Creature):
         skin.parent = ao
 
 
-def chain_weights(pts, bones, root=None, root_end=0.0):
-    """weights along a curve of len(bones) segments: each point of the skin follows the bone(s) nearest along it, easing
-    from one to the next. root: a bone that holds the start (up to root_end of the length)."""
+def lower_arms(path, turn):
+    """Let the arms hang `turn` radians lower than they were modelled. The mesh and its clothes stay bound in the open
+    A-pose they were sculpted in (clean armpits, clean sleeves); only the skeleton's resting pose changes."""
+    import json, struct
+    b = open(path, 'rb').read()
+    n = struct.unpack('<I', b[12:16])[0]
+    J, rest = json.loads(b[20:20 + n]), b[20 + n:]
+    for nd in J['nodes']:
+        if nd.get('name') in ('arm.L', 'arm.R'):
+            x, y, z, w = nd['rotation']
+            h = (-turn if nd['name'] == 'arm.L' else turn) / 2
+            c, s = math.cos(h), math.sin(h)
+            nd['rotation'] = [x * c + y * s, y * c - x * s, z * c + w * s, w * c - z * s]      # q * (turn about local z)
+    j = json.dumps(J, separators=(',', ':')).encode()
+    j += b' ' * (-len(j) % 4)
+    open(path, 'wb').write(b[:8] + struct.pack('<II', 20 + len(j) + len(rest), len(j)) + b'JSON' + j + rest)
+
+
+def chain_weights(pts, bones, knots=None):
+    """weights along a curve: each point of the skin follows the bone(s) nearest along it, easing from one to the next.
+    knots: where the bones start and end along the curve (0..1), if they are not evenly spaced"""
     at = along(pts)
     n = len(bones)
+    knots = [i / n for i in range(n + 1)] if knots is None else knots
     def f(P):
         t, _ = at(P)
-        u = t * n - 0.5                      # centre of bone i sits at i
+        u = np.interp(t, knots, range(n + 1)) - 0.5      # the middle of bone i sits at i
         out = {}
         for i, b in enumerate(bones):
             w = np.clip(1 - np.abs(np.clip(u, 0, n - 1) - i), 0, 1)
             out[b] = w * w * (3 - 2 * w)
-        if root:
-            r = 1 - step(0, max(1e-3, root_end), t)
-            out = {b: w * (1 - r) for b, w in out.items()}
-            out[root] = r
         return out
     return f
