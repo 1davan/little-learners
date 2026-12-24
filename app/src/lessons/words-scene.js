@@ -401,7 +401,7 @@ export function react(s, thing, kind, { part = null } = {}) {
       const a0 = arm ? arm.rotation.z : 0, f0 = fingers.map((f) => f.rotation.x);
       return s.anim(0.85, (_, p) => {
         const k = Math.sin(p * Math.PI);
-        if (arm) arm.rotation.z = a0 + (arm === mu.bones?.armR ? -1 : 1) * k * (1.4 + Math.sin(p * Math.PI * 6) * 0.25);
+        if (arm) arm.rotation.z = a0 + (arm === mu.bones?.armR ? -1 : 1) * k * (0.8 + Math.sin(p * Math.PI * 6) * 0.25);
         else P.rotation.z = Math.sin(p * Math.PI * 4) * 0.12 * k;
         fingers.forEach((f, i) => (f.rotation.x = f0[i] + Math.sin(p * Math.PI * 4 + i) * 0.3 * k));
         P.position.y = k * 0.05;
@@ -668,6 +668,8 @@ function photoRig() {
 // photoTexture renders straight into a small render target of its own and returns its texture: no pixel read-back
 // and no canvas, so taking a photo never stalls the frame (about 1-3 ms). disposePhotos() frees them all.
 const photoTargets = [];
+// three.js poses a skeleton once per frame; make it do so again after the model has been moved mid-frame
+const freshBones = (o) => o.traverse((m) => { if (m.isSkinnedMesh) { m.skeleton.update(); m.skeleton.frame = -1; } });
 function framePhoto(obj, { bg, focus, radius, el: elv }) {
   photoRig();
   const parent = obj.parent, pos = obj.position.clone(), quat = obj.quaternion.clone(), scl = obj.scale.clone();
@@ -677,6 +679,7 @@ function framePhoto(obj, { bg, focus, radius, el: elv }) {
   pScene.add(obj);
   obj.position.set(0, 0, 0); obj.quaternion.copy(wq); obj.scale.copy(ws);
   obj.updateMatrixWorld(true);
+  freshBones(obj); // it was already drawn this frame somewhere else: without this only the face made it into the photo
   const b = boxOf(obj), c = f || b.getCenter(V(0, 0, 0)), sz = b.getSize(V(0, 0, 0));
   const R = radius || Math.max(sz.x, sz.y, sz.z * 0.8) * 0.52;
   const d = R / Math.tan((pCam.fov * Math.PI) / 360) * 1.08;
@@ -685,7 +688,7 @@ function framePhoto(obj, { bg, focus, radius, el: elv }) {
   pCam.lookAt(c);
   pCam.updateMatrixWorld();
   pScene.background = new T.Color(bg);
-  return () => { if (parent) parent.add(obj); else pScene.remove(obj); obj.position.copy(pos); obj.quaternion.copy(quat); obj.scale.copy(scl); obj.updateMatrixWorld(true); };
+  return () => { if (parent) parent.add(obj); else pScene.remove(obj); obj.position.copy(pos); obj.quaternion.copy(quat); obj.scale.copy(scl); obj.updateMatrixWorld(true); freshBones(obj); };
 }
 export function photoTexture(obj, { bg = 0xfff3d6, size = 256, focus = null, radius = null, el = null } = {}) {
   const putBack = framePhoto(obj, { bg, focus, radius, el });
