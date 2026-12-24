@@ -290,9 +290,9 @@ class Creature:
             bpy.ops.object.modifier_apply(modifier='dec')
         # relax the voxel stair-steps away so the toon shading reads as smooth clay
         sm = skin.modifiers.new('smooth', 'LAPLACIANSMOOTH')
-        sm.iterations = 12
+        sm.iterations = L.get('smooth', 12)
         sm.lambda_factor = 0.6
-        sm.use_volume_preserve = True
+        sm.use_volume_preserve = L.get('preserve', True)   # off for a layer of several separate parts (it scales them apart)
         sm.use_normalized = True
         bpy.ops.object.modifier_apply(modifier='smooth')
         sm = skin.modifiers.new('smooth2', 'CORRECTIVE_SMOOTH')
@@ -452,6 +452,8 @@ class Creature:
                     d = (q - 1.0) * np.where(q > 1e-6, np.linalg.norm(loc, axis=1) / np.maximum(q, 1e-6), sz.min())
                     upd = d < best
                     best[upd] = d[upd]; owner[upd] = gi
+            if hasattr(self, 'owner_index'):      # a subclass can answer exactly (e.g. from its source meshes)
+                owner = self.owner_index(gp, gnames)
         for j, (name, h, t, parent, roll) in enumerate(self.bones):
             a = np.array(h, float); b = np.array(t, float); ab = b - a
             tt = np.clip(((gp - a) @ ab) / max(1e-9, ab @ ab), 0, 1)
