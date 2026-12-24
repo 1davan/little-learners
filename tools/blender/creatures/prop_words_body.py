@@ -1,9 +1,9 @@
 """Vocabulary batch 6: my body, and getting clean (docs/design/VOCAB.md, words 151-180). One script, several models
 (ONLY=prop_word_hand,prop_word_foot tools/blender/build.sh prop_words_body builds a subset). Every model stands on
 y = 0, centred on x and z, facing +z, and fills the 2.0 word card (extras fit / wide, see VOCAB.md). Body parts use the people's
-skin tones (hand d9a273, foot f6cfa6, mouth 9c6b4a) and stay soft and mitten-like: no knuckles, no wrinkles.
+skin tones (hand and mouth d9a273, foot f6cfa6) and stay soft and mitten-like: no knuckles, no wrinkles.
 
-  prop_word_mouth    a big friendly smiling mouth on a soft skin-tone cushion (no eyes): fat ROSE lips round a deep
+  prop_word_mouth    a big friendly smiling mouth on the soft lower half of a face (cheeks and chin, no eyes): fat ROSE lips round a deep
                      plum mouth, six rounded WHITE top teeth, a PINK tongue. Bones: jaw (rotation.x + opens: the lower
                      lip drops), tongue (child of jaw; rotation.x - pokes it out and up). Layers: lips, inside, teeth,
                      tongue. Words: Mouth, Teeth, Tongue.
@@ -11,7 +11,7 @@ skin tones (hand d9a273, foot f6cfa6, mouth 9c6b4a) and stay soft and mitten-lik
                      mitten-soft palm with a ROSE pad, five short fat fingers, faint nails on the back.
                      Bones: finger.1 (thumb), finger.2 (index) .. finger.5 (little); rotation.x + curls a finger toward
                      the palm. body waves the whole hand from the cuff. Words: Hand, Finger.
-  prop_word_foot     one bare child's foot lying flat, toes toward the camera, from a rolled BLUE trouser hem: round
+  prop_word_foot     one bare child's foot standing under its ankle, toes toward the camera, from a rolled BLUE trouser hem: round
                      heel and sole, five toes from a big round big toe (at -x) down to a tiny little toe, faint nails.
                      Bones: toes.1 (big toe) .. toes.5 (little toe); rotation.x + curls a toe down. Words: Foot, Toes.
   prop_word_comb     a wide chunky PURPLE comb standing on its 9 fat rounded teeth, a thumb-grip dip in the spine.
@@ -29,6 +29,18 @@ import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded, star_poly, circle_poly
 from skit import SProp
+from words5 import refine_borders
+
+_paint0 = Prop._paint
+
+
+def _fine_paint(self, skin):
+    if not self.layers[self._cur].get('clean'):
+        refine_borders(self, skin, L=0.045, passes=1)
+    return _paint0(self, skin)
+
+
+Prop._paint = _fine_paint          # (this script's own Blender run only) clean painted borders on every layer
 
 ONLY = [s for s in os.environ.get('ONLY', '').split(',') if s]
 TAU = math.tau
@@ -133,11 +145,16 @@ def seg_dist(q, a, b):
 
 # ------------------------------------------------------------------ mouth
 def mouth():
-    p = Prop('prop_word_mouth', base=SKIN_D, target_faces=1100, voxel=0.02)
-    W, H, D = 1.05, 0.86, 0.4           # cushion half sizes
-    p.box((0, H, 0), (W, H, D), bevel=0.38)
-    # the cushion is puffier in the middle (a soft pillow, not a brick)
-    p.blob((0, H, 0.0), (W - 0.1, H - 0.1, D + 0.06), group='puff')
+    p = SProp('prop_word_mouth', hard=False, base=SKIN_M, target_faces=1700, voxel=0.02)
+    W, H, D = 1.12, 0.88, 0.4           # cushion half sizes
+    # the cushion is the soft lower half of a face: a wide round chin and full cheeks, flat behind
+    outline = []
+    for k in range(64):
+        a = TAU * k / 64
+        c_, s_ = math.cos(a), math.sin(a)
+        outline.append((W * math.copysign(abs(c_) ** 0.78, c_), H + (0.66 if s_ > 0 else H) * math.copysign(abs(s_) ** (0.72 if s_ > 0 else 0.92), s_)))
+    p.prism(outline, -0.3, D, bevel=0.26)
+    p.blob((0, H - 0.12, 0.05), (W * 0.93, 0.7, D + 0.02), group='puff')
     ZF = D + 0.05
     # mouth outline: corners up, a gentle top edge, a deep round U below
     CX, CY = 0.74, 1.16
@@ -157,7 +174,7 @@ def mouth():
     inner = [(x * 0.97, (y - 0.12) if (k < nlow and 2 < k < nlow - 3) else y - 0.01) for k, (x, y) in enumerate(loop)]
     slab(p, inner, ZF - 0.06, ZF + 0.03)
     # the lips: one fat ROSE roll round the outline, fullest in the middle of the lower lip
-    p.layer('lips', base=ROSE, target_faces=850, voxel=0.012)
+    p.layer('lips', base=0xf0587f, target_faces=1300, voxel=0.012)
     pts, rad = [], []
     for k, (x, y) in enumerate(loop):
         u = abs(x) / CX
@@ -168,9 +185,9 @@ def mouth():
     p.blob((-CX - 0.01, CY + 0.01, ZF + 0.02), (0.075, 0.075, 0.07), group='cornerL')
     p.blob((CX + 0.01, CY + 0.01, ZF + 0.02), (0.075, 0.075, 0.07), group='cornerR')
     # a hard-edged shine band on the lower lip
-    p.paint_fn(lambda q, n: q.y < CY - 0.4 and n.y > 0.45 and n.z > 0.3 and abs(q.x) < 0.36, 0xffc2db)
+    p.paint_fn(lambda q, n: q.y < CY - 0.4 and n.y > 0.45 and n.z > 0.3 and abs(q.x) < 0.36, 0xff8fab)
     # six big rounded top teeth hanging from the upper lip
-    p.layer('teeth', base=WHITE, target_faces=500, voxel=0.01)
+    p.layer('teeth', base=WHITE, target_faces=900, voxel=0.01)
     for i in range(6):
         x = (i - 2.5) * 0.17
         yt = y_top(x) - 0.06
@@ -192,7 +209,7 @@ def mouth():
     p.bone('tongue', (0, TY - 0.05, ZF - 0.1), (0, TY + 0.02, ZF + 0.35), parent='jaw', region=in_tongue)
     p.anchor('teeth', (0, CY - 0.12, ZF + 0.1), 'body')
     p.anchor('tongue', (0, TY, ZF + 0.12), 'tongue')
-    finish(p, (2 * W, 2 * H, 2 * D + 0.2))
+    finish(p, (2 * W, H + 0.66, 2 * D + 0.2))
 
 
 # ------------------------------------------------------------------ hand
@@ -246,30 +263,35 @@ def hand():
 
 # ------------------------------------------------------------------ foot
 def foot():
-    p = Prop('prop_word_foot', base=SKIN_L, target_faces=1300, voxel=0.016)
+    """one chubby bare foot standing under its ankle, which comes out of a rolled blue trouser hem: from the side it is a
+    clear L, from the front five round toes stepping down in size"""
+    p = Prop('prop_word_foot', base=SKIN_L, target_faces=2200, voxel=0.017)
     p.quadriflow = False
-    _blob = p.blob     # metaball skins swell a little: lift the whole foot so the sole sits on y = 0
-    p.blob = lambda pos, size, **kw: _blob((pos[0], pos[1] + 0.026, pos[2]), size, **kw)
-    # a chubby foot lying flat, toes toward +z; sole on y = 0
-    p.blob((0.0, 0.24, -0.42), (0.33, 0.24, 0.32), group='foot')          # heel
-    p.blob((0.0, 0.25, -0.05), (0.38, 0.25, 0.44), group='foot')          # middle
-    p.blob((-0.02, 0.2, 0.28), (0.45, 0.2, 0.3), group='foot')            # ball of the foot
-    p.blob((-0.01, 0.42, -0.25), (0.28, 0.2, 0.3), group='foot')          # instep
-    p.capsule((0, 0.35, -0.44), (0, 0.6, -0.47), 0.27, r2=0.25, group='foot')    # ankle, rounding off softly
-    # five toes in a sloping row, the big toe biggest and furthest forward: each its own layer so each gets an ink edge
-    T5 = [((-0.27, 0.165, 0.6), (0.165, 0.165, 0.17)),
-          ((-0.055, 0.135, 0.645), (0.112, 0.125, 0.115)),
-          ((0.115, 0.125, 0.615), (0.102, 0.115, 0.105)),
-          ((0.265, 0.112, 0.54), (0.092, 0.102, 0.095)),
-          ((0.385, 0.098, 0.43), (0.082, 0.09, 0.085))]
+    p.blob((0.0, 0.27, -0.44), (0.32, 0.27, 0.31), group='foot')          # round heel
+    p.blob((0.02, 0.27, -0.08), (0.34, 0.25, 0.42), group='foot')         # middle
+    p.blob((-0.02, 0.2, 0.3), (0.43, 0.2, 0.3), group='foot')             # ball of the foot
+    p.blob((0.0, 0.45, -0.2), (0.27, 0.22, 0.3), rot=(24, 0, 0), group='foot')   # instep sloping up to the ankle
+    p.capsule((0, 0.45, -0.4), (0, 1.0, -0.42), 0.27, r2=0.29, group='foot')     # ankle and shin
+    for s in (-1, 1):
+        p.blob((s * 0.25, 0.5, -0.38), (0.08, 0.08, 0.08), group='foot')         # ankle bones
+    # five round toes, the big toe biggest and furthest forward; each its own layer with a pink nail
+    T5 = [((-0.27, 0.17, 0.63), (0.17, 0.165, 0.185)),
+          ((-0.055, 0.14, 0.675), (0.115, 0.13, 0.135)),
+          ((0.115, 0.13, 0.63), (0.105, 0.12, 0.125)),
+          ((0.265, 0.117, 0.55), (0.096, 0.108, 0.115)),
+          ((0.39, 0.102, 0.44), (0.086, 0.095, 0.1))]
     for i, (c, s) in enumerate(T5):
-        p.layer('toe%d' % (i + 1), base=SKIN_L, target_faces=200, voxel=0.01)
+        p.layer('toe%d' % (i + 1), base=SKIN_L, target_faces=420, voxel=0.012)
         p.blob(c, s, group='t')
-        p.blob((c[0] * 0.95, c[1] - 0.01, c[2] - s[2] * 0.8), (s[0] * 0.92, s[1] * 0.9, s[2] * 0.8), group='t')
-        p.paint_fn(lambda q, n, c=c, s=s: n.y > 0.25 and n.z > -0.2 and ((q.x - c[0]) / (s[0] * 0.5)) ** 2 + ((q.z - c[2] - s[2] * 0.25) / (s[2] * 0.42)) ** 2 < 1 and q.y > c[1],
-                   0xfde3d3)
+        p.blob((c[0] * 0.95, c[1], c[2] - s[2] * 0.8), (s[0] * 0.9, s[1] * 0.9, s[2] * 0.8), group='t')
+        p.paint_fn(lambda q, n, c=c, s=s: n.y > 0.2 and n.z > -0.3 and ((q.x - c[0]) / (s[0] * 0.56)) ** 2 + ((q.z - c[2] - s[2] * 0.3) / (s[2] * 0.5)) ** 2 < 1 and q.y > c[1],
+                   0xffa9b4)
+    p.layer('hem', base=BLUE, target_faces=1000, voxel=0.014)             # the rolled trouser leg
+    p.lathe(rounded([(0, 1.0), (0.38, 1.0), (0.4, 1.42), (0, 1.42)], 0.07, n=3), pos=(0, 0, -0.42), seg=40)
+    p.ring((0, 0.98, -0.42), 0.345, 0.1, seg=40)
+    p.paint_fn(lambda q, n: q.y < 1.075, 0x86b8ff)
     p.layer('skin')
-    p.bone('body', (0, 0, -0.45), (0, 0.85, -0.45), region=lambda q: True)
+    p.bone('body', (0, 0, -0.45), (0, 1.2, -0.45), region=lambda q: True)
     for i, (c, s) in enumerate(T5):
         def reg(q, c=c, s=s):
             d = ((q.x - c[0]) / (s[0] + 0.02)) ** 2 + ((q.y - c[1]) / (s[1] + 0.03)) ** 2 + ((q.z - c[2] + s[2] * 0.3) / (s[2] * 1.4)) ** 2
@@ -277,78 +299,94 @@ def foot():
                 return False
             return all(((q.x - c2[0]) ** 2 + (q.z - c2[2]) ** 2) >= ((q.x - c[0]) ** 2 + (q.z - c[2]) ** 2) for c2, s2 in T5 if c2 != c)
         p.bone('toes.%d' % (i + 1), (c[0], c[1], c[2] - s[2] * 0.9), (c[0], c[1] + 0.02, c[2] + s[2]), parent='body', region=reg)
-    finish(p, (1.0, 0.86, 1.65))
+    finish(p, (1.0, 1.42, 1.65))
 
 
 # ------------------------------------------------------------------ comb
 def comb():
     p = WProp('prop_word_comb', base=PURPLE, target_faces=1300, voxel=0.011)
-    W, T = 0.9, 0.1                       # half width, half thickness
-    YS0, YS1 = 0.5, 0.86                  # spine bottom / top
-    top = []
-    for i in range(41):
-        x = -W + 2 * W * i / 40
-        dip = 0.075 * math.exp(-(x / 0.22) ** 2)
-        top.append((x, YS1 - dip))
-    outline = rounded([(-W, YS0)] + top + [(W, YS0)], 0.12, n=4, closed=True)
-    p.prism([q[:2] for q in outline][::-1], -T, T, bevel=0.06)
-    # nine fat teeth with round ends
+    p.layers['skin'].update(clean=True, psegs=3)
+    W, T = 0.95, 0.12                     # half width, half thickness
+    Y0, Y1 = 0.5, 0.95                    # where the teeth start / the top of the spine
+    # one crisp outline: a curved spine with a finger dip, and nine fat round-ended teeth
     n = 9
-    pitch = (2 * W - 0.18) / (n - 1)
+    pitch = (2 * W - 0.2) / (n - 1)
+    pts = [(-W + 0.02, Y0 + 0.02)]
     for i in range(n):
-        x = -W + 0.09 + i * pitch
-        p.box((x, (YS0 + 0.04) / 2, 0), (0.058, (YS0 + 0.04) / 2, T * 0.8), bevel=0.055)
-    # the underside of the spine a shade darker so the teeth read as a row
-    p.paint_fn(lambda q, n: q.y < YS0 - 0.005 and n.y < 0.5, 0x8a5cf0)
-    finish(p, (2 * W, YS1, 2 * T))
+        x = -W + 0.1 + i * pitch
+        lo = 0.0 if i not in (0, n - 1) else 0.03
+        r = 0.066 if i not in (0, n - 1) else 0.085
+        for a in range(180, 361, 30):
+            pts.append((x + r * math.cos(math.radians(a)), lo + r + r * math.sin(math.radians(a))))
+        if i < n - 1:
+            xm = x + pitch / 2
+            g = pitch / 2 - 0.066
+            for a in range(180, -1, -45):
+                pts.append((xm + g * math.cos(math.radians(a)), Y0 + g * math.sin(math.radians(a)) - 0.03))
+    pts.append((W - 0.02, Y0 + 0.02))
+    for k in range(31):                   # over the top, right to left
+        a = math.pi * k / 30
+        x = W * math.copysign(abs(math.cos(a)) ** 0.45, math.cos(a))
+        y = Y0 + (Y1 - Y0) * abs(math.sin(a)) ** 0.5 - 0.09 * math.exp(-(x / 0.24) ** 2)
+        pts.append((x, max(Y0 + 0.06, y)))
+    p.prism(pts, -T, T, bevel=0.045)
+    p.layer('stripe', base=0xc3a8ff, target_faces=300, clean=True)        # a paler inlay along the spine
+    st = [(x, 0.7 + 0.045 * math.sin(a) - 0.05 * math.exp(-(x / 0.3) ** 2)) for x, a in [(0.7 * math.cos(TAU * k / 36), TAU * k / 36) for k in range(36)]]
+    p.prism(st, T - 0.02, T + 0.022, bevel=0.012)
+    p.layer('skin')
+    finish(p, (2 * W, Y1, 2 * T))
 
 
 # ------------------------------------------------------------------ potty
 def potty():
-    p = WProp('prop_word_potty', base=GREEN, target_faces=1400, voxel=0.014)
-    SX, SZ = 1.0, 1.1                    # oval
-    RIM = 0.58
-    # the tub: a hollow revolved wall flaring out to a wide flat foot
-    prof = rounded([(0.66, 0.0), (0.78, 0.0), (0.78, 0.06), (0.6, 0.2), (0.55, RIM - 0.06), (0.45, RIM - 0.06), (0.42, 0.3), (0.2, 0.22), (0.05, 0.22),
-                    (0.05, 0.1), (0.55, 0.1)], 0.04, n=3)
-    p.lathe(prof, scale=(SX, SZ), seg=56, closed=True)
-    p.cyl((0, 0.0, 0), 0.66, 0.12, scale=(SX, SZ), bevel=0.04, seg=40)
-
-    def wrap_slab(poly, R0, R1, ang0=0.0, npts=6):
-        """an outline [(arc length s, y)] bent round the oval between radii R0..R1, centred on angle ang0 (0 = front)"""
-        P = []
-        m = len(poly)
-        for i in range(m):
-            a, b = poly[i], poly[(i + 1) % m]
-            for k in range(npts):
-                t = k / npts
-                P.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
-        verts = []
-        for R in (R0, R1):
-            for s_, y in P:
-                ang = ang0 + s_ / R
-                verts.append((R * math.sin(ang) * SX, y, R * math.cos(ang) * SZ))
-        n = len(P)
-        faces = [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
-        p._prims().append(('mesh', verts, faces, 0.05))
-    # the high back rest (a rounded paddle bent round the back) and the front splash guard
-    back = rounded([(-0.46, RIM - 0.15), (0.46, RIM - 0.15), (0.44, RIM + 0.4), (0.26, RIM + 0.62), (-0.26, RIM + 0.62), (-0.44, RIM + 0.4)], 0.16, n=4, closed=True)
-    wrap_slab([q[:2] for q in back], 0.45, 0.67, ang0=math.pi)
-    guard = rounded([(-0.24, RIM - 0.14), (0.24, RIM - 0.14), (0.18, RIM + 0.17), (-0.18, RIM + 0.17)], 0.1, n=4, closed=True)
-    wrap_slab([q[:2] for q in guard], 0.45, 0.58, ang0=0.0)
-    p.paint_fn(lambda q, n: q.y < 0.07, 0x3aa84a)
-    # the WHITE potty bowl insert: its rolled lip shows all round the top, the bowl inside
-    p.layer('bowl', base=WHITE, target_faces=700, voxel=0.012)
-    p.ring((0, RIM - 0.01, 0), 0.5, 0.075, scale=(SX, SZ), seg=56, rseg=12)
-    p.lathe(rounded([(0.0, 0.24), (0.3, 0.26), (0.43, 0.4), (0.47, RIM - 0.02), (0.44, RIM - 0.02), (0.4, 0.42), (0.28, 0.3), (0.0, 0.29)], 0.03, n=2),
-            scale=(SX, SZ), seg=48, closed=True)
-    p.paint_fn(lambda q, n: n.y > 0.3 and math.hypot(q.x / SX, q.z / SZ) < 0.42, 0xe4ecf2)
-    # a YELLOW star sticker on the front of the back rest
-    p.layer('star', base=YELLOW, target_faces=260, voxel=0.008)
-    st = star_poly(0.2, inner=0.5)
-    zb = -0.45 * SZ * math.cos(0.0)
-    slab(p, st, -0.02, 0.035, at=(0, RIM + 0.34, -0.345))   # (the remeshed back rest face sits at z ~ -0.35)
-    finish(p, (1.56, RIM + 0.62, 1.72))
+    """a toddler potty that reads as one from the front: a round green tub, a wide white seat tipped forward so the bowl
+    shows, a tall rounded back rest with a star, two side handles and a little splash guard"""
+    p = WProp('prop_word_potty', base=GREEN, target_faces=2600, voxel=0.017)
+    TILT, YR, SZ = 15.0, 0.66, 1.06
+    ca, sa = math.cos(math.radians(TILT)), math.sin(math.radians(TILT))
+    seat = lambda x, y, z: (x, YR + y * ca - z * sa, y * sa + z * ca)      # seat plane: the front sits lower than the back
+    p.lathe(rounded([(0, 0.0), (0.74, 0.0), (0.72, 0.1), (0.56, 0.24), (0.58, 0.44), (0.66, 0.56), (0, 0.56)], 0.08, n=4), scale=(1, SZ), seg=56)
+    for k in range(24):                                                    # the shoulder rises up to the tipped seat
+        a = TAU * k / 24
+        q = seat(0.58 * math.sin(a), -0.08, 0.58 * SZ * math.cos(a))
+        p.blob(q, (0.15, 0.14, 0.15), group='rim')
+    # back rest: a tall soft paddle
+    for y, w in ((0.9, 0.5), (1.1, 0.5), (1.3, 0.44), (1.42, 0.34)):
+        p.blob((0, y, -0.6 - 0.05 * (y - 0.9)), (w, 0.2, 0.13), group='back')
+    p.blob(seat(0, 0.09, 0.63), (0.24, 0.12, 0.1), group='guard')           # splash guard
+    for s in (-1, 1):                                                      # side handles
+        p.tube([(s * 0.56, 0.42, 0.1), (s * 0.82, 0.46, 0.1), (s * 0.86, 0.62, 0.04), (s * 0.82, 0.76, -0.02), (s * 0.56, 0.74, -0.04)], 0.075, rseg=10)
+    p.blob(seat(0, 0.12, 0.0), (0.42, 0.34, 0.44), group='hollow', negative=True)
+    p.paint_fn(lambda q, n: q.y < 0.1, 0x36a548)
+    # the white seat ring and the bowl inside it
+    p.layer('bowl', base=WHITE, target_faces=1300, voxel=0.013)
+    ringp = [seat(0.5 * math.sin(TAU * k / 48), 0.05, 0.5 * SZ * math.cos(TAU * k / 48)) for k in range(48)]
+    p.tube(ringp, 0.1, closed=True, rseg=12)
+    verts, faces, NR, NA = [], [], 7, 40
+    for shell in (0, 1):                                                   # an open bowl: inner and outer skins
+        for i in range(NR + 1):
+            t = i / NR
+            r, d = (0.48 - 0.05 * shell) * t, -0.34 * (1 - t ** 2.4) - 0.04 * (1 - shell)
+            for j in range(NA):
+                a = TAU * j / NA
+                verts.append(seat(max(r, 0.001) * math.sin(a), 0.03 + d, max(r, 0.001) * SZ * math.cos(a)))
+    R = (NR + 1) * NA
+    for shell in (0, 1):
+        for i in range(NR):
+            for j in range(NA):
+                j2 = (j + 1) % NA
+                o = shell * R
+                faces.append((o + i * NA + j, o + i * NA + j2, o + (i + 1) * NA + j2, o + (i + 1) * NA + j))
+    for j in range(NA):
+        j2 = (j + 1) % NA
+        faces.append((NR * NA + j, NR * NA + j2, R + NR * NA + j2, R + NR * NA + j))
+    p.mesh(verts, faces)
+    inside = lambda q: math.hypot(q.x, ((q.y - YR) * -sa + q.z * ca) / SZ) < 0.41
+    p.paint_fn(lambda q, n: inside(q), 0xc9d8e4)
+    p.layer('star', base=YELLOW, target_faces=300, voxel=0.009)
+    slab(p, star_poly(0.21, inner=0.52), -0.03, 0.035, at=(0, 1.2, -0.49))
+    p.layer('skin')
+    finish(p, (1.8, 1.6, 1.6))
 
 
 # ------------------------------------------------------------------ bubbles

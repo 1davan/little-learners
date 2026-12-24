@@ -95,7 +95,7 @@ def cuff_ring(p, s, a, b, R, r, at=1.0, scale=(1, 1)):
 
 # ======================================================================= T-SHIRT
 def tshirt():
-    p = WProp('prop_word_tshirt', oy=0.48, base=SKY, voxel=0.013, target_faces=1500)
+    p = WProp('prop_word_tshirt', oy=0.48, base=SKY, voxel=0.013, target_faces=2300)
     prof = rounded([(0, 0.48), (0.5, 0.48), (0.53, 0.8), (0.53, 1.15), (0.49, 1.36), (0.34, 1.52), (0.22, 1.56), (0, 1.56)], 0.07, n=3)
     p.lathe(prof, scale=(1, 0.74), seg=40)
     SA, SB = (0.34, 1.38), (0.84, 1.16)
@@ -161,7 +161,7 @@ def rib_band(p, a, b, r, n=18, amp=0.022, scale=(1, 1), seg=None, end=0.03, ring
 
 # ======================================================================= JUMPER
 def jumper():
-    p = WProp('prop_word_jumper', oy=0.5, base=GREEN, voxel=0.013, target_faces=1500)
+    p = WProp('prop_word_jumper', oy=0.5, base=GREEN, voxel=0.013, target_faces=2200)
     prof = rounded([(0, 0.6), (0.53, 0.6), (0.56, 0.85), (0.55, 1.15), (0.5, 1.36), (0.34, 1.52), (0.22, 1.55), (0, 1.55)], 0.07, n=3)
     p.lathe(prof, scale=(1, 0.74), seg=40)
     SA, SB = (0.34, 1.37), (1.0, 0.98)
@@ -190,210 +190,187 @@ def jumper():
 
 # ======================================================================= COAT
 def coat():
-    p = WProp('prop_word_coat', oy=0.3, base=YELLOW, voxel=0.014, target_faces=1700)
-    # a quilted puffer: the profile bulges once per quilt band
-    base = [(0.3, 0.6), (0.6, 0.6), (0.95, 0.57), (1.2, 0.54), (1.36, 0.47), (1.48, 0.36), (1.55, 0.24)]
-    def rb(y):
-        for (y0, r0), (y1, r1) in zip(base, base[1:]):
-            if y0 <= y <= y1:
-                return r0 + (r1 - r0) * (y - y0) / (y1 - y0)
-        return base[-1][1]
-    prof = [(0, 0.3)]
-    N = 40
-    for k in range(N + 1):
-        y = 0.32 + (1.53 - 0.32) * k / N
-        bump = 0.03 * abs(math.sin((y - 0.32) / 0.24 * math.pi)) if y < 1.4 else 0
-        prof.append((rb(y) + bump, y))
-    prof.append((0, 1.55))
-    prof = [(0, 0.3)] + rounded(prof[1:-1], 0.05, n=2) + [(0, 1.55)]
-    prof[1] = (prof[1][0] - 0.05, 0.3)
-    p.lathe(prof, scale=(1, 0.78), seg=44)
-    SA, SB = (0.36, 1.38), (0.8, 0.66)
-    for s in (-1, 1):
-        sleeve(p, s, SA, SB, 0.25, 0.22, bevel=0.06)
-    # the hood, down on the back: a soft bump that peeks over the shoulders
-    p.blob((0, 1.62, -0.32), (0.4, 0.3, 0.22), rot=(-20, 0, 0), group='hood')
-    p.blob((0, 1.5, -0.38), (0.36, 0.22, 0.2), group='hood')
-    cut_torso(p, deep=1.25)
-    cut_arms(p, SA, SB, depth=0.25)
-    # quilt seams and the front opening
-    p.paint_fn(lambda q, n: q.y < 1.42 and abs(((q.y - 0.32) % 0.24) - 0.0) < 0.012 and q.y > 0.4, YELLOW_D)
-    p.paint_fn(lambda q, n: n.z > 0.2 and abs(q.x) < 0.025 and q.y < 1.5, YELLOW_D)
-    p.paint_fn(lambda q, n: q.y < 0.4 and abs(q.x) < 0.64, YELLOW_D)            # hem band
-    for s in (-1, 1):
-        A = Vector((s * SA[0], SA[1], 0)); B = Vector((s * SB[0], SB[1], 0))
-        d = (B - A).normalized()
-        p.paint_fn(lambda q, n, B=B, d=d: (q - B).dot(d) > -0.1, YELLOW_D)       # cuff bands
+    """A puffy winter coat standing up as if worn: quilted body, fat quilted sleeves of their own, the hood up in a round
+    arch of cream fur, blue toggles down the front, two patch pockets."""
+    p = WProp('prop_word_coat', oy=0.285, base=YELLOW, voxel=0.014, target_faces=2000)
+    R = lambda y: 0.56 - 0.17 * max(0.0, (y - 0.95) / 0.65) ** 1.7
+    prof = [(0, 0.3), (0.5, 0.3)]
+    for k in range(49):                                       # quilt bands: the profile bulges once per band
+        y = 0.33 + 1.24 * k / 48
+        prof.append((R(y) + 0.035 * abs(math.sin((y - 0.33) / 0.248 * math.pi)) ** 0.7, y))
+    p.lathe(prof + [(0, 1.6)], scale=(1, 0.76), seg=48)
+    p.paint_fn(lambda q, n: n.z > 0.1 and abs(q.x) < 0.05, YELLOW_D)          # the front placket
+    p.cut_ell((0, 0.27, 0.0), (0.45, 0.16, 0.33))
     p.inside(YELLOW_D)
-    # cream fur round the neck / hood rim: a ring of fluffy puffs
-    p.layer('fur', base=CREAM, voxel=0.012, target_faces=700)
-    for k in range(18):
-        a = TAU * k / 18
-        rr = 0.105 if k % 2 else 0.09
-        x, z = 0.31 * math.sin(a), 0.27 * math.cos(a) - 0.04
-        y = 1.56 + 0.07 * (1 - math.cos(a)) * 0.5 + 0.02 * math.sin(3 * a)
-        p.blob((x, y, z), (rr, rr * 0.9, rr), group='fur')
-    p.paint_fn(lambda q, n: n.z < -0.3 and q.y < 1.6, CREAM_D)
-    cut_torso(p, deep=1.25)
-    p.inside(CREAM_D)
-    # four big blue toggles down the front
-    p.layer('toggles', base=BLUE, voxel=0.008, target_faces=600)
-    for k, y in enumerate((1.3, 1.04, 0.78, 0.52)):
-        zf = 0.78 * rb(y) + 0.03
-        p.blob((0, y, zf), (0.085, 0.085, 0.05), group='t%d' % k)
-        p.paint('hl%d' % k, (-0.03, y + 0.035, zf + 0.04), (0.03, 0.022, 0.05), BLUE_L)
-    # two patch pockets with flaps
-    p.layer('pockets', base=YELLOW, voxel=0.008, target_faces=500, quadriflow=False)
-    pk = rounded([(-0.15, -0.14), (0.15, -0.14), (0.15, 0.14), (-0.15, 0.14)], 0.07, n=3)
+    # sleeves: their own layer, hanging out at the sides, three quilt bulges and a ribbed cuff
+    SA, SB = Vector((0.4, 1.36, 0)), Vector((0.88, 0.76, 0.04))
+    p.layer('sleeves', base=YELLOW, voxel=0.014, target_faces=1300)
     for s in (-1, 1):
-        p.sticker(pk, (s * 0.32, 0.62), thick=0.05, lift=0.02, step=0.03)
+        a, b = Vector((s * SA.x, SA.y, 0)), Vector((s * SB.x, SB.y, SB.z))
+        d = (b - a).normalized()
+        ang = math.degrees(math.atan2(-d.x, d.y))
+        for t, r in ((0.02, 0.215), (0.34, 0.225), (0.66, 0.215), (0.93, 0.2)):
+            p.blob(tuple(a.lerp(b, t)), (r, 0.16, r * 0.95), rot=(0, 0, ang), group='sl%d' % s)
+        p.cut_cap(tuple(b + d * 0.02), tuple(b + d * 0.6), 0.13)
+    p.inside(YELLOW_D)
+    p.layer('cuffs', base=YELLOW_D, voxel=0.011, target_faces=500)
+    for s in (-1, 1):
+        cuff_ring(p, s, (SA.x, SA.y), (SB.x, SB.y), 0.155, 0.05, at=1.06)
+    p.ring((0, 0.33, 0), 0.535, 0.05, scale=(1, 0.76), seg=48, rseg=10)
+    # the hood, up: a round shell open at the front with a fat fur rim
+    p.layer('hood', base=YELLOW, voxel=0.015, target_faces=1300)
+    HC = 1.86
+    p.blob((0, HC, -0.06), (0.47, 0.45, 0.42), group='hood')
+    p.blob((0, HC - 0.3, -0.05), (0.4, 0.18, 0.33), group='hood')
+    p.cut_ell((0, HC - 0.02, 0.2), (0.34, 0.35, 0.5))
+    p.inside(YELLOW_D, eps=0.03)
+    p.layer('fur', base=WHITE, voxel=0.014, target_faces=1100)
+    for k in range(22):
+        a = TAU * k / 22
+        r = 0.115 if k % 2 else 0.1
+        p.blob((0.375 * math.sin(a), HC - 0.02 + 0.385 * math.cos(a), 0.2 - 0.05 * math.cos(a)), (r, r, r), group='fur')
+    p.layer('toggles', base=BLUE, voxel=0.009, target_faces=800)
+    for k, y in enumerate((1.26, 1.01, 0.76, 0.51)):
+        p.blob((0, y, 0.76 * (R(y) + 0.03) + 0.025), (0.085, 0.085, 0.05), group='t%d' % k)
+    p.layer('pockets', base=YELLOW, voxel=0.009, target_faces=800, quadriflow=False)
+    pk = rounded([(-0.155, -0.15), (0.155, -0.15), (0.155, 0.15), (-0.155, 0.15)], 0.07, n=3, closed=True)
+    for s in (-1, 1):
+        p.sticker(pk, (s * 0.31, 0.62), thick=0.06, lift=0.028, step=0.03)
     p.paint_fn(lambda q, n: q.y > 0.7, YELLOW_D)
     p.layer('skin')
-    finish(p, 1.4, 1.7)
+    finish(p, 2.05, 1.95)
 
 
-# ======================================================================= TROUSERS
-LEGX = 0.26
-
-
-def legs_and_seat(p, bottom, r0, r1, hip_y=0.84, waist=1.0, seat=(0.49, 0.24, 0.35)):
-    p.blob((0, hip_y, 0), seat, group='seat')
-    p.blob((0, waist - 0.05, 0), (seat[0] - 0.02, 0.1, seat[2] - 0.01), group='seat')
+# ======================================================================= TROUSERS / SHORTS
+def legs(p, bottom, waist, crotch, lx=0.25, r0=0.25, r1=0.23, seat=(0.5, 0.36)):
+    """one smooth pair of legs hanging from an oval seat: (toddler space) bottom hem, crotch and waist heights"""
+    sx, sz = seat
+    p.lathe(rounded([(0, crotch + 0.02), (sx * 0.7, crotch + 0.02), (sx, crotch + 0.2), (sx - 0.03, waist), (0, waist)], 0.12, n=5), scale=(1, sz / sx), seg=48)
     for s in (-1, 1):
-        p.capsule((s * LEGX * 0.9, hip_y - 0.05, 0.0), (s * LEGX, bottom + r1 + 0.02, 0.01), r0, r2=r1, group='leg%d' % s)
-        p.cyl((s * LEGX, bottom, 0.01), r1, 0.3, r2=r1, bevel=0.05, seg=32)
+        p.cyl((s * lx, bottom, 0), r1, crotch + 0.16 - bottom, r2=r0, bevel=0.05, scale=(1, 0.98), seg=36)
 
 
 def trousers():
-    p = WProp('prop_word_trousers', oy=0.0, base=BLUE, voxel=0.013, target_faces=1300)
-    legs_and_seat(p, 0.0, 0.24, 0.215)
-    p.cut_ell((0, 1.08, 0.0), (0.4, 0.22, 0.27))      # waist opening
+    p = WProp('prop_word_trousers', oy=0.0, base=BLUE, voxel=0.014, target_faces=1900)
+    W, C = 1.42, 0.86
+    legs(p, 0.05, W, C, lx=0.265, r0=0.235, r1=0.215)
+    p.cut_ell((0, W + 0.08, 0.0), (0.41, 0.24, 0.28))          # waist opening
     p.inside(BLUE_D)
-    # pocket openings and the fly: dark grooves; orange stitching beside them
-    p.layer('grooves', base=BLUE_D, voxel=0.006, target_faces=500, quadriflow=False)
+    # waistband, belt loops, fly, pocket lines and orange stitching
+    p.layer('band', base=BLUE_D, voxel=0.011, target_faces=900)
+    p.lathe(rounded([(0.42, W - 0.07), (0.51, W - 0.07), (0.51, W + 0.08), (0.42, W + 0.08)], 0.035, n=3), scale=(1, 0.75), seg=52, closed=True)
     for s in (-1, 1):
-        pts = [(s * 0.17, 0.97), (s * 0.2, 0.88), (s * 0.29, 0.81), (s * 0.45, 0.78)]
-        dash_line(p, rounded(pts, 0.05, n=3), w=0.032, dash=0.5, gap=0.0, thick=0.02, lift=0.004)
-    dash_line(p, [(0.0, 0.92), (0.0, 0.66)], w=0.03, dash=0.065, gap=0.0, thick=0.02, lift=0.004)
-    p.layer('stitch', base=ORANGE, voxel=0.006, target_faces=700, quadriflow=False)
+        x = s * 0.3
+        p.box((x, W + 0.0, 0.383 * math.sqrt(1 - (x / 0.52) ** 2) + 0.02), (0.04, 0.105, 0.03), bevel=0.025)
+    p.layer('lines', base=ORANGE, voxel=0.0065, target_faces=1300, quadriflow=False)
     for s in (-1, 1):
-        pts = [(s * 0.13, 0.9), (s * 0.17, 0.82), (s * 0.26, 0.75), (s * 0.44, 0.72)]
-        dash_line(p, rounded(pts, 0.05, n=3), w=0.032, dash=0.07, gap=0.045, thick=0.022, lift=0.006)
-    dash_line(p, rounded([(0.085, 0.92), (0.085, 0.72), (0.05, 0.64), (0.0, 0.62)], 0.05, n=3), w=0.032, dash=0.07, gap=0.045, thick=0.022, lift=0.006)
-    # waistband with belt loops and a wood button
-    p.layer('band', base=BLUE, voxel=0.01, target_faces=600)
-    p.lathe(rounded([(0.47, 0.93), (0.5, 0.93), (0.5, 1.07), (0.47, 1.07)], 0.025, n=2), scale=(1, 0.74), seg=48, closed=True)
+        dash_line(p, arc(s * 0.5, W - 0.06, 0.27, 180 if s > 0 else 0, 272 if s > 0 else -92, n=14), w=0.03, dash=0.075, gap=0.04, thick=0.024, lift=0.008)
+    dash_line(p, rounded([(0.09, W - 0.1), (0.09, W - 0.32), (0.05, W - 0.41), (0.0, W - 0.43)], 0.06, n=3), w=0.03, dash=0.075, gap=0.04, thick=0.024, lift=0.008)
+    p.layer('fly', base=BLUE_D, voxel=0.0065, target_faces=300, quadriflow=False)
+    dash_line(p, [(0.0, W - 0.08), (0.0, C + 0.12)], w=0.022, dash=0.12, gap=-0.02, thick=0.02, lift=0.005)
+    p.layer('button', base=YELLOW, voxel=0.008, target_faces=260)
+    p.blob((0, W, 0.4), (0.075, 0.075, 0.04), group='b')
+    # turned-up cuffs showing the paler inside of the denim
+    p.layer('cuffs', base=BLUE_L, voxel=0.012, target_faces=900)
     for s in (-1, 1):
-        x = s * 0.32
-        p.box((x, 1.0, 0.36 * math.sqrt(max(0, 1 - (x / 0.52) ** 2)) + 0.03), (0.035, 0.09, 0.03), bevel=0.02)
-    p.cut_ell((0, 1.08, 0.0), (0.4, 0.22, 0.27))
+        p.lathe(rounded([(0.18, 0.0), (0.25, 0.0), (0.255, 0.2), (0.18, 0.2)], 0.04, n=3), pos=(s * 0.265, 0, 0), seg=44, closed=True)
+        p.cut_cap((s * 0.265, 0.0, 0), (s * 0.265, -0.5, 0), 0.16)
     p.inside(BLUE_D)
-    p.layer('button', base=WOOD, voxel=0.007, target_faces=200)
-    p.blob((0, 1.0, 0.39), (0.065, 0.065, 0.035), group='b')
-    p.paint('hole', (0, 1.0, 0.43), (0.02, 0.02, 0.02), WOOD_D)
-    # turned-up cuffs: the lighter inside of the denim shows
-    p.layer('cuffs', base=BLUE_L, voxel=0.01, target_faces=600)
-    for s in (-1, 1):
-        p.lathe(rounded([(0.2, 0.0), (0.25, 0.0), (0.255, 0.17), (0.2, 0.17)], 0.025, n=2), pos=(s * LEGX, 0, 0.01), seg=40, closed=True)
-    p.paint_fn(lambda q, n: q.y > 0.065 and q.y < 0.095 and n.y < 0.5, ORANGE)
     p.layer('skin')
-    finish(p, 1.07, 1.02)
+    finish(p, W + 0.08, 1.05)
 
 
-# ======================================================================= SHORTS
 def shorts():
-    p = WProp('prop_word_shorts', oy=0.42, base=RED, voxel=0.012, target_faces=1100)
-    p.blob((0, 0.86, 0), (0.5, 0.24, 0.36), group='seat')
-    p.blob((0, 0.98, 0), (0.48, 0.1, 0.35), group='seat')
+    p = WProp('prop_word_shorts', oy=0.325, base=RED, voxel=0.013, target_faces=1700)
+    W, C = 1.12, 0.7
+    legs(p, 0.32, W, C, lx=0.315, r0=0.255, r1=0.295, seat=(0.53, 0.38))
+    p.cut_ell((0, W + 0.08, 0.0), (0.43, 0.24, 0.3))
     for s in (-1, 1):
-        p.cyl((s * 0.29, 0.42, 0.01), 0.26, 0.4, r2=0.25, bevel=0.05, seg=32)
-    p.cut_ell((0, 1.08, 0.0), (0.4, 0.22, 0.27))
-    for s in (-1, 1):
-        p.cut_cap((s * 0.29, 0.62, 0.01), (s * 0.29, -0.2, 0.01), 0.18)
-    # white side stripes
-    p.paint_fn(lambda q, n: abs(n.x) > 0.5 and abs(q.z) < 0.065 and q.y < 0.98, WHITE)
+        p.cut_cap((s * 0.315, 0.42, 0), (s * 0.315, -0.4, 0), 0.21)
+    p.paint_fn(lambda q, n: abs(q.x) > 0.42 and abs(q.z) < 0.075 and q.y < 1.05, WHITE)      # side stripes
+    p.paint_fn(lambda q, n: q.y < 0.4, WHITE)                                               # white hems
     p.inside(RED_D)
-    p.layer('band', base=RED_D, voxel=0.008, target_faces=600, quadriflow=False)
-    rib_band(p, (0, 0.92, 0), (0, 1.07, 0), 0.5, n=40, amp=0.012, scale=(1, 0.74), end=0.03)
-    p.cut_ell((0, 1.08, 0.0), (0.4, 0.22, 0.27))
+    p.layer('band', base=RED_D, voxel=0.009, target_faces=1100, quadriflow=False)
+    rib_band(p, (0, W - 0.08, 0), (0, W + 0.09, 0), 0.525, n=34, amp=0.016, scale=(1, 0.745), end=0.035)
+    p.cut_ell((0, W + 0.08, 0.0), (0.43, 0.24, 0.3))
     p.inside(RED_D)
-    # white drawstring bow at the front
-    p.layer('bow', base=WHITE, voxel=0.008, target_faces=500)
-    z0 = 0.4
-    for s in (-1, 1):
-        loop = [(0, 1.0, z0)] + [(s * (0.04 + 0.11 * math.sin(t * math.pi) ** 0.8 + 0.06 * t), 1.0 + 0.07 * math.sin(t * TAU), z0 + 0.015) for t in [k / 10 for k in range(1, 10)]] + [(0, 1.0, z0)]
-        p.tube(loop, 0.032, rseg=8)
-        p.tube([(0, 0.99, z0), (s * 0.04, 0.9, z0 + 0.02), (s * 0.06, 0.8, z0 + 0.03)], 0.032, rseg=8)
-        p.blob((s * 0.065, 0.78, z0 + 0.03), (0.042, 0.048, 0.042), group='aglet%d' % s)
-    p.blob((0, 1.0, z0 + 0.01), (0.048, 0.042, 0.038), group='knot')
+    bow(p, (0, W - 0.02, 0.43), WHITE, size=0.8, tails=0.22)
     p.layer('skin')
-    finish(p, 0.66, 1.08)
+    finish(p, 0.91, 1.22)
+
+
+def bow(p, at, colour, size=1.0, tails=0.2, name='bow', knot=None, faces=900):
+    """a proper ribbon bow facing the camera: two fat drop-shaped loops with a dark hollow, a knot, two tails"""
+    C = Vector(at)
+    k = size
+    p.layer(name, base=colour, voxel=0.009, target_faces=faces)
+    for s in (-1, 1):
+        for t in range(7):
+            u = t / 6
+            p.blob(tuple(C + Vector((s * (0.05 + 0.19 * u) * k, (0.03 + 0.035 * u) * k, 0.0))), (0.06 * k, (0.035 + 0.085 * math.sin(math.pi * (0.25 + 0.55 * u))) * k, 0.05 * k), rot=(0, 0, s * 12), group='loop%d' % s)
+        if tails:
+            p.curve([tuple(C + Vector((s * 0.02 * k, -0.02 * k, 0.01))), tuple(C + Vector((s * 0.09 * k, -tails * 0.55, 0.02))), tuple(C + Vector((s * 0.13 * k, -tails, 0.015)))], [0.036 * k, 0.045 * k, 0.05 * k], group='tl%d' % s, per=6, flat=0.8)
+        p.paint('hol%d' % s, tuple(C + Vector((s * 0.17 * k, 0.055 * k, 0.05 * k))), (0.055 * k, 0.035 * k, 0.04 * k), shade(colour))
+    p.blob(tuple(C + Vector((0, 0.01 * k, 0.03 * k))), (0.062 * k, 0.062 * k, 0.05 * k), group='knot')
+
+
+def shade(c):
+    return {WHITE: 0xcfc8bf, PURPLE: PURPLE_D}.get(c, INK)
 
 
 # ======================================================================= DRESS
 def dress():
-    p = WProp('prop_word_dress', oy=0.0, base=PINK, voxel=0.013, target_faces=1500)
-    # bodice
-    p.lathe(rounded([(0, 0.95), (0.4, 0.95), (0.42, 1.15), (0.4, 1.36), (0.3, 1.5), (0.2, 1.54), (0, 1.54)], 0.06, n=3), scale=(1, 0.8), seg=40)
-    # bell skirt with a fluted, wavy hem
-    def R(y):
-        t = max(0.0, (1.0 - y) / 1.0)
-        return 0.4 + 0.42 * t ** 1.3
+    """A party dress as if worn: a fitted bodice, a big smooth bell skirt with soft folds, puff sleeves, a round white
+    collar, white dots and a purple bow at the waist. The hem springs (tail.1, tail.2)."""
+    p = WProp('prop_word_dress', oy=0.04, base=PINK, voxel=0.015, target_faces=2600)
+    WY = 0.94
+    SEG, NY = 72, 26
     verts, faces = [], []
-    SEG, NY = 64, 26
-    ys = [1.02 - 1.0 * k / NY for k in range(NY + 1)]
-    for y in ys:
-        w = max(0.0, (0.75 - y) / 0.75) ** 1.5
+    for k in range(NY + 1):
+        t = k / NY
+        y = WY + 0.04 - (WY + 0.0) * t
+        r0 = 0.36 + 0.44 * math.sin(t * math.pi / 2) ** 1.15
         for i in range(SEG):
             th = TAU * i / SEG
-            r = R(y) * (1 + 0.075 * w * math.cos(8 * th))
-            yy = y + 0.035 * w * math.cos(8 * th) if y < 0.05 else y
-            verts.append((r * math.sin(th), max(0.0, yy) if y < 0.05 else y, r * math.cos(th) * 0.9))
+            r = r0 * (1 + 0.05 * t ** 1.4 * math.cos(9 * th))
+            verts.append((r * math.sin(th), y, r * math.cos(th) * 0.88))
     for k in range(NY):
         for i in range(SEG):
             j = (i + 1) % SEG
             faces.append((k * SEG + i, k * SEG + j, (k + 1) * SEG + j, (k + 1) * SEG + i))
-    c0 = len(verts); verts.append((0, 1.02, 0)); c1 = len(verts); verts.append((0, 0.0, 0))
-    for i in range(SEG):
-        j = (i + 1) % SEG
-        faces.append((c0, j, i)); faces.append((c1, NY * SEG + i, NY * SEG + j))
+    faces.append(tuple(range(SEG))); faces.append(tuple(NY * SEG + i for i in range(SEG)))
     p.mesh(verts, faces)
-    # puff sleeves
-    for s in (-1, 1):
-        p.blob((s * 0.44, 1.36, 0), (0.2, 0.17, 0.19), rot=(0, 0, s * 30), group='puff%d' % s)
-    p.cut_cone((0, -0.3, 0), (0, 0.7, 0), 0.82, 0.37)
-    p.cut_cap((0, 1.25, 0), (0, 2.3, 0), 0.165)
-    for s in (-1, 1):
-        p.cut_cap((s * 0.48, 1.3, 0), (s * 1.0, 1.0, 0), 0.12)
+    p.lathe(rounded([(0, WY - 0.04), (0.37, WY - 0.04), (0.42, 1.2), (0.38, 1.4), (0.24, 1.52), (0, 1.54)], 0.08, n=4), scale=(1, 0.8), seg=44)
+    p.cut_cone((0, -0.3, 0), (0, 0.62, 0), 0.78, 0.4)
+    p.cut_cap((0, 1.32, 0), (0, 2.3, 0), 0.165)
     p.inside(PINK_D)
-    # polka dots: little stickers all round, rows staggered, spaced by real arc length
-    p.layer('dots', base=WHITE, voxel=0.006, target_faces=1200, quadriflow=False)
-    rows = [(0.16, 0), (0.42, 1), (0.68, 0), (1.2, 1)]
-    for yr, odd in rows:
-        rr = R(yr) if yr < 1.0 else 0.42
-        cnt = max(6, round(TAU * rr / 0.27))
-        for k in range(cnt):
-            ang = 360.0 * (k + 0.5 * odd) / cnt
-            p.sticker(circle_poly(0.058, n=14), (0, yr), thick=0.025, lift=0.01, step=0.03, ang=ang)
-    p.layer('skin')
-    # white round collar
-    p.layer('collar', base=WHITE, voxel=0.008, target_faces=500, quadriflow=False)
+    p.layer('puffs', base=PINK, voxel=0.013, target_faces=900)
     for s in (-1, 1):
-        p.sticker(circle_poly(0.135, n=28, sy=0.78), (s * 0.125, 1.43), thick=0.04, lift=0.02, step=0.025)
-    p.cut_cap((0, 1.25, 0), (0, 2.3, 0), 0.165)
-    # purple ribbon bow at the waist
-    p.layer('bow', base=PURPLE, voxel=0.009, target_faces=700)
-    p.lathe(rounded([(0.405, 0.92), (0.44, 0.92), (0.44, 1.02), (0.405, 1.02)], 0.02, n=2), scale=(1, 0.82), seg=48, closed=True)
-    zb = 0.42
+        p.blob((s * 0.46, 1.36, 0), (0.22, 0.185, 0.21), rot=(0, 0, s * 28), group='puff%d' % s)
+        p.blob((s * 0.6, 1.23, 0), (0.15, 0.06, 0.15), rot=(0, 0, s * 38), group='band%d' % s)
+        p.cut_cap((s * 0.6, 1.23, 0), (s * 1.0, 0.75, 0), 0.105)
+    p.paint_group(['band-1', 'band1'], WHITE)
+    p.inside(PINK_D)
+    # white polka dots in staggered rows round the skirt, a few on the bodice
+    p.layer('dots', base=WHITE, voxel=0.0065, target_faces=1700, quadriflow=False)
+    for yr, n, odd in ((0.26, 16, 0), (0.48, 14, 1), (0.69, 12, 0)):
+        for i in range(n):
+            p.sticker(circle_poly(0.05, n=12), (0, yr), thick=0.024, lift=0.008, step=0.03, ang=360 * (i + 0.5 * odd) / n)
+    for x, y in ((-0.17, 1.12), (0.17, 1.12)):
+        p.sticker(circle_poly(0.045, n=12), (x, y), thick=0.024, lift=0.008, step=0.03)
+    # a round Peter Pan collar: two petals meeting at the front
+    p.layer('collar', base=WHITE, voxel=0.009, target_faces=700, quadriflow=False)
     for s in (-1, 1):
-        p.blob((s * 0.14, 0.99, zb), (0.13, 0.085, 0.05), rot=(0, 0, s * 12), group='loop%d' % s)
-        p.capsule((s * 0.03, 0.95, zb), (s * 0.11, 0.84, zb + 0.02), 0.045, r2=0.05, group='tail%d' % s)
-    p.blob((0, 0.97, zb + 0.02), (0.06, 0.06, 0.05), group='knot')
-    p.paint_fn(lambda q, n: q.z > 0.3 and abs(q.x) > 0.05 and abs(q.x) < 0.25 and abs(q.y - 0.99) < 0.02, PURPLE_D)
+        for k in range(12):
+            a = math.radians(8 + 150 * k / 11)
+            p.blob((s * 0.205 * math.sin(a), 1.525 - 0.05 * math.cos(a), 0.2 * math.cos(a)), (0.085, 0.045, 0.085), group='c%d' % s)
+    p.layer('sash', base=PURPLE, voxel=0.011, target_faces=600)
+    p.ring((0, WY + 0.02, 0.0), 0.37, 0.055, scale=(1, 0.86), seg=44, rseg=10)
+    bow(p, (0, WY + 0.03, 0.385), PURPLE, size=1.15, tails=0.3)
     p.layer('skin')
-    p.bone('body', (0, 0, 0), (0, 1.0, 0))
-    p.bone('tail.1', (0, 0.9, 0), (0, 0.5, 0), parent='body', region=lambda q: q.y < 0.86)
-    p.bone('tail.2', (0, 0.5, 0), (0, 0.0, 0), parent='tail.1', region=lambda q: q.y < 0.6)
+    p.bone('body', (0, 0.4, 0), (0, 1.5, 0))
+    p.bone('tail.1', (0, WY - 0.1, 0), (0, 0.45, 0), parent='body', region=lambda q: q.y < 0.72 and p._cur in ('skin', 'dots'))
+    p.bone('tail.2', (0, 0.45, 0), (0, 0.0, 0), parent='tail.1', region=lambda q: q.y < 0.4 and p._cur in ('skin', 'dots'))
     finish(p, 1.56, 1.66, bones=False)
 
 
@@ -443,244 +420,241 @@ def pyjamas():
 
 # ======================================================================= NAPPY
 def nappy():
-    p = WProp('prop_word_nappy', oy=0.48, base=WHITE, voxel=0.012, target_faces=1000)
-    p.blob((0, 0.98, 0), (0.5, 0.2, 0.37), group='n')
-    p.blob((0, 0.8, 0.01), (0.45, 0.25, 0.37), group='n')
-    p.blob((0, 0.62, 0.01), (0.23, 0.13, 0.31), group='n')
-    p.cut_ell((0, 1.18, 0.0), (0.4, 0.2, 0.28))          # waist opening
+    p = WProp('prop_word_nappy', oy=0.0, base=WHITE, voxel=0.014, target_faces=2000)
+    # a plump nappy as if worn: wide padded hips, a round bottom, leg holes with a gathered edge
+    p.blob((0, 0.66, 0), (0.6, 0.2, 0.45), group='n')
+    p.blob((0, 0.44, 0.01), (0.56, 0.3, 0.46), group='n')
+    p.blob((0, 0.2, 0.02), (0.3, 0.2, 0.38), group='n')
+    p.cut_ell((0, 0.9, 0.0), (0.47, 0.24, 0.33))
     for s in (-1, 1):
-        p.cut_cap((s * 0.13, 0.66, 0.0), (s * 0.7, 0.36, 0.0), 0.17)   # leg holes
-    p.paint_fn(lambda q, n: n.z > 0.3 and abs(q.x) < 0.24 and 0.6 < q.y < 0.95 and abs(abs(q.x) - 0.24) < 0.012, WHITE_D)
+        p.cut_ell((s * 0.52, 0.14, 0.02), (0.29, 0.23, 0.3), rot=(0, 0, s * 38))
     p.inside(WHITE_D)
-    # green waistband round the top
-    p.layer('band', base=GREEN, voxel=0.01, target_faces=500)
-    p.lathe(rounded([(0.44, 1.0), (0.505, 1.0), (0.505, 1.12), (0.44, 1.12)], 0.03, n=2), scale=(1, 0.74), seg=44, closed=True)
-    p.cut_ell((0, 1.18, 0.0), (0.4, 0.2, 0.28))
-    p.inside(GREEN_D)
-    # two tabs fastened at the front
-    p.layer('tabs', base=GREEN, voxel=0.007, target_faces=300, quadriflow=False)
-    tab = rounded([(-0.1, -0.075), (0.1, -0.075), (0.1, 0.075), (-0.1, 0.075)], 0.05, n=3)
+    p.layer('band', base=GREEN, voxel=0.012, target_faces=900)
+    p.lathe(rounded([(0.5, 0.66), (0.615, 0.66), (0.605, 0.84), (0.5, 0.84)], 0.045, n=3), scale=(1, 0.755), seg=52, closed=True)
+    p.layer('tabs', base=GREEN_L, voxel=0.0085, target_faces=500, quadriflow=False)
+    tab = rounded([(-0.13, -0.085), (0.13, -0.085), (0.13, 0.085), (-0.13, 0.085)], 0.06, n=3, closed=True)
     for s in (-1, 1):
-        p.sticker(tab, (s * 0.3, 0.97), thick=0.045, lift=0.025, step=0.025)
-    p.paint_fn(lambda q, n: abs(q.x) > 0.36, GREEN_D)
-    p.layer('duck', base=YELLOW, voxel=0.006, target_faces=300, quadriflow=False)
-    body = [(0.12 * math.cos(TAU * k / 28), 0.08 * math.sin(TAU * k / 28) - 0.03) for k in range(28)]
-    head = [(0.08 + 0.06 * math.cos(TAU * k / 20), 0.085 + 0.06 * math.sin(TAU * k / 20)) for k in range(20)]
-    p.sticker(body, (0, 0.76), thick=0.03, lift=0.012, step=0.02)
-    p.sticker(head, (0, 0.76), thick=0.03, lift=0.012, step=0.02)
-    p.paint('eye', (0.09, 0.86 - 0.5, 0.5), (0.016, 0.016, 0.3), INK)
-    p.layer('beak', base=ORANGE, voxel=0.006, target_faces=120)
-    p.blob((0.15, 0.835, 0.37), (0.045, 0.024, 0.028), group='bk')
+        p.sticker(tab, (s * 0.31, 0.75), onto='band', thick=0.05, lift=0.02, step=0.025)
+    # a yellow duck on the front
+    p.layer('duck', base=YELLOW, voxel=0.0075, target_faces=700, quadriflow=False)
+    duck = [(-0.19, 0.06), (-0.12, 0.0), (-0.02, 0.0), (0.0, 0.05), (-0.01, 0.12), (0.04, 0.19), (0.12, 0.19), (0.17, 0.12), (0.15, 0.04), (0.14, -0.05), (0.06, -0.13), (-0.08, -0.13), (-0.16, -0.07)]
+    p.sticker(rounded(duck, 0.04, n=3, closed=True), (0.0, 0.38), thick=0.04, lift=0.016, step=0.025)
+    p.layer('beak', base=ORANGE, voxel=0.0075, target_faces=240)
+    p.blob((0.185, 0.49, 0.465), (0.06, 0.03, 0.035), group='bk')
+    p.layer('eye', base=INK, voxel=0.006, target_faces=120)
+    p.blob((0.095, 0.515, 0.493), (0.022, 0.024, 0.014), group='e')
     p.layer('skin')
-    finish(p, 0.72, 1.02)
+    finish(p, 0.86, 1.24)
 
 
 # ======================================================================= BIB
 def bib():
-    p = WProp('prop_word_bib', oy=0.016, base=ORANGE, voxel=0.011, target_faces=900)
-    # a round bib with a scooped neck notch at the top (the two lobes either side of it tie behind the neck);
-    # the flat front is left unremeshed (cheap, crisp paint) and the badge and carrot are painted on it
-    C1, R1, C2, R2 = 0.84, 0.62, 1.47, 0.25
-    yi = ((C1 ** 2 - C2 ** 2) - (R1 ** 2 - R2 ** 2)) / (2 * (C1 - C2))
-    xi = math.sqrt(R2 ** 2 - (yi - C2) ** 2)
-    a1 = math.degrees(math.atan2(yi - C1, xi))
-    a2 = math.degrees(math.atan2(yi - C2, -xi)) % 360
-    out = arc(0, C1, R1, a1, -180 - a1, n=40) + arc(0, C2, R2, a2, 540 - a2, n=14)[1:-1]
-    out = resample(rounded(out, 0.05, n=2, closed=True), 0.115)
-    zb = lambda x, y: -0.2 * x * x
-    p.layers['skin']['remesh'] = False
-    p.slab(out, 0.1, z=zb, step=0.16)
-    BX, BY = 0.0, 0.86
-    car = rounded([(-0.075, 0.1), (0.075, 0.1), (0.0, -0.22)], 0.035, n=3, closed=True)
-    car = [(BX + 0.01 + x * math.cos(0.3) - y * math.sin(0.3), BY - 0.05 + x * math.sin(0.3) + y * math.cos(0.3)) for x, y in car]
-    leaves = []
-    for ang in (-0.35, 0.3, 0.95):
-        lf = [(0.042 * math.cos(TAU * k / 16), 0.085 * math.sin(TAU * k / 16) + 0.08) for k in range(16)]
-        leaves.append([(BX - 0.02 + x * math.cos(ang) - y * math.sin(ang), BY + 0.05 + x * math.sin(ang) + y * math.cos(ang)) for x, y in lf])
-    p.paint_fn(lambda q, n: n.z < -0.3, ORANGE_D)
-    # the badge: a cream sticker with the carrot painted on it
-    p.layer('badge', base=CREAM, remesh=False)
-    p.sticker(resample(circle_poly(0.28, n=60), 0.05), (BX, BY), thick=0.03, lift=0.016, step=0.056)
-    p.paint_fn(lambda q, n: any(in_poly(q.x, q.y, lf) for lf in leaves), GREEN)
-    p.paint_fn(lambda q, n: in_poly(q.x, q.y, car), ORANGE)
-    p.paint_fn(lambda q, n: n.z < 0.3, CREAM_D)
-    p.layer('skin')
-    p.layer('rim', base=WHITE, remesh=False)
-    rim = [(x, y, zb(x, y)) for x, y in out]
-    p.tube(rim, 0.055, closed=True, rseg=5)
-    # the neck loop: a strap from one lobe round the back of the neck to the other, with a snap
-    p.layer('loop', base=ORANGE, remesh=False)
-    lp = [(-0.4, 1.36, -0.02), (-0.4, 1.4, -0.18), (-0.24, 1.42, -0.32), (0, 1.43, -0.37), (0.24, 1.42, -0.32), (0.4, 1.4, -0.18), (0.4, 1.36, -0.02)]
-    p.tube(resample(rounded(lp, 0.08, n=2), 0.1, closed=False), 0.045, rseg=6)
-    p.layer('snap', base=WHITE, voxel=0.008, target_faces=120)
-    p.blob((0.4, 1.36, 0.08), (0.06, 0.06, 0.04), group='sn')
-    # crumb pocket: a scooped lip along the bottom
-    p.layer('pocket', base=ORANGE, voxel=0.012, target_faces=220)
-    p.blob((0, 0.2, 0.08), (0.5, 0.2, 0.22), group='pk')
-    p.cut_ell((0, 0.36, 0.1), (0.44, 0.24, 0.16))
-    p.cut_ell((0, 0.4, -0.55), (0.9, 0.7, 0.55))
+    """A baby's bib in its classic outline: a round-cornered bib with a neck ring on top that snaps shut, white piping all
+    round, a crumb pocket along the bottom and a big carrot in the middle."""
+    p = WProp('prop_word_bib', oy=-0.05, base=ORANGE, voxel=0.013, target_faces=1700)
+    NC, RO, RI, TY = 1.27, 0.4, 0.25, 1.02                       # neck ring centre, outer / inner radius; top edge
+    x0 = math.sqrt(RO ** 2 - (NC - TY) ** 2)
+    body = arc(0.62 - 0.3, TY - 0.3 + 0.02, 0.3, 90, 0, n=8) + arc(0.62 - 0.42, 0.42, 0.42, 0, -90, n=10) + arc(-0.2, 0.42, 0.42, -90, -180, n=10) + arc(-0.32, TY - 0.28, 0.3, 180, 90, n=8)
+    a0 = math.degrees(math.atan2(TY - NC, -x0)) % 360
+    out = [(x0 + 0.02, TY + 0.02)] + body + [(-x0 - 0.02, TY + 0.02)] + arc(0, NC, RO, a0, a0 - 360 + 2 * (270 - a0) + 0.0, n=36)[1:-1]
+    p.prism(body, -0.07, 0.07, bevel=0.05)
+    p.lathe(rounded([(RI, -0.06), (RO, -0.06), (RO, 0.06), (RI, 0.06)], 0.04, n=3), pos=(0, NC, 0), rot=(90, 0, 0), closed=True, seg=52)
+    p.layer('piping', base=WHITE, voxel=0.011, target_faces=1200)
+    p.tube([(x, y, 0.0) for x, y in resample(out, 0.06)], 0.05, closed=True, rseg=10)
+    p.ring((0, NC, 0.0), RI, 0.042, rot=(90, 0, 0), seg=44, rseg=10)
+    p.layer('snap', base=YELLOW, voxel=0.008, target_faces=240)
+    p.blob((0.2, NC + 0.255, 0.07), (0.07, 0.07, 0.045), group='sn')
+    # the crumb pocket: a fat scooped lip across the bottom
+    p.layer('pocket', base=ORANGE_L, voxel=0.013, target_faces=900)
+    p.blob((0, 0.2, 0.12), (0.57, 0.23, 0.2), group='pk')
+    p.cut_ell((0, 0.46, 0.1), (0.5, 0.2, 0.17))
+    p.cut_ell((0, 0.3, -0.5), (0.9, 0.7, 0.5))
     p.inside(ORANGE_D)
+    # the carrot
+    p.layer('badge', base=WHITE, voxel=0.011, target_faces=700)
+    p.lathe(rounded([(0, -0.03), (0.3, -0.03), (0.3, 0.03), (0, 0.03)], 0.025, n=3), pos=(0, 0.72, 0.085), rot=(90, 0, 0), seg=48)
+    p.layer('carrot', base=0xff7d1f, voxel=0.0075, target_faces=700)
+    d = Vector((0.42, 0.9, 0)).normalized()
+    cp = lambda t, o=0.0: tuple(Vector((-0.02, 0.69, 0.115)) + d * t + Vector((d.y, -d.x, 0)) * o)
+    p.curve([cp(0.05), cp(-0.08), cp(-0.25)], [0.105, 0.085, 0.025], group='c', per=9, flat=0.6)
+    for ang in (-32, 0, 32):
+        e = Vector((d.x * math.cos(math.radians(ang)) - d.y * math.sin(math.radians(ang)), d.x * math.sin(math.radians(ang)) + d.y * math.cos(math.radians(ang)), 0))
+        b = Vector(cp(0.11))
+        p.curve([tuple(b), tuple(b + e * 0.08), tuple(b + e * 0.16)], [0.026, 0.05, 0.026], group='l', per=5, flat=0.6)
+    p.paint_group('l', GREEN)
     p.layer('skin')
-    finish(p, 1.5, 1.36)
+    finish(p, 1.75, 1.36)
 
 
 # ======================================================================= GLOVES
 def gloves():
-    p = WProp('prop_word_gloves', oy=0.0, base=RED, voxel=0.012, target_faces=1300)
+    p = WProp('prop_word_gloves', oy=0.0, base=RED, voxel=0.014, target_faces=2200)
+    X0, TL = 0.47, 7                                             # the pair leans apart a little, thumbs out
+    M = lambda s, x, y, z=0.0: (s * (X0 + x * math.cos(math.radians(TL)) + y * math.sin(math.radians(TL))), y * math.cos(math.radians(TL)) - x * math.sin(math.radians(TL)), z)
     for s in (-1, 1):
-        x0 = s * 0.42
-        g = 'm%d' % s
-        p.blob((x0, 0.62, 0), (0.27, 0.3, 0.16), group=g)
-        p.blob((x0 - s * 0.01, 0.86, 0), (0.24, 0.17, 0.15), group=g)
-        p.blob((x0, 0.35, 0), (0.24, 0.12, 0.15), group=g)
-        tg = 't%d' % s
-        p.capsule((x0 + s * 0.17, 0.48, 0), (x0 + s * 0.31, 0.66, 0.0), 0.095, r2=0.09, group=tg)
-    p.layer('flakes', base=WHITE, voxel=0.006, target_faces=600, quadriflow=False)
+        g, r = 'm%d' % s, (0, 0, -s * TL)
+        p.blob(M(s, 0, 0.72), (0.31, 0.36, 0.19), rot=r, group=g)
+        p.blob(M(s, -0.01, 1.0), (0.275, 0.24, 0.175), rot=r, group=g)
+        p.blob(M(s, 0, 0.42), (0.27, 0.16, 0.17), rot=r, group=g)
+        p.curve([M(s, 0.18, 0.52), M(s, 0.36, 0.66), M(s, 0.43, 0.86)], [0.115, 0.115, 0.105], group='t%d' % s, per=6)
+    # a real six-armed snowflake on each
+    p.layer('flakes', base=WHITE, voxel=0.0075, target_faces=1300, quadriflow=False)
     for s in (-1, 1):
-        p.sticker(star_poly(0.16, inner=0.3, n=6, rot=90), (s * 0.42, 0.64), thick=0.03, lift=0.012, step=0.018)
-        p.sticker(circle_poly(0.03, n=10), (s * 0.42 - s * 0.12, 0.88), thick=0.03, lift=0.012, step=0.02)
-        p.sticker(circle_poly(0.025, n=10), (s * 0.42 + s * 0.08, 0.42), thick=0.03, lift=0.012, step=0.02)
-    p.layer('cuffs', base=CREAM, voxel=0.008, target_faces=800, quadriflow=False)
+        c = M(s, 0, 0.78)
+        for k in range(3):
+            p.sticker(bar_poly(0.4, 0.055, math.pi * k / 3 + math.pi / 6, n=2), (c[0], c[1]), thick=0.034, lift=0.012, step=0.025)
+        for k in range(6):
+            a = math.pi * k / 3 + math.pi / 6
+            p.sticker(circle_poly(0.046, n=12), (c[0] + 0.2 * math.cos(a), c[1] + 0.2 * math.sin(a)), thick=0.036, lift=0.012, step=0.025)
+    p.layer('cuffs', base=CREAM, voxel=0.0095, target_faces=1500, quadriflow=False)
     for s in (-1, 1):
-        rib_band(p, (s * 0.42, 0.0, 0), (s * 0.42, 0.26, 0), 0.22, n=20, amp=0.016, scale=(1, 0.66), end=0.035)
-    p.layer('string', base=CREAM, voxel=0.01, target_faces=300)
-    st = [(-0.4, 0.08, 0.14), (-0.32, 0.05, 0.3), (-0.16, 0.045, 0.44), (0, 0.045, 0.48), (0.16, 0.045, 0.44), (0.32, 0.05, 0.3), (0.4, 0.08, 0.14)]
-    p.tube(rounded(st, 0.05, n=3), 0.042, rseg=8)
+        rib_band(p, M(s, 0, 0.02), M(s, 0, 0.33), 0.25, n=16, amp=0.022, scale=(1, 0.72), end=0.045)
+    p.layer('string', base=CREAM_D, voxel=0.011, target_faces=500)
+    st = [M(-1, 0.0, 0.08, 0.17), (-0.36, 0.06, 0.32), (-0.14, 0.05, 0.42), (0.14, 0.05, 0.42), (0.36, 0.06, 0.32), M(1, 0.0, 0.08, 0.17)]
+    p.curve(st, [0.042] * 6, group='st', per=9)
     p.layer('skin')
-    finish(p, 1.05, 1.5)
+    finish(p, 1.24, 1.95)
 
 
 # ======================================================================= SCARF
 def scarf():
-    p = WProp('prop_word_scarf', oy=0.15, base=PURPLE, voxel=0.011, target_faces=1800)
-    YL = 1.42
-    # the loop round the (invisible) neck: a fat soft ring, lower at the front so it reads as wrapped
-    for k in range(30):
-        a = TAU * k / 30
-        x, z = 0.38 * math.sin(a), 0.32 * math.cos(a)
-        y = YL - 0.12 * math.cos(a)
-        p.blob((x, y, z), (0.15, 0.135, 0.15), group='loop')
-    # both ends hang from the front left, side by side and overlapping, at different lengths: flat knitted bands
-    ends = {-1: [(-0.1, 1.26, 0.42), (-0.19, 1.0, 0.46), (-0.22, 0.66, 0.45), (-0.26, 0.38, 0.44)],
-            1: [(0.06, 1.26, 0.36), (0.02, 1.02, 0.38), (0.02, 0.8, 0.37), (0.03, 0.64, 0.36)]}
-    for s, pts in ends.items():
-        P = [Vector(q) for q in rounded(pts, 0.1, n=3)]
+    """A thick striped scarf as if tied round a neck: one fat wrap, tilted so the whole loop shows, a knot, and two flat
+    ends with tassels, one long and one short, hanging clear of each other. Ends spring (tail.L.1/2, tail.R.1/2)."""
+    p = WProp('prop_word_scarf', oy=0.089, base=PURPLE, voxel=0.015, target_faces=1900)
+    YL, RX, RZ, TL = 1.5, 0.45, 0.36, 0.24
+    loop = [Vector((RX * math.sin(TAU * k / 40), YL - TL * math.cos(TAU * k / 40), RZ * math.cos(TAU * k / 40))) for k in range(40)]
+    for k, q in enumerate(loop):
+        p.blob(tuple(q), (0.17, 0.165, 0.16), group='loop')
+    p.paint_fn(lambda q, n: (math.atan2(q.x, q.z) / TAU * 12 + 0.25) % 2 < 1, YELLOW)
+    ends = {-1: [(-0.08, 1.24, 0.4), (-0.22, 0.95, 0.5), (-0.3, 0.6, 0.49), (-0.34, 0.36, 0.47)],
+            1: [(0.08, 1.24, 0.42), (0.21, 1.0, 0.5), (0.27, 0.78, 0.49), (0.3, 0.62, 0.48)]}
+    def spine(pts, n=22):
+        P = [Vector(q) for q in rounded(pts, 0.14, n=4)]
         cum = [0.0]
         for a, b in zip(P, P[1:]):
             cum.append(cum[-1] + (b - a).length)
-        n = int(cum[-1] / 0.035)
+        out = []
         for i in range(n + 1):
             u = cum[-1] * i / n
             k = max(j for j in range(len(P) - 1) if cum[j] <= u + 1e-9)
-            q = P[k].lerp(P[k + 1], (u - cum[k]) / max(1e-9, cum[k + 1] - cum[k]))
-            d = (P[k + 1] - P[k]).normalized()
-            tilt = math.degrees(math.atan2(d.x, -d.y))
-            band = int(math.floor((1.2 - q.y + 0.04) / 0.16)) if q.y < 1.2 else -1
-            p.layer('yellow' if band % 2 == 1 else 'skin', base=YELLOW, voxel=0.011, target_faces=900)
-            p.blob(tuple(q), (0.165, 0.05, 0.05), rot=(0, 0, tilt), group='end%d_%d' % (s, band))
-    p.layer('skin')
-    p.blob((-0.02, 1.27, 0.4), (0.17, 0.11, 0.1), group='knot')
-    ST = 0.16
-    def yellow(q):
-        if q.z > 0.28 and q.y < 1.2:                       # the hanging ends are striped by layers
-            return False
-        a = math.atan2(q.x, q.z)
-        return int(math.floor((a / TAU) * 14 + 100.5)) % 2 == 0
-    p.paint_fn(lambda q, n: yellow(q), YELLOW)
-    p.layer('fringe', base=YELLOW, voxel=0.008, target_faces=600)
+            out.append((P[k].lerp(P[k + 1], (u - cum[k]) / max(1e-9, cum[k + 1] - cum[k])), (P[k + 1] - P[k]).normalized(), u))
+        return out
+    p.layer('ends', base=PURPLE, voxel=0.013, target_faces=1500)
     for s, pts in ends.items():
-        bx, by, bz = pts[-1]
-        dx = (pts[-1][0] - pts[-2][0]) * 0.35
+        SP = spine(pts)
+        for q, d, u in SP:
+            p.blob(tuple(q), (0.19, 0.06, 0.075), rot=(0, 0, math.degrees(math.atan2(d.x, -d.y))), group='e%d' % s)
+        def stripe(q, n, SP=SP, s=s):
+            if q.x * s < 0:
+                return False
+            c, d, u = min(SP, key=lambda v: (v[0].x - q.x) ** 2 + (v[0].y - q.y) ** 2)
+            return ((u + (Vector((q.x, q.y, 0)) - Vector((c.x, c.y, 0))).dot(Vector((d.x, d.y, 0)))) / 0.17 + 0.5) % 2 < 1
+        p.paint_fn(stripe, YELLOW)
+    p.layer('knot', base=PURPLE_D, voxel=0.013, target_faces=600)
+    p.blob((0, YL - TL - 0.03, 0.42), (0.17, 0.165, 0.15), group='knot')
+    p.layer('fringe', base=YELLOW, voxel=0.0105, target_faces=1100)
+    for s, pts in ends.items():
+        b = Vector(pts[-1]); d = (b - Vector(pts[-2])).normalized()
+        nx = Vector((-d.y, d.x, 0))
         for k in range(4):
-            x = bx + (-0.105 + 0.07 * k)
-            p.capsule((x, by - 0.02, bz), (x + dx + 0.012 * (k - 1.5), by - 0.2, bz + 0.01), 0.042, group='f%d%d' % (s, k))
+            q = b + nx * (-0.135 + 0.09 * k)
+            p.curve([tuple(q - d * 0.02), tuple(q + d * 0.12), tuple(q + d * 0.23 + nx * 0.02 * (k - 1.5))], [0.04, 0.046, 0.04], group='f%d%d' % (s, k), per=5)
     p.layer('skin')
-    p.bone('body', (0, 0.15, 0), (0, YL, 0), region=lambda q: q.y > 1.2 or q.z < 0.28)
+    hang = lambda q, s: p._cur in ('ends', 'fringe') and q.x * s > 0.0
+    p.bone('body', (0, 0.089, 0), (0, YL, 0), region=lambda q: p._cur in ('skin', 'knot') or q.y > 1.1)
     for s, nm in ((-1, 'L'), (1, 'R')):
         pts = ends[s]
-        top = (pts[0][0], 1.22, pts[0][2])
-        mid = pts[len(pts) // 2]
-        bot = (pts[-1][0], pts[-1][1] - 0.22, pts[-1][2])
-        p.bone('tail.%s.1' % nm, top, mid, parent='body', region=lambda q, s=s: (q.z > 0.4 if s < 0 else q.z <= 0.4) and q.y < 1.2 and q.z > 0.28)
-        p.bone('tail.%s.2' % nm, mid, bot, parent='tail.%s.1' % nm, region=lambda q, s=s, my=mid[1]: (q.z > 0.4 if s < 0 else q.z <= 0.4) and q.y < my + 0.05 and q.z > 0.28)
-    finish(p, 1.45, 1.2, bones=False)
+        mid, bot = pts[2], (pts[-1][0], pts[-1][1] - 0.22, pts[-1][2])
+        p.bone('tail.%s.1' % nm, (pts[0][0], 1.2, pts[0][2]), mid, parent='body', region=lambda q, s=s: hang(q, s) and q.y < 1.18)
+        p.bone('tail.%s.2' % nm, mid, bot, parent='tail.%s.1' % nm, region=lambda q, s=s, my=mid[1]: hang(q, s) and q.y < my + 0.05)
+    finish(p, 1.8, 1.25, bones=False)
 
 
 # ======================================================================= ZIP
 def zip_():
-    p = WProp('prop_word_zip', oy=0.0, base=BLUE, voxel=0.012, target_faces=1000)
-    p.layers['skin']['quadriflow'] = False
-    W, H, T, YV = 0.92, 1.8, 0.12, 1.0
-    # closed cloth below the V, two flaps opening above it
-    p.box((0, YV / 2 + 0.02, 0), (W / 2, YV / 2 + 0.02, T / 2), bevel=0.05)
+    """Two strips of blue cloth joined by a big yellow zip: closed at the bottom, open in a V at the top, a chunky red
+    slider with a long pull. Bones: pull (slides up), flap.L / flap.R (the two halves of the V)."""
+    p = WProp('prop_word_zip', oy=0.0, base=BLUE, voxel=0.013, target_faces=1500)
+    W, H, YV, A = 0.62, 1.9, 0.98, 15.0                          # half width, height, where the V starts, its angle
+    ca, sa = math.cos(math.radians(A)), math.sin(math.radians(A))
+    def fold(s, x, y):                                           # (x from the zip line, y) -> bent outward above the V
+        if y <= YV:
+            return (s * x, y)
+        d = y - YV
+        return (s * (x * ca + d * sa), YV + d * ca - x * sa)
     for s in (-1, 1):
-        a = math.radians(-s * 13)
-        cx, cy = s * (W / 4) + math.sin(-a) * 0.0, YV + (H - YV) / 2
-        # pivot about the bottom of the V (x = 0, y = YV)
-        hx, hy = W / 4, (H - YV) / 2 + 0.06
-        ox, oy = s * hx, hy - 0.06
-        rx = ox * math.cos(a) - oy * math.sin(a)
-        ry = ox * math.sin(a) + oy * math.cos(a)
-        p.box((rx + s * 0.005, YV + ry, 0), (hx, hy, T / 2), rot=(0, 0, math.degrees(a)), bevel=0.05)
-    p.paint_fn(lambda q, n: abs(n.z) > 0.6 and (abs(abs(q.x) - (W / 2 - 0.08)) < 0.012 and q.y < YV) , BLUE_D)
-    p.layer('teeth', base=YELLOW, voxel=0.007, target_faces=1000)
-    k = 0
-    y = 0.12
-    while y < YV - 0.02:
+        ys = [0.0, 0.25, 0.5, 0.75, YV - 0.02, YV + 0.1, YV + 0.3, YV + 0.55, H - 0.1]
+        poly = [fold(s, 0.005, y) for y in ys] + [fold(s, W, y) for y in reversed(ys)]
+        poly = rounded(poly if s > 0 else poly[::-1], 0.1, n=3, closed=True)
+        p.prism(poly, -0.075, 0.075, bevel=0.05)
+    tape = lambda q, w0, w1: any(w0 < (abs(q.x) if q.y <= YV else (abs(q.x) * ca - (q.y - YV) * sa)) < w1 for _ in (0,))
+    p.paint_fn(lambda q, n: tape(q, -0.1, 0.2), BLUE_D)           # the darker tape each side of the teeth
+    p.layer('stitch', base=WHITE, voxel=0.0065, target_faces=1000, quadriflow=False)
+    for s in (-1, 1):
+        dash_line(p, [fold(s, 0.5, y) for y in (0.1, 0.4, 0.7, YV, YV + 0.25, YV + 0.5, H - 0.22)], w=0.03, dash=0.09, gap=0.06, thick=0.022, lift=0.008)
+    # teeth: clean chunky blocks, meshing below the slider, one row on each edge of the V above it
+    p.layer('teeth', base=YELLOW, remesh=False)
+    k, y = 0, 0.08
+    while y < YV - 0.08:
         s = 1 if k % 2 else -1
-        p.blob((s * 0.06, y, 0.01), (0.125, 0.058, 0.12), group='tc%d' % k)
-        y += 0.115; k += 1
+        p.box((s * 0.035, y, 0.045), (0.105, 0.04, 0.085), bevel=0.02)
+        y += 0.094; k += 1
     for s in (-1, 1):
-        a = math.radians(-s * 13)
-        for j in range(7):
-            d = 0.13 + j * 0.125
-            ox, oy = s * 0.06, d
-            x = ox * math.cos(a) - oy * math.sin(a)
-            yy = YV + ox * math.sin(a) + oy * math.cos(a)
-            p.blob((x, yy, 0.01), (0.11, 0.056, 0.12), rot=(0, 0, math.degrees(a)), group='to%d%d' % (s, j))
-    p.layer('pull', base=RED, voxel=0.008, target_faces=800)
-    p.box((0, YV + 0.02, 0.0), (0.12, 0.14, 0.11), bevel=0.06)
-    p.box((0, YV - 0.26, 0.13), (0.1, 0.19, 0.035), rot=(10, 0, 0), bevel=0.03)
-    p.capsule((0, YV - 0.05, 0.11), (0, YV - 0.1, 0.13), 0.045, group='lnk')
-    p.blob((0, YV - 0.36, 0.15), (0.045, 0.045, 0.06), group='hole', negative=True)
-    p.paint('hl', (-0.06, YV + 0.08, 0.12), (0.03, 0.04, 0.03), RED_L)
+        for j in range(8):
+            x, yy = fold(s, 0.045, YV + 0.16 + j * 0.094)
+            p.box((x, yy, 0.045), (0.095, 0.034, 0.085), rot=(0, 0, -s * A), bevel=0.02)
+    p.layer('pull', base=RED, voxel=0.011, target_faces=1400)
+    p.prism(rounded([(-0.13, YV - 0.16), (0.13, YV - 0.16), (0.21, YV + 0.16), (-0.21, YV + 0.16)], 0.07, n=3, closed=True), -0.12, 0.16, bevel=0.05)
+    p.prism(rounded([(-0.075, YV - 0.02), (0.075, YV - 0.02), (0.135, YV - 0.56), (-0.135, YV - 0.56)], 0.07, n=3, closed=True), 0.15, 0.25, bevel=0.035)
+    p.blob((0, YV + 0.02, 0.19), (0.1, 0.07, 0.09), group='lnk')
+    p.paint_fn(lambda q, n: (q.x / 0.058) ** 2 + ((q.y - YV + 0.42) / 0.075) ** 2 < 1 and q.z > 0.2, RED_D)
+    p.paint_fn(lambda q, n: q.z > 0.13 and abs(q.x) < 0.14 and abs(q.y - YV - 0.1) < 0.022, RED_L)
     p.layer('skin')
     p.bone('body', (0, 0, 0), (0, YV, 0))
-    p.bone('pull', (0, YV - 0.4, 0.1), (0, YV + 0.2, 0.1), parent='body', region=lambda q: abs(q.x) < 0.15 and q.z > 0.0 and q.y < YV + 0.18 and q.y > YV - 0.5 and abs(q.z) > -1)
+    p.bone('pull', (0, YV - 0.4, 0.1), (0, YV + 0.2, 0.1), parent='body', region=lambda q: p._cur == 'pull')
     for s, nm in ((-1, 'L'), (1, 'R')):
-        p.bone('flap.' + nm, (0, YV, 0), (s * 0.4, H, 0), parent='body', region=lambda q, s=s: q.y > YV + 0.04 and q.x * s > -0.02)
-    finish(p, H, W + 0.2, bones=False)
+        p.bone('flap.' + nm, (0, YV, 0), (s * 0.4, H, 0), parent='body', region=lambda q, s=s: p._cur != 'pull' and q.y > YV + 0.04 and q.x * s > -0.02)
+    p.rigid['pull'] = 'pull'
+    finish(p, H, 1.68, bones=False)
 
 
 # ======================================================================= BAG
 def bag():
-    p = WProp('prop_word_bag', oy=0.026, base=GREEN, voxel=0.013, target_faces=1300)
-    p.box((0, 0.7, 0), (0.52, 0.68, 0.3), bevel=0.28)
-    p.blob((0, 1.15, 0), (0.5, 0.3, 0.29), group='top')
-    p.paint_fn(lambda q, n: n.y > 0.2 and abs(q.z) < 0.02 and q.y > 1.1, YELLOW_D)
-    p.layer('pocket', base=GREEN_D, voxel=0.011, target_faces=700)
-    p.box((0, 0.42, 0.29), (0.4, 0.3, 0.11), bevel=0.1)
-    p.blob((0, 0.6, 0.3), (0.39, 0.13, 0.11), group='pt')
-    zip_pts = [(x, 0.7 - 0.07 * (x / 0.37) ** 2) for x in [-0.34 + 0.68 * k / 20 for k in range(21)]]
-    p.paint_fn(lambda q, n: n.z > 0.2 and poly_dist(q.x, q.y, zip_pts) < 0.022, YELLOW)
-    p.layer('straps', base=ORANGE, voxel=0.01, target_faces=700)
+    """A toddler's backpack: a plump green body with a curved zipped flap, a round front pocket with a bear face, two
+    padded orange straps bowing out at the sides, a grab loop."""
+    p = WProp('prop_word_bag', oy=0.02, base=GREEN, voxel=0.015, target_faces=2000)
+    body = rounded([(-0.58, 0.02), (0.58, 0.02), (0.56, 1.0), (0.4, 1.46), (-0.4, 1.46), (-0.56, 1.0)], 0.3, n=6, closed=True)
+    p.prism(body, -0.3, 0.26, bevel=0.17)
+    p.blob((0, 0.72, 0.03), (0.54, 0.66, 0.34), group='puff')
+    p.layer('zip', base=YELLOW, voxel=0.01, target_faces=900)          # a fat yellow zip arching over the front
+    zp = [(-0.47, 0.72), (-0.45, 1.0), (-0.3, 1.24), (0, 1.33), (0.3, 1.24), (0.45, 1.0), (0.47, 0.72)]
+    dash_line(p, rounded(zp, 0.2, n=5), w=0.06, dash=0.12, gap=-0.02, thick=0.05, lift=0.012)
+    p.layer('tag', base=RED, voxel=0.009, target_faces=260)
+    p.curve([(0.47, 0.76, 0.24), (0.49, 0.64, 0.28), (0.49, 0.56, 0.28)], [0.036, 0.045, 0.052], group='tg', per=5)
+    p.layer('pocket', base=GREEN_L, voxel=0.013, target_faces=1100)
+    p.box((0, 0.42, 0.33), (0.42, 0.3, 0.14), bevel=0.13)
+    p.blob((0, 0.42, 0.36), (0.38, 0.27, 0.14), group='pt')
+    # the bear on the pocket
+    p.layer('bear', base=BROWN, voxel=0.0085, target_faces=900)
     for s in (-1, 1):
-        pts = [(s * 0.22, 1.32, -0.24), (s * 0.48, 1.18, -0.34), (s * 0.66, 0.85, -0.3), (s * 0.64, 0.45, -0.24), (s * 0.45, 0.18, -0.2)]
-        pts = rounded(pts, 0.12, n=3)
-        for q in pts:
-            p.blob(q, (0.07, 0.07, 0.05), group='st%d' % s)
-    p.layer('loop', base=ORANGE, voxel=0.008, target_faces=300)
-    p.tube([(-0.14, 1.36, -0.05)] + [(0.14 * math.cos(a), 1.4 + 0.17 * math.sin(a), -0.05) for a in [math.pi - math.pi * k / 10 for k in range(11)]] + [(0.14, 1.36, -0.05)], 0.045, rseg=8)
-    p.layer('patch', base=TAN, voxel=0.006, target_faces=500, quadriflow=False)
-    p.sticker(circle_poly(0.155, n=36), (0, 0.39), onto='pocket', thick=0.03, lift=0.012, step=0.02)
-    p.paint('eL', (-0.055, 0.42, 0.42), (0.022, 0.026, 0.2), INK)
-    p.paint('eR', (0.055, 0.42, 0.42), (0.022, 0.026, 0.2), INK)
-    p.paint('nose', (0.0, 0.35, 0.42), (0.035, 0.025, 0.2), BROWN_D)
-    p.layer('ears', base=BROWN, voxel=0.006, target_faces=300, quadriflow=False)
+        p.blob((s * 0.15, 0.59, 0.49), (0.075, 0.075, 0.035), group='er%d' % s)
+    p.blob((0, 0.43, 0.5), (0.21, 0.185, 0.05), group='fc')
+    p.blob((0, 0.375, 0.535), (0.1, 0.075, 0.04), group='mz')
+    p.paint_group('mz', TAN)
+    p.mirror(lambda s: p.paint('ein%d' % s, (s * 0.15, 0.59, 0.53), (0.04, 0.04, 0.03), TAN))
+    p.layer('bearface', base=INK, voxel=0.006, target_faces=360)
     for s in (-1, 1):
-        p.sticker(circle_poly(0.06, n=20), (s * 0.12, 0.52), onto='pocket', thick=0.03, lift=0.008, step=0.02)
+        p.blob((s * 0.085, 0.475, 0.545), (0.025, 0.03, 0.016), group='e%d' % s)
+    p.blob((0, 0.4, 0.573), (0.036, 0.026, 0.018), group='n')
+    # padded straps: flat bands that leave the top, bow out and tuck in at the bottom
+    p.layer('straps', base=ORANGE, voxel=0.013, target_faces=1100)
+    for s in (-1, 1):
+        pts = [(s * 0.3, 1.36, -0.24), (s * 0.58, 1.26, -0.36), (s * 0.78, 0.92, -0.34), (s * 0.78, 0.5, -0.28), (s * 0.56, 0.16, -0.2)]
+        p.curve(pts, [0.085, 0.095, 0.1, 0.085, 0.07], group='st%d' % s, per=9)
+    p.layer('loop', base=ORANGE, voxel=0.011, target_faces=400)
+    p.curve([(-0.15, 1.42, -0.08), (-0.14, 1.58, -0.08), (0, 1.66, -0.08), (0.14, 1.58, -0.08), (0.15, 1.42, -0.08)], [0.05] * 5, group='lp', per=7)
     p.layer('skin')
-    finish(p, 1.57, 1.36)
+    finish(p, 1.7, 1.72)
 
 
 # ======================================================================= NECKLACE
@@ -783,51 +757,50 @@ def xray():
 
 # ======================================================================= SHOE
 def shoe():
-    p = WProp('prop_word_shoe', oy=0.0, base=RED, voxel=0.012, target_faces=1200)
-    # upper: heel and ankle at -x, a long rounded vamp to the toe at +x
-    p.blob((-0.36, 0.5, 0), (0.33, 0.33, 0.29), group='up')
-    p.blob((-0.32, 0.72, 0), (0.29, 0.22, 0.26), group='up')
-    p.blob((0.05, 0.38, 0), (0.42, 0.22, 0.3), group='up')
-    p.blob((0.42, 0.3, 0), (0.3, 0.17, 0.29), group='up')
-    p.blob((0.14, 0.5, 0), (0.24, 0.12, 0.2), rot=(0, 0, -28), group='up')       # the tongue ridge
-    p.cut_ell((-0.32, 0.98, 0), (0.22, 0.2, 0.18), rot=(0, 0, -8))               # the ankle opening
-    p.paint_fn(lambda q, n: ((q.x - 0.62) / 0.36) ** 2 + ((q.y - 0.22) / 0.3) ** 2 < 1.0, WHITE)   # rubber toe cap
-    p.paint_fn(lambda q, n: q.y > 0.84 and math.hypot((q.x + 0.32) / 0.26, q.z / 0.22) < 1.18 and n.y > 0.0, RED_D)
+    """One chunky trainer in profile, toe toward +x: round red upper with a padded collar, white toe cap, thick striped
+    sole, fat white laces over the tongue tied in a big bow, a white star on the side, a yellow heel tab."""
+    p = WProp('prop_word_shoe', oy=0.0, base=RED, voxel=0.0145, target_faces=2000)
+    p.curve([(-0.44, 0.34, 0), (-0.1, 0.33, 0), (0.28, 0.29, 0), (0.6, 0.27, 0)], [0.3, 0.29, 0.27, 0.235], group='up', per=8)
+    p.curve([(-0.42, 0.45, 0), (-0.38, 0.7, 0), (-0.36, 0.86, 0)], [0.32, 0.29, 0.275], group='up', per=7)
+    p.curve([(-0.16, 0.7, 0), (0.08, 0.53, 0), (0.32, 0.41, 0)], [0.2, 0.19, 0.17], group='up', per=6)
+    p.cut_ell((-0.37, 1.02, 0), (0.215, 0.36, 0.19), rot=(0, 0, -6))
+    p.cut_cone((0, -0.5, 0), (0, 0.16, 0), 1.6, 1.6)
+    p.paint_fn(lambda q, n: ((q.x - 0.74) / 0.36) ** 2 + ((q.y - 0.2) / 0.34) ** 2 < 1.0, WHITE)
     p.inside(RED_D)
-    # thick white sole
-    p.layer('sole', base=WHITE, voxel=0.011, target_faces=700)
+    p.layer('collar', base=RED_D, voxel=0.012, target_faces=600)                 # a padded ankle collar
+    p.ring((-0.365, 0.98, 0), 0.225, 0.065, rot=(0, 0, 6), scale=(1.05, 0.92), seg=40, rseg=10)
+    p.layer('sole', base=WHITE, remesh=False)
     foot = []
-    for k in range(40):
-        a = TAU * k / 40
-        x = 0.78 * math.cos(a)
-        w = 0.34 if x > 0.1 else 0.3 + 0.04 * (x + 0.78) / 0.88
-        foot.append((x - 0.01, w * math.sin(a)))
-    p.prism(foot, 0.0, 0.17, bevel=0.06, axis='y')
-    p.paint_fn(lambda q, n: q.y < 0.05 and n.y > -0.5, GREY_L)
-    # laces: three crosses on the tongue and a big bow
-    p.layer('laces', base=WHITE, voxel=0.007, target_faces=700, quadriflow=False)
-    for x in (0.33, 0.19, 0.05):
-        for sg in (-1, 1):
-            p.sticker(bar_poly(0.4, 0.075, math.pi / 2 + sg * 0.55, n=2), (x, 0.0), down=True, thick=0.045, lift=0.018, step=0.025)
-    p.layer('bow', base=WHITE, voxel=0.008, target_faces=600)
-    bx, by = -0.05, 0.8
+    for k in range(48):
+        a = TAU * k / 48
+        c, sn = math.cos(a), math.sin(a)
+        foot.append((0.05 + 0.9 * math.copysign(abs(c) ** 0.8, c), (0.385 + 0.02 * c) * math.copysign(abs(sn) ** 0.75, sn)))
+    p.prism(foot, 0.0, 0.24, bevel=0.07, axis='y')
+    p.paint_fn(lambda q, n: 0.09 < q.y < 0.14 and abs(n.y) < 0.7, RED)
+    p.layer('star', base=WHITE, voxel=0.0085, target_faces=500, quadriflow=False)
+    for a in (0, 180):
+        p.sticker(star_poly(0.125, inner=0.5), ((-0.42 if a == 0 else 0.42), 0.46), thick=0.034, lift=0.012, step=0.025, ang=a)
+    # laces: three fat bars across the tongue, then the bow
+    p.layer('laces', base=WHITE, voxel=0.0095, target_faces=1000)
+    for k, (x, y, w) in enumerate(((0.5, 0.565, 0.21), (0.31, 0.68, 0.225), (0.12, 0.805, 0.225))):
+        p.curve([(x - 0.02, y - 0.15, -w), (x, y - 0.015, -w * 0.62), (x + 0.005, y + 0.012, 0), (x, y - 0.015, w * 0.62), (x - 0.02, y - 0.15, w)], [0.042] * 5, group='l%d' % k, per=6)
+    p.layer('bow', base=WHITE, voxel=0.0105, target_faces=1100)
+    C = Vector((0.0, 0.9, 0))
     for sg in (-1, 1):
-        p.blob((bx + 0.01, by + 0.07, sg * 0.13), (0.065, 0.085, 0.13), rot=(sg * 35, 0, 0), group='loop%d' % sg)
-        p.blob((bx + 0.02, by + 0.08, sg * 0.15), (0.03, 0.04, 0.07), rot=(sg * 35, 0, 0), group='loop%d' % sg, negative=True)
-        p.capsule((bx + 0.04, by - 0.01, sg * 0.04), (bx + 0.16, by - 0.15, sg * 0.2), 0.04, r2=0.042, group='tail%d' % sg)
-    p.blob((bx, by + 0.01, 0), (0.06, 0.06, 0.065), group='knot')
-    # yellow heel tab
-    p.layer('tab', base=YELLOW, voxel=0.008, target_faces=300)
-    p.tube([(-0.62, 0.62, -0.05), (-0.7, 0.72, -0.05), (-0.73, 0.86, -0.0), (-0.7, 0.96, 0.0), (-0.62, 0.92, 0.0)], 0.05, rseg=8)
-    p.blob((-0.67, 0.75, 0), (0.06, 0.15, 0.09), group='tab')
+        L = [C, C + Vector((0.06, 0.16, sg * 0.12)), C + Vector((0.12, 0.17, sg * 0.32)), C + Vector((0.12, 0.02, sg * 0.36)), C + Vector((0.05, -0.02, sg * 0.14)), C]
+        p.curve([tuple(q) for q in L], [0.04, 0.046, 0.05, 0.05, 0.044, 0.04], group='lp%d' % sg, per=7)
+        p.curve([tuple(C), tuple(C + Vector((0.14, -0.05, sg * 0.14))), tuple(C + Vector((0.24, -0.2, sg * 0.24)))], [0.04, 0.042, 0.048], group='tl%d' % sg, per=7)
+    p.blob(tuple(C + Vector((0.02, 0.02, 0))), (0.07, 0.07, 0.075), group='knot')
+    p.layer('tab', base=YELLOW, voxel=0.011, target_faces=400)
+    p.curve([(-0.67, 0.62, 0), (-0.72, 0.84, 0), (-0.74, 1.04, 0), (-0.64, 1.12, 0)], [0.075, 0.065, 0.06, 0.05], group='tab', per=7)
     p.layer('skin')
-    finish(p, 1.0, 1.6)
+    finish(p, 1.17, 1.75)
 
 
 # ======================================================================= WELLIES (word-card variant of prop_wellies)
 def wellies():
     """A pair of chunky yellow wellies seen from the side (toes toward +x), one a little behind the other."""
-    p = WProp('prop_word_wellies', oy=0.0, base=YELLOW, voxel=0.012, target_faces=1300)
+    p = WProp('prop_word_wellies', oy=0.0, base=YELLOW, voxel=0.012, target_faces=2200)
     BOOTS = ((-0.27, -0.24), (0.27, 0.24))        # (x offset, z offset): back boot left, front boot right
     for bx, bz in BOOTS:
         g = 'b%d' % (bx > 0)
@@ -856,17 +829,33 @@ def wellies():
 # ======================================================================= BUTTON (word-card variant of prop_m_button)
 def button():
     """A big chunky red sewing button standing on its edge, facing +z: a raised rim, a dished centre, four holes."""
-    p = WProp('prop_word_button', oy=0.01, base=RED, voxel=0.011, target_faces=900)
-    R, T, C = 0.9, 0.17, 0.9         # radius, half thickness, centre height
-    prof = rounded([(0, -T), (R - 0.05, -T), (R, -0.06), (R, 0.06), (R - 0.06, T + 0.03), (R - 0.2, T + 0.04), (R - 0.3, 0.08)], 0.05, n=1)
-    prof += [(0.45, 0.065), (0.34, 0.06), (0.22, 0.06), (0.1, 0.06), (0, 0.06)]     # rings across the dish: no long fan slivers
-    p.lathe(prof, pos=(0, C, 0), rot=(-90, 0, 0), seg=32)
-    p.cut_tris = 360
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            p.cut_cap((sx * 0.22, C + sy * 0.22, -1.0), (sx * 0.22, C + sy * 0.22, 1.0), 0.12)
-    p.paint_fn(lambda q, n: math.hypot(q.x, q.y - C) < R - 0.31 and n.z > 0.5, RED_D)             # the dished centre
-    p.inside(RED_D)
+    p = WProp('prop_word_button', oy=0.0, base=RED, target_faces=4000)
+    p.layers['skin']['remesh'] = False                 # built as one clean mesh: no remesh dents on the flat dish
+    R, C, RD, HR, T = 0.9, 0.9, 0.62, 0.125, 0.07      # radius, centre height, dish radius, hole radius, dish half thickness
+    H4 = [(sx * 0.22, sy * 0.22) for sx in (-1, 1) for sy in (-1, 1)]
+    circ = lambda cx, cy, r, n: [(cx + r * math.cos(TAU * k / n), cy + r * math.sin(TAU * k / n)) for k in range(n)]
+    P = circ(0, 0, RD, 56) + circ(0, 0, RD - 0.12, 40)
+    for cx, cy in H4:
+        P += circ(cx, cy, HR + 0.035, 22)
+    for ix in range(-3, 4):
+        for iy in range(-3, 4):
+            x, y = ix * 0.14, iy * 0.14
+            if math.hypot(x, y) < RD - 0.2 and all(math.hypot(x - cx, y - cy) > HR + 0.1 for cx, cy in H4):
+                P.append((x, y))
+    out = mgeo.delaunay_2d_cdt([Vector(q) for q in P], [], [], 0, 1e-7)
+    V2 = out[0]
+    tri = [f for f in out[2] if all(math.hypot(sum(V2[i].x for i in f) / 3 - cx, sum(V2[i].y for i in f) / 3 - cy) > HR + 0.025 for cx, cy in H4)]
+    for z, flip in ((T, False), (-T, True)):
+        p.mesh([(v.x, v.y + C, z) for v in V2], [tuple(reversed(f)) if flip else tuple(f) for f in tri])
+    for cx, cy in H4:                                  # the hole walls, with a soft lip front and back
+        loops = [[(x, y + C, z) for x, y in circ(cx, cy, r, 22)] for r, z in ((HR + 0.035, T), (HR + 0.008, T - 0.014), (HR, T - 0.04), (HR, -T + 0.04), (HR + 0.008, -T + 0.014), (HR + 0.035, -T))]
+        n = 22
+        p.mesh([q for L in loops for q in L], [(a * n + k, a * n + (k + 1) % n, (a + 1) * n + (k + 1) % n, (a + 1) * n + k) for a in range(5) for k in range(n)])
+    rim = rounded([(RD, T), (RD + 0.05, T + 0.02), (RD + 0.09, 0.2), (R - 0.03, 0.2), (R, 0.0), (R - 0.03, -0.2), (RD + 0.09, -0.2), (RD + 0.05, -T - 0.02), (RD, -T)], 0.08, n=4)
+    n, seg = len(rim), 56
+    p.mesh([(r * math.cos(TAU * k / seg), C + r * math.sin(TAU * k / seg), z) for k in range(seg) for r, z in rim],
+           [(k * n + a, ((k + 1) % seg) * n + a, ((k + 1) % seg) * n + a + 1, k * n + a + 1) for k in range(seg) for a in range(n - 1)])
+    p.paint_fn(lambda q, nn: math.hypot(q.x, q.y - C) < RD + 0.02 and abs(q.z) < T + 0.01, RED_D)
     p.layer('skin')
     finish(p, 2 * R + 0.06, 2 * R)
 
@@ -874,7 +863,7 @@ def button():
 # ======================================================================= HAT (word-card variant of prop_hat)
 def hat():
     """A woolly bobble hat: a knitted dome with soft vertical ribs, a white turned-up ribbed cuff and a big bobble."""
-    p = WProp('prop_word_hat', oy=0.022, base=BLUE, voxel=0.012, target_faces=1300)
+    p = WProp('prop_word_hat', oy=0.022, base=BLUE, voxel=0.012, target_faces=2000)
     H0, H1, RB = 0.3, 1.25, 0.62     # cuff top, crown top, radius at the cuff
     verts, faces = [], []
     SEG, NY = 64, 22
@@ -907,7 +896,6 @@ def hat():
         a = TAU * k / 9
         p.blob((0.12 * math.sin(a), H1 + 0.2 + 0.07 * math.cos(2 * a), 0.12 * math.cos(a)), (0.17, 0.16, 0.17), group='bob')
     p.blob((0, H1 + 0.22, 0), (0.22, 0.2, 0.22), group='bob')
-    p.paint_fn(lambda q, n: n.y < -0.3, YELLOW_D)
     p.layer('skin')
     finish(p, H1 + 0.44, 2 * RB + 0.1)
 
@@ -917,5 +905,7 @@ MODELS = dict(prop_word_shoe=shoe, prop_word_coat=coat, prop_word_jumper=jumper,
               prop_word_nappy=nappy, prop_word_bib=bib, prop_word_gloves=gloves, prop_word_scarf=scarf,
               prop_word_zip=zip_, prop_word_bag=bag, prop_word_necklace=necklace, prop_word_xray=xray,
               prop_word_wellies=wellies, prop_word_button=button, prop_word_hat=hat)
-BUDGETS = dict(prop_word_shoe=2500, prop_word_coat=3500, prop_word_jumper=3000, prop_word_tshirt=2000, prop_word_trousers=2500, prop_word_shorts=1800, prop_word_dress=3000, prop_word_pyjamas=3500, prop_word_nappy=1800, prop_word_bib=1500, prop_word_gloves=2500, prop_word_scarf=2500, prop_word_zip=2500, prop_word_bag=3000, prop_word_necklace=2500, prop_word_xray=2500, prop_word_wellies=2500, prop_word_button=1200, prop_word_hat=2500)   # VOCAB.md 'tris' column
+# prop budget (4,000) with room for the busiest ones: VOCAB.md's older 1,200-3,500 left dented, faceted cloth
+BUDGETS = {k: 4200 for k in MODELS}
+BUDGETS.update(prop_word_coat=6000, prop_word_dress=6000, prop_word_bag=5500, prop_word_shoe=5000, prop_word_pyjamas=5000, prop_word_scarf=5000)
 run_models(MODELS, BUDGETS, ONLY)

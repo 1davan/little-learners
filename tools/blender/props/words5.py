@@ -174,6 +174,117 @@ def poly_area(poly):
     return 0.5 * sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))
 
 
+# ---------------- clean painted borders ----------------
+def refine_borders(c, skin, L=0.036, passes=2, cap=1.12):
+    """Before painting: split the triangles a colour border crosses until their edges are shorter than L, so lib's
+    exact border cut follows curves smoothly (no saw teeth or shards on narrow stripes, spots and socks). The plain
+    areas away from the borders are then thinned again, to stay near cap x the triangles the layer had."""
+    if not c.paints or not c.paint_refine:
+        return
+    me = skin.data
+    res = []
+    for kind, data, col in c.paints:
+        if kind == 'decal':
+            x, y = data['xy']
+            hit = c.surface(x, y, data['z_from'], tuple(data['dir']))
+            if hit is None:
+                print('DECAL MISSED', x, y)
+                continue
+            res.append(('ell', dict(center=hit, size=data['size'], rot=Matrix.Identity(3), only=None), col))
+        else:
+            res.append((kind, data, col))
+    c.paints = res
+
+    def at(p, n):
+        out = -1
+        for i, (kind, d, col) in enumerate(res):
+            if kind == 'ell':
+                q = d['rot'] @ (p - d['center'])
+                s = d['size']
+                ok = (q.x / s.x) ** 2 + (q.y / s.y) ** 2 + (q.z / s.z) ** 2 <= 1.0 and (d['only'] is None or d['only'](p))
+            elif kind == 'group':
+                ok = c.owner(p) in d['groups'] and (d['only'] is None or d['only'](p))
+            else:
+                ok = d(p, n)
+            if ok:
+                out = i
+        return res[out][2] if out >= 0 else None
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    n0 = len(bm.faces)
+    small = n0 < 1500                      # little layers (horns, feathers, socks): one gentle pass, never thinned
+    L, passes = getattr(c, 'refine', (L, passes))      # busy coats (stripes, patches) set c.refine = (0.05, 1)
+    if small:
+        passes, L = 1, max(L, 0.05)
+    cache = {}
+
+    def vc(v):
+        k = tuple(v.co)
+        if k not in cache:
+            cache[k] = at(INV @ v.co, INV @ v.normal)
+        return cache[k]
+    for _ in range(passes):
+        bm.normal_update()
+        es = set()
+        for f in bm.faces:
+            a, b, d = [vc(v) for v in f.verts]
+            if a != b or b != d or at(INV @ f.calc_center_median(), INV @ f.normal) != a:
+                es.update(e for e in f.edges if e.calc_length() > L)
+        if not es:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=list(es), cuts=1, use_grid_fill=False)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.normal_update()
+    n1 = len(bm.faces)
+    free = [v.index for v in bm.verts if len({vc(o) for e in v.link_edges for o in e.verts}) == 1] if n1 > n0 * cap and not small else []
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    if free:
+        g = skin.vertex_groups.new(name='_free')
+        g.add(free, 1.0, 'REPLACE')
+        d = skin.modifiers.new('thin', 'DECIMATE')
+        fs = set(free)
+        nf = sum(1 for f in me.polygons if all(v in fs for v in f.vertices))
+        d.ratio = max(n0 * cap, n1 - 0.4 * nf) / n1        # never strip the plain areas bare: they carry the form
+        d.vertex_group = '_free'
+        bpy.ops.object.select_all(action='DESELECT')
+        skin.select_set(True)
+        bpy.context.view_layer.objects.active = skin
+        bpy.ops.object.modifier_apply(modifier='thin')
+        skin.vertex_groups.remove(skin.vertex_groups['_free'])
+    print('REFINE', c._cur, n0, n1, sum(len(f.vertices) - 2 for f in skin.data.polygons))
+
+
+def thin_painted(skin, target, keep=0.45):
+    """After painting: collapse triangles that lie wholly inside one colour (never a border vertex) down towards `target`,
+    keeping at least `keep` of them, so a busy coat stays inside the creature budget with its edges untouched."""
+    me = skin.data
+    n = sum(len(f.vertices) - 2 for f in me.polygons)
+    if n <= target:
+        return
+    col = me.color_attributes.active_color.data
+    seen = {}
+    for f in me.polygons:
+        c = tuple(round(v, 4) for v in col[f.loop_start].color)
+        for v in f.vertices:
+            seen.setdefault(v, set()).add(c)
+    free = {v for v, cs in seen.items() if len(cs) == 1}
+    nf = sum(1 for f in me.polygons if all(v in free for v in f.vertices))
+    g = skin.vertex_groups.new(name='_free')
+    g.add(list(free), 1.0, 'REPLACE')
+    d = skin.modifiers.new('thin2', 'DECIMATE')
+    d.ratio = max(target, n - (1 - keep) * nf) / n
+    d.vertex_group = '_free'
+    bpy.ops.object.select_all(action='DESELECT')
+    skin.select_set(True)
+    bpy.context.view_layer.objects.active = skin
+    bpy.ops.object.modifier_apply(modifier='thin2')
+    skin.vertex_groups.remove(skin.vertex_groups['_free'])
+    print('THIN', n, '->', len(me.polygons))
+
+
 # ---------------- signed distance of the cutter (for the inside paint) ----------------
 def _sd_part(p, part):
     kind = part[0]
@@ -443,12 +554,23 @@ class WProp(SProp):
             ob = self._proj_mesh(pr)
             if ob:
                 objs.append(ob)
+        if self.layers[self._cur].get('precut'):      # carve BEFORE the remesh: soft rounded holes in one even skin
+            bpy.context.view_layer.update()
+            for ob in objs:
+                cut = self._cutter(self.layers[self._cur]['cut'])
+                b = ob.modifiers.new('carve', 'BOOLEAN')
+                b.operation, b.object, b.solver = 'DIFFERENCE', cut, 'EXACT'
+                bpy.ops.object.select_all(action='DESELECT')
+                ob.select_set(True)
+                bpy.context.view_layer.objects.active = ob
+                bpy.ops.object.modifier_apply(modifier='carve')
+                bpy.data.objects.remove(cut)
         return objs
 
     def _skin(self):
         m = super()._skin()
         parts = self.layers[self._cur].get('cut')
-        if parts:
+        if parts and not self.layers[self._cur].get('precut'):
             n0 = sum(len(f.vertices) - 2 for f in m.data.polygons)
             cut = self._cutter(parts)
             bpy.context.view_layer.objects.active = m
@@ -466,6 +588,7 @@ class WProp(SProp):
         return m
 
     def _paint(self, skin):
+        refine_borders(self, skin)
         super()._paint(skin)
         self._built[self._cur] = skin
 

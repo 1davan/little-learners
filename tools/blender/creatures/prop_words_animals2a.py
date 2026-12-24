@@ -24,7 +24,8 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, os.path.join(HERE, '..', 'props'))
 import bpy
 from mathutils import Vector, Matrix, Euler
-from kit import Prop, rounded, circle_poly, arc, TAU
+from kit import Prop, rounded, circle_poly, arc, TAU, G, hexcol
+from words5 import refine_borders, thin_painted
 
 # ---------------- palette (VOCAB.md section 1, rule 4) ----------------
 RED, ORANGE, YELLOW, GREEN, LEAF = 0xff4f4f, 0xff9a2e, 0xffd23a, 0x4cc75a, 0x2f8a3a
@@ -49,7 +50,7 @@ def dark(c, t=0.22):
 
 
 ONLY = [s for s in os.environ.get('ONLY', '').split(',') if s]
-FACE_R, FACE_S, EYE = 0.6, 1.08, 1.1        # one face size for the whole batch (rule: same eyes on every animal)
+FACE_R, FACE_S, EYE = 0.6, 1.08, 1.25        # one face size for the whole batch (rule: same eyes on every animal)
 LEG_R = 0.14                                # one stub-leg thickness for every quadruped
 
 
@@ -104,7 +105,6 @@ class Fig(Prop):
     def __init__(self, kind, base, tris, voxel=0.016, skin_share=0.6, outline=0.026):
         super().__init__(kind, base=base, voxel=voxel, target_faces=int(tris * skin_share))
         self.rigid = {}
-        self.fine = {}
         self.lazy = {}            # layer -> fn() that adds that layer's shapes once the body skin exists (to ray-cast it)
         self.tris = tris
         self.extras['outline'] = outline
@@ -115,6 +115,8 @@ class Fig(Prop):
             keep, self._skin_obj = getattr(self, '_skin_obj', None), self.body_skin
             fn()
             self._skin_obj = keep
+        if self.layers[self._cur].get('plates'):
+            return self._plates()
         qf = self.quadriflow
         self.quadriflow = qf and self._cur == 'skin'      # small detail layers: quadriflow drops thin / tiny parts
         sk = super()._skin()
@@ -122,6 +124,50 @@ class Fig(Prop):
         if self._cur == 'skin':
             self.body_skin = sk
         return sk
+
+    def plate(self, poly, origin, X, Y, thick, puff=0.35, flat=False):
+        """A clean puffy plate (wings, fins, leaves, petals): a 2D outline star-shaped about its middle, smoothed, with
+        (flat: a light front-only dot) rounded edges and a slightly domed face, facing X x Y. Layers made of plates skip the remesh (no torn edges)."""
+        self.layers[self._cur].setdefault('plates', []).append(([tuple(q) for q in poly], Vector(origin), Vector(X).normalized(), Vector(Y).normalized(), thick, puff, flat))
+        return self
+
+    def _plates(self):
+        import bmesh
+        bm = bmesh.new()
+        for poly, O, X, Y, th, puff, flat in self.layers[self._cur]['plates']:
+            N = X.cross(Y).normalized()
+            m = len(poly)
+            P = []                                  # closed Catmull-Rom through the outline points
+            for i in range(m):
+                a, b, c2, d = [Vector(poly[(i + k) % m]) for k in (-1, 0, 1, 2)]
+                for k in range(3):
+                    t = k / 3
+                    P.append(0.5 * (2 * b + (c2 - a) * t + (2 * a - 5 * b + 4 * c2 - d) * t * t + (3 * b - a - 3 * c2 + d) * t ** 3))
+            cen = sum(P, Vector((0, 0))) / len(P)
+            rad = sum((q - cen).length for q in P) / len(P)
+            h = th / 2
+            rings = [(0.55, h * (1 + puff)), (1 - h / rad * 0.9, h), (1 - h / rad * 0.25, h * 0.7), (1.0, 0.0),
+                     (1 - h / rad * 0.5, -h * 0.85)] if not flat else [(1 - h / rad * 0.7, h), (1.0, -h)]
+            R = [[bm.verts.new(G(O + X * (cen.x + (q.x - cen.x) * k) + Y * (cen.y + (q.y - cen.y) * k) + N * z)) for q in P] for k, z in rings]
+            n = len(P)
+            for a, b in zip(R, R[1:]):
+                for i in range(n):
+                    j = (i + 1) % n
+                    bm.faces.new((a[i], b[i], b[j], a[j]))
+            for ring, z in ((R[0], h * (1 + puff * 1.3)), (R[-1], -h)):
+                v = bm.verts.new(G(O + X * cen.x + Y * cen.y + N * z))
+                for i in range(n):
+                    bm.faces.new((v, ring[i], ring[(i + 1) % n]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        me = bpy.data.meshes.new(self._cur)
+        bm.to_mesh(me); bm.free()
+        ob = bpy.data.objects.new(self._cur, me)
+        bpy.context.scene.collection.objects.link(ob)
+        bpy.ops.object.select_all(action='DESELECT')
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.shade_smooth()
+        return ob
 
     def on_body(self, p, d):
         """(during a lazy layer) the body surface hit by a ray toward -d through point p"""
@@ -150,34 +196,56 @@ class Fig(Prop):
         return self.layer(name, base=base, voxel=voxel, target_faces=tf)
 
     def _paint(self, skin):
-        # fine[layer] = (predicate, max edge): split long edges there before painting, so narrow painted bands
-        # (zebra leg rings, patches) get clean borders instead of sliver shards
-        rule = self.fine.get(self._cur)
-        if rule:
-            import bmesh
-            fn, L = rule
-            inv = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
-            bm = bmesh.new()
-            bm.from_mesh(skin.data)
-            for _ in range(2):
-                es = [e for e in bm.edges if e.calc_length() > L and fn(inv @ ((e.verts[0].co + e.verts[1].co) * 0.5))]
-                if not es:
-                    break
-                bmesh.ops.subdivide_edges(bm, edges=es, cuts=1, use_grid_fill=True)
-                bmesh.ops.triangulate(bm, faces=bm.faces[:])
-            bm.to_mesh(skin.data)
-            bm.free()
-            skin.data.update()
-        return super()._paint(skin)
+        refine_borders(self, skin)
+        super()._paint(skin)
+        if self._cur == 'skin' and self.paints:
+            thin_painted(skin, 6800)
 
     def _weights(self, skin, ao, smooth_iters=None):
         b = self.rigid.get(self._cur)
         if not b:
-            return super()._weights(skin, ao, smooth_iters)
+            self.weight_smooth, self.region_fade = 5, 4        # the skins are finer now: soften joints over more rings
+            super()._weights(skin, ao, smooth_iters)
+            if self._cur == 'skin' and any(q[0] == 'head' for q in self.bones):
+                self._solid_head(skin)
+            return
         skin.vertex_groups.new(name=b).add(list(range(len(skin.data.vertices))), 1.0, 'REPLACE')
         mod = skin.modifiers.new('rig', 'ARMATURE')
         mod.object = ao
         skin.parent = ao
+
+    solid = ('head', 'snout', 'muzzle', 'lip')
+
+    def _solid_head(self, skin):
+        """The head shapes (skull, muzzle) follow the head bone fully, so the code face stays on them when the head turns
+        and a flopping ear or a lifted arm never drags the cheek; the weight fades out over a few rings into the neck."""
+        import numpy as np
+        inv = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
+        me = skin.data
+        V = len(me.vertices)
+        names = [g for g in self.groups if g in self.solid]
+        if not names:
+            return
+        own = [self.owner(inv @ v.co) for v in me.vertices]
+        m = np.array([1.0 if o in names else 0.0 for o in own])
+        ear = np.array([str(o).startswith(('ear', 'horn', 'arm', 'leg', 'tail')) for o in own])
+        ed = np.empty(len(me.edges) * 2, dtype=np.int64); me.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
+        soft = m.copy()
+        for _ in range(7):
+            g = np.zeros(V)
+            np.maximum.at(g, ed[:, 0], soft[ed[:, 1]]); np.maximum.at(g, ed[:, 1], soft[ed[:, 0]])
+            soft = np.maximum(soft, g * 0.8 - 0.02)
+        soft[ear] = 0.0
+        vg = skin.vertex_groups
+        hi = vg['head'].index
+        for v in me.vertices:
+            k = float(soft[v.index])
+            if k <= 0.02:
+                continue
+            ws = {g.group: g.weight * (1 - k) for g in v.groups}
+            ws[hi] = ws.get(hi, 0.0) + k
+            for gi, w in ws.items():
+                vg[gi].add([v.index], w, 'REPLACE')
 
     def _hit(self, p, d):
         o = Vector(p) - Vector(d) * 3.0
@@ -210,7 +278,7 @@ class Fig(Prop):
                     C = C - dz * (sum(eg) / len(eg) + 0.004)
             if o.get('mouth', 1) != 0:
                 # the code mouth onto the muzzle: measure how far it floats / sinks, then offset it (mouthZ)
-                my = -0.3 * R
+                my = -0.3 * R + o.get('mouthY', 0)
                 z0 = math.sqrt(R * R - my * my)
                 gaps = []
                 for i in range(9):
@@ -261,22 +329,102 @@ def want(kind):
 
 
 # ---------------- shared bodies ----------------
-def quad_body(c, L=0.62, H=0.4, Z=0.38, y=0.95, leg_h=None, legx=0.4, legz=0.2, hoof=None, hoof_h=0.1, x0=-0.05,
-              leg_r=LEG_R, belly=None):
-    """A barrel body along x on four stub legs (each leg its own group, so it keeps its shape). Returns leg tops."""
+def quad_body(c, x0=-0.16, y=0.84, L=0.52, H=0.42, Z=0.4, legx=0.34, legz=0.21, leg_r=0.14, hoof=True, hoof_h=0.15,
+              head=(0.5, 1.5, 0.2), neck_r=0.27, neck=True):
+    """A chubby toy quadruped along x (front toward +x): a plump barrel, four short tapered legs that spread a little,
+    and a thick neck running up into the head. Legs are groups legFR/FL/BR/BL; hooves are painted (hoof_paint)."""
     c.blob((x0, y, 0), (L, H, Z))
-    c.blob((x0 + L * 0.45, y + 0.02, 0), (L * 0.5, H * 0.98, Z * 1.02))   # chest
-    c.blob((x0 - L * 0.45, y + 0.02, 0), (L * 0.5, H * 0.98, Z * 1.0))    # rump
+    c.blob((x0 - L * 0.5, y + 0.03, 0), (H * 0.92, H * 1.0, Z * 0.98))        # round rump
+    c.blob((x0 + L * 0.55, y + 0.05, 0.02), (H * 0.86, H * 0.98, Z * 0.95))   # deep chest
+    if neck:
+        c.capsule((x0 + L * 0.7, y + 0.2, 0.04), (head[0] - 0.06, head[1] - 0.22, head[2] - 0.1), neck_r * 1.12, r2=neck_r)
     tops = []
     for ix, sx in enumerate((1, -1)):
         for sz in (1, -1):
             g = 'leg%s%s' % ('FB'[ix], 'RL'[sz < 0])
-            top = (x0 + sx * legx, y - H * 0.35, sz * legz)
-            c.capsule(top, (x0 + sx * legx, leg_r * 0.9, sz * legz), leg_r, group=g)
-            if hoof is not None:
-                c.blob((x0 + sx * legx, hoof_h * 0.62, sz * legz + 0.01), (leg_r * 1.12, hoof_h * 0.62, leg_r * 1.12), group=g + 'h')
-            tops.append(top)
+            top = (x0 + sx * legx, y - H * 0.45, sz * legz * 0.9)
+            bot = (x0 + sx * (legx + 0.03), leg_r, sz * (legz + 0.03))
+            c.capsule(top, bot, leg_r * 1.22, r2=leg_r * 0.98, group=g)
+            c.blob((bot[0] + 0.01, hoof_h * 0.55, bot[2] + 0.015), (leg_r * 1.14, hoof_h * 0.56, leg_r * 1.16), group=g)
+            tops.append((top, bot))
+    c._legs = tops
     return tops
+
+
+LEGS = ('legFR', 'legFL', 'legBR', 'legBL')
+
+
+def hoof_paint(c, col, h=0.15):
+    c.paint_group(LEGS, col, only=lambda q: q.y < h)
+
+
+def quad_rig(c, H, head_r, body_y=0.84, x0=-0.16, ears=(), tail=None, neck=False, top=0.75):
+    """body, (neck), head straight up at the head's centre; ears and tail as spring chains. ears: [(n, [local pts], group)]"""
+    hx, hy, hz = H.o
+    c.neck = (99, 99)
+    c.bone('body', (x0, 0.15, 0), (x0, body_y + 0.35, 0))
+    par = 'body'
+    if neck:
+        c.bone('neck', (hx - 0.2, body_y + 0.15, 0.02), (hx - 0.05, hy - head_r * 0.6, hz * 0.7), parent='body',
+               region=lambda q: q.x > hx - 0.55 and q.y > body_y + 0.12)
+        par = 'neck'
+    c.bone('head', (hx, hy - head_r * 0.7, hz), (hx, hy + top, hz), parent=par,
+           region=lambda q: ((Vector(q) - H.o).length < head_r * 2.4 or c.owner(q).startswith('ear')) and q.y > hy - head_r * 1.0 and q.x > hx - head_r * 1.8)
+    for n, pts, g in ears:
+        c.chain('ear.' + n, [H.p(q) for q in pts], 'head', group=g)
+    if tail:
+        c.chain('tail', tail[0], 'body', group=tail[1])
+
+
+def belly(c, col, y, groups=('main',)):
+    """a pale underside: everything of the barrel below y (a soft line that dips between the legs), not a sticker"""
+    c.paint_fn(lambda q, n: q.y < y and c.owner(q) in groups, col)
+
+
+def spots(c, pts, r, col, sides=(1, -1)):
+    """round painted dots: (x, y) projected onto the near side (+z) and mirrored onto the far side (each side set back
+    along the surface), so a row of spots stays round"""
+    for s in sides:
+        for i, q in enumerate(pts):
+            rr = q[2] if len(q) > 2 else r
+            c.decal(('spot', s, i), (q[0], q[1]), (rr, rr, rr * 1.6), col, z_from=3.0 * s, dir=(0, 0, -s))
+
+
+def toe_lines(c, paws, col, r=0.01, ln=0.075):
+    """two little creases on the front of each paw: paws = [(x, y, z, half width)] with z at the paw's front"""
+    c.lay('toes', col, 360, voxel=0.0055)
+    for x, y, z, w in paws:
+        for k in (-1, 1):
+            c.tube([(x + k * w * 0.36, y - ln * 0.35, z), (x + k * w * 0.34, y + ln * 0.35, z - 0.016),
+                    (x + k * w * 0.32, y + ln, z - 0.06)], r, rseg=6)
+    c.rigid['toes'] = 'body'
+
+
+def sit_body(c, HY, k=1.0, feet=True):
+    """A sitting pet: pear body, round haunches with hind paws, straight front legs with proper paws, a soft neck."""
+    c.blob((0, 0.52 * k, -0.08 * k), (0.47 * k, 0.5 * k, 0.44 * k))
+    c.blob((0, 0.9 * k, 0.03 * k), (0.35 * k, 0.36 * k, 0.33 * k))
+    c.blob((0, (HY + 0.9 * k) / 2, 0.02), (0.25 * k, 0.24 * k, 0.24 * k))
+    for s, n in ((-1, 'L'), (1, 'R')):
+        c.blob((s * 0.38 * k, 0.32 * k, -0.02 * k), (0.23 * k, 0.31 * k, 0.33 * k), rot=(0, 0, s * 8), group='haunch' + n)
+        c.blob((s * 0.45 * k, 0.095 * k, 0.29 * k), (0.15 * k, 0.095 * k, 0.21 * k), rot=(0, s * 14, 0), group='foot' + n)
+        c.capsule((s * 0.17 * k, 0.8 * k, 0.24 * k), (s * 0.165 * k, 0.17 * k, 0.34 * k), 0.135 * k, r2=0.118 * k, group='legF' + n)
+        c.blob((s * 0.165 * k, 0.1 * k, 0.41 * k), (0.142 * k, 0.1 * k, 0.16 * k), group='legF' + n)
+
+
+def sit_paws(k=1.0):
+    return [(s * 0.165 * k, 0.09 * k, 0.565 * k, 0.14 * k) for s in (-1, 1)]
+
+
+def sit_rig(c, HY, top, ears=(), tail=None):
+    c.neck = (99, 99)
+    c.bone('body', (0, 0.1, 0), (0, HY - 0.42, 0))
+    c.bone('head', (0, HY - 0.42, 0.03), (0, top, 0.03), parent='body',
+           region=lambda q: q.y > HY - 0.52 and c.owner(q) not in ('tail', 'tuft'))
+    for n, pts, g in ears:
+        c.chain('ear.' + n, pts, 'head', group=g)
+    if tail:
+        c.chain('tail', tail[0], 'body', group=tail[1])
 
 
 def stripes_x(p, xs, w):
@@ -287,70 +435,78 @@ def stripes_x(p, xs, w):
 # =====================================================================================================
 # LION / TIGER: one sitting big-cat body
 # =====================================================================================================
-def big_cat(kind, coat, tris):
+def smile(c, F, W=0.24, y=-0.2, dip=0.09, r=0.022, name='mouth', col=INK, bone='head'):
+    """A wide sculpted smile lying on the finished skin (ray-cast along the frame's front): for muzzles much wider than
+    the code mouth. Returns the list its points are put into when the body exists (to hang teeth from)."""
+    line = []
+    dz = Vector(F.d((0, 0, 1)))
+
+    def fn():
+        for k in range(17):
+            u = -1 + 2 * k / 16
+            h = c.on_body(F.p((W * u, y - dip * (1 - u * u), 0)), dz)
+            if h is not None:
+                line.append(h)
+        c.tube([tuple(h + dz * 0.004) for h in line], [r * (0.75 + 0.35 * math.sin(math.pi * k / (len(line) - 1))) for k in range(len(line))], rseg=8)
+        for h in (line[0], line[-1]):
+            c.blob(tuple(h), (r * 1.25,) * 3, group='c%d' % int(h.x * 1000))
+    c.lay(name, col, 420, voxel=0.007)
+    c.lazy[name] = fn
+    c.rigid[name] = bone
+    c.layer('skin')
+    return line
+
+
+def big_cat(kind, coat, tris, ez=0.02):
+    """a sitting big cat: the shared pet body, a wide head with full cheeks, round ears, the tail up in an S at the side"""
     c = Fig(kind, coat, tris, voxel=0.015)
     HY = 1.5
-    H = Frame((0, HY, 0.04))
-    # body: a soft pear, haunches, chest
-    c.blob((0, 0.58, -0.06), (0.56, 0.56, 0.5))
-    c.blob((0, 0.95, 0.04), (0.38, 0.34, 0.34))
-    c.mirror(lambda s: c.blob((s * 0.34, 0.36, -0.06), (0.3, 0.33, 0.42)))
-    # front legs + paws (own groups)
+    H = Frame((0, HY, 0.06))
+    sit_body(c, HY, k=1.04)
+    c.blob(H.p((0, 0.03, -0.02)), (0.59, 0.51, 0.5), group='head')
+    c.mirror(lambda s: c.blob(H.p((s * 0.29, -0.17, 0.2)), (0.29, 0.23, 0.26), group='head'))   # cheeks
+    c.mirror(lambda s: c.blob(H.p((s * 0.1, -0.19, 0.42)), (0.16, 0.13, 0.15), group='muzzle'))  # muzzle pads
+    c.blob(H.p((0, -0.27, 0.38)), (0.15, 0.11, 0.14), group='muzzle')
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.capsule((s * 0.2, 0.88, 0.22), (s * 0.22, 0.16, 0.36), LEG_R, group='leg' + n)
-        c.blob((s * 0.23, 0.1, 0.43), (0.16, 0.1, 0.17), group='leg' + n)
-        c.blob((s * 0.45, 0.1, 0.26), (0.15, 0.1, 0.2), rot=(0, s * 20, 0), group='foot' + n)
-    # head
-    c.blob(H.p((0, 0, 0)), (0.6, 0.52, 0.52), group='head')
-    c.mirror(lambda s: c.blob(H.p((s * 0.27, -0.16, 0.26)), (0.27, 0.22, 0.24), group='head'))   # cheeks
-    c.blob(H.p((0, -0.17, 0.42)), (0.24, 0.16, 0.18), group='head')                            # muzzle
-    # ears: round
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.blob(H.p((s * 0.4, 0.42, 0.0)), (0.17, 0.17, 0.1), rot=(0, 0, -s * 20), group='ear' + n)
-        c.blob(H.p((s * 0.33, 0.3, -0.02)), (0.12, 0.1, 0.09), group='ear' + n)
-    # tail: from the rump round the side, curling up at the front
-    tail = [(0.2, 0.14, -0.5), (0.55, 0.1, -0.3), (0.72, 0.12, 0.05), (0.78, 0.3, 0.3), (0.72, 0.5, 0.42)]
-    c.curve(tail, [0.075, 0.075, 0.07, 0.068, 0.065], group='tail')
+        c.blob(H.p((s * 0.42, 0.43, ez)), (0.185, 0.185, 0.11), rot=(0, 0, -s * 20), group='ear' + n)
+        c.blob(H.p((s * 0.35, 0.3, ez - 0.02)), (0.13, 0.11, 0.1), group='ear' + n)
+        c.paint(('in', s), H.p((s * 0.43, 0.43, ez + 0.1)), (0.11, 0.115, 0.1), ROSE, rot=(0, 0, -s * 20))
+    tail = [(0.24, 0.24, -0.36), (0.62, 0.22, -0.4), (0.9, 0.44, -0.34), (0.9, 0.78, -0.28), (1.02, 1.02, -0.24)]
+    c.curve(tail, [0.1, 0.095, 0.088, 0.08, 0.075], group='tail', per=7)
     return c, H, tail
 
 
 def lion():
-    c, H, tail = big_cat('prop_word_lion', YELLOW, 8000)
-    MANE, MANE_D, FACE = BROWN, dark(BROWN, 0.18), lite(YELLOW, 0.25)
-    TUFT = dark(BROWN, 0.12)
-    tip = Vector(tail[-1]); dv = (tip - Vector(tail[-2])).normalized()
-    c.blob(tuple(tip + dv * 0.04), (0.13, 0.13, 0.12), group='tuft')
-    c.blob(tuple(tip + dv * 0.17), (0.08, 0.11, 0.08), rot=(-30, 0, -20), group='tuft')
-    # body yellow-tan, the face stays yellow
-    c.paint_fn(lambda p, n: c.owner(p) in ('main', 'legL', 'legR', 'footL', 'footR', 'tail'), mix(YELLOW, TAN, 0.5))
-    c.decal('tummy', (0, 0.62), (0.32, 0.36, 0.3), CREAM)
-    c.paint_group('tuft', TUFT)
-    c.decal('muzzle', (0, H.o.y - 0.18), (0.3, 0.17, 0.3), CREAM)
-    c.mirror(lambda s: c.paint_fn(lambda p, n, s=s: c.owner(p) == 'ear' + ('L' if s < 0 else 'R') and n.z > 0.35 and
-                                  ell(H.p((s * 0.41, 0.43, 0.06)), (0.11, 0.11, 0.1))(p), ROSE))
-    # mane: its own layer (so it gets its own ink edge): 10 fat scallop tufts in a ring behind the face
-    c.lay('mane', MANE, 2600, voxel=0.013)
-    n = 10
-    for i in range(n):
-        a = TAU * (i + 0.5) / n
-        r = 0.7
-        c.blob(H.p((r * math.sin(a), r * math.cos(a) - 0.02, -0.1 - 0.04 * (i % 2))), (0.26, 0.26, 0.22), group='m%d' % i)
-    c.blob(H.p((0, 0.0, -0.24)), (0.72, 0.7, 0.26), group='back')
-    c.paint_group('back', MANE_D)
-    # nose: a soft rose triangle on top of the muzzle
-    c.lay('nose', ROSE, 300, voxel=0.008)
-    for k in range(5):
-        t = k / 4
-        c.blob(H.p((0, -0.05 - 0.07 * t, 0.565 + 0.01 * t)), (0.085 * (1 - 0.7 * t), 0.04, 0.035), group='n')
+    c, H, tail = big_cat('prop_word_lion', mix(YELLOW, ORANGE, 0.22), 8000, ez=0.17)
+    c.target_faces = 3600
+    MANE, MANE_D = mix(BROWN, ORANGE, 0.12), dark(BROWN, 0.28)
+    tip = Vector(tail[-1])
+    c.blob(tuple(tip + Vector((0.02, 0.06, 0))), (0.13, 0.13, 0.12), group='tuft')
+    c.blob(tuple(tip + Vector((0.06, 0.2, 0))), (0.07, 0.12, 0.07), rot=(0, 0, -20), group='tuft')
+    c.paint_group('muzzle', CREAM)
+    c.decal('chest', (0, 0.74), (0.25, 0.32, 0.3), lite(YELLOW, 0.55))
+    c.paint_group('tuft', MANE_D)
+    # the mane: two rings of fat pointed tufts that fan out round the whole face, the back ring darker and longer
+    def ring(name, col, n, r0, r1, w, z, off, tf):
+        c.lay(name, col, tf, voxel=0.013)
+        c.blob(H.p((0, -0.02, z - 0.02)), (r0 + 0.1, r0 + 0.08, 0.2), group='disc')
+        for i in range(n):
+            a = TAU * (i + off) / n
+            d = Vector((math.sin(a), math.cos(a) * 0.97, 0))
+            pts = [Vector((0, -0.04, z)) + d * r for r in (r0 * 0.8, r0 * 1.12, r1)]
+            c.curve([H.p(q) for q in pts], [w, w * 1.05, w * 0.3], group='m%d' % i, per=5)
+    ring('mane2', MANE_D, 13, 0.62, 1.0, 0.2, -0.26, 0.5, 1700)
+    ring('mane', MANE, 13, 0.58, 0.88, 0.17, -0.14, 0.0, 1900)
+    c.lay('nose', dark(ROSE, 0.12), 300, voxel=0.008)
+    c.blob(H.p((0, -0.065, 0.545)), (0.105, 0.06, 0.05), group='n')
+    c.blob(H.p((0, -0.105, 0.56)), (0.05, 0.05, 0.035), group='n')
+    toe_lines(c, sit_paws(1.04), dark(YELLOW, 0.4))
     c.layer('skin')
-    # rig
-    c.neck = (1.0, 1.12)
-    c.bone('body', (0, 0.1, 0), (0, 1.0, 0))
-    c.bone('head', (0, 1.06, 0.04), (0, 2.2, 0.04), parent='body', region=lambda q: q.y > 1.02 and c.owner(q) not in ('tail', 'tuft'))
-    c.bone('mane', H.p((0, -0.05, -0.15)), H.p((0, 0.55, -0.15)), parent='head', region=lambda q: q.z < H.o.z - 0.04 and c._cur == 'mane')
-    c.chain('tail', tail[1:], 'body', group=['tail', 'tuft'])
+    sit_rig(c, H.o.y, 2.2, ears=[(n, [H.p((s * 0.35, 0.3, 0)), H.p((s * 0.48, 0.6, 0))], 'ear' + n) for s, n in ((-1, 'L'), (1, 'R'))],
+            tail=(tail, ['tail', 'tuft']))
+    c.bone('mane', H.p((0, -0.05, -0.15)), H.p((0, 0.55, -0.15)), parent='head', region=lambda q: c._cur in ('mane', 'mane2') and (Vector(q) - H.o).length > 0.7)
     c.rigid['nose'] = 'head'
-    c.face(center=H.p((0, 0.02, 0)), radius=FACE_R, faceScale=FACE_S, eyeSize=EYE, fit=1)
+    c.face(center=H.p((0, 0.06, 0)), radius=0.55, faceScale=FACE_S, eyeSize=EYE, fit=1, mouthY=-0.11)
     c.build()
 
 
@@ -373,213 +529,162 @@ def polyline_param(pts):
 
 def tiger():
     c, H, tail = big_cat('prop_word_tiger', ORANGE, 8000)
-    c.blob(tail[-1], (0.075, 0.075, 0.075), group='tail')
-    OR = ORANGE
-    WH = WHITE
-    c.decal('tummy', (0, 0.62), (0.32, 0.38, 0.3), WH)
-    c.decal('muzzle', (0, H.o.y - 0.17), (0.34, 0.2, 0.3), WH)
-    c.mirror(lambda s: c.decal('cheek', (s * 0.36, H.o.y - 0.2), (0.2, 0.15, 0.3), WH))
-    # white dots behind the ears, rose inside
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.paint_fn(lambda p, nn, n=n, s=s: c.owner(p) == 'ear' + n and nn.z < -0.3 and ell(H.p((s * 0.41, 0.43, -0.06)), (0.09, 0.09, 0.12))(p), WH)
-        c.paint_fn(lambda p, nn, n=n, s=s: c.owner(p) == 'ear' + n and nn.z > 0.35 and ell(H.p((s * 0.41, 0.43, 0.06)), (0.1, 0.1, 0.1))(p), ROSE)
-    # stripes (crisp ink paint): 5 bands round the back and flanks, tapering toward the tummy
-    BACK = [0.3, 0.5, 0.7, 0.9, 1.08]
-    def body_stripe(p, n):
-        if c.owner(p) != 'main' or p.y > 1.2:
+    c.target_faces = 3300
+    c.refine = (0.06, 1)
+    c.paint_group('muzzle', WHITE)
+    c.mirror(lambda s: c.decal('cheek', (s * 0.36, H.o.y - 0.26), (0.21, 0.13, 0.3), WHITE))
+    c.decal('chest', (0, 0.76), (0.26, 0.36, 0.3), WHITE)
+    # bold tapering stripes: bands that wrap in from the back and sides and end in points
+    def wrap(p, ys, reach, w):
+        a = abs(math.atan2(p.x, -(p.z + 0.04)))                 # 0 at the spine, pi at the front
+        if a > reach:
             return False
-        th = math.atan2(p.x, -p.z)                      # 0 at the spine, +-pi at the front
-        a = abs(th)
-        if a > 2.0:
-            return False
-        w = 0.05 * (1 - a / 2.0) ** 0.7
-        for k, y in enumerate(BACK):
-            yy = y + 0.07 * math.sin(a * 2.2 + k) - 0.06 * a
-            if abs(p.y - yy) < w:
-                return True
-        return False
-    c.paint_fn(body_stripe, INK)
-    # forehead: three short stripes; cheeks: three each side
-    def head_stripe(p, n):
+        ww = w * (1 - (a / reach) ** 3)
+        return any(abs(p.y - (y - 0.05 * a)) < ww for y in ys)
+    c.paint_fn(lambda p, n: c.owner(p) == 'main' and p.y < 1.14 and wrap(p, (0.72, 0.9, 1.08), 2.15, 0.042), INK)
+    c.paint_fn(lambda p, n: c.owner(p) in ('haunchL', 'haunchR') and abs(p.x) > 0.4 and (lambda u: any(abs(p.y - y - 0.12 * u) < 0.04 * (1 - (u / 0.3) ** 2) for y in (0.26, 0.42, 0.57)))(p.z + 0.02), INK)
+    def head(p, n):
         if c.owner(p) != 'head':
             return False
         q = H.local(p)
-        if q.z > 0.0 and q.y > 0.18:
-            for x0, ln in ((0, 0.2), (-0.15, 0.13), (0.15, 0.13)):
-                if abs(q.x - x0 - 0.0) < 0.035 * (1 - (0.5 - q.y) / ln * 0) and 0.5 - ln < q.y < 0.56:
-                    return True
         ax = abs(q.x)
-        if ax > 0.4 and q.z > -0.15:
-            for k, y0 in enumerate((0.0, -0.13, -0.26)):
-                yy = y0 + (ax - 0.4) * 0.35
-                w = 0.032 * min(1.0, (ax - 0.4) / 0.12)
-                if abs(q.y - yy) < w:
+        if q.z > -0.05 and q.y > 0.24:                          # three brow stripes, the middle one longest
+            for x0, y0 in ((0.0, 0.27), (0.17, 0.33)):
+                if abs(ax - x0) < 0.036 * min(1, (q.y - y0) / 0.1 + 0.2) and q.y > y0:
+                    return True
+        if ax > 0.4 and q.z > -0.32:                            # three on each cheek
+            for y0 in (0.03, -0.11, -0.25):
+                if abs(q.y - y0 - (ax - 0.4) * 0.3) < 0.034 * min(1.0, (ax - 0.4) / 0.1):
                     return True
         return False
-    c.paint_fn(head_stripe, INK)
-    # legs: two stripes on the outside of each front leg; tail rings and an ink tip
-    c.paint_fn(lambda p, n: c.owner(p) in ('legL', 'legR') and abs(p.x) > 0.24 and any(abs(p.y - y) < 0.03 for y in (0.5, 0.68)), INK)
+    c.paint_fn(head, INK)
+    c.paint_fn(lambda p, n: c.owner(p) in ('legFL', 'legFR') and abs(p.x) > 0.19 and any(abs(p.y - y) < 0.03 for y in (0.36, 0.52)), INK)
+    c.lay('nose', dark(ROSE, 0.1), 300, voxel=0.008)
+    c.blob(H.p((0, -0.065, 0.545)), (0.1, 0.06, 0.05), group='n')
+    c.blob(H.p((0, -0.105, 0.56)), (0.05, 0.05, 0.035), group='n')
+    c.rigid['nose'] = 'head'
+    toe_lines(c, sit_paws(1.04), dark(ORANGE, 0.45))
+    c.layer('skin')
     tp = polyline_param(tail)
     c.paint_fn(lambda p, n: c.owner(p) == 'tail' and (lambda d, t: t > 0.2 and (t > 0.93 or (t * 7.5) % 1 < 0.38))(*tp(p)), INK)
-    c.neck = (1.0, 1.12)
-    c.bone('body', (0, 0.1, 0), (0, 1.0, 0))
-    c.bone('head', (0, 1.06, 0.04), (0, 2.2, 0.04), parent='body', region=lambda q: q.y > 1.02 and c.owner(q) != 'tail')
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.bone('ear.%s.1' % n, H.p((s * 0.33, 0.28, -0.02)), H.p((s * 0.45, 0.55, -0.02)), parent='head', group='ear' + n)
-    c.chain('tail', tail[1:], 'body', group='tail')
-    c.face(center=H.p((0, 0.02, 0)), radius=FACE_R, faceScale=FACE_S, eyeSize=EYE, fit=1, noseColor=ROSE)
+    sit_rig(c, H.o.y, 2.2, ears=[(n, [H.p((s * 0.35, 0.3, 0)), H.p((s * 0.48, 0.6, 0))], 'ear' + n) for s, n in ((-1, 'L'), (1, 'R'))],
+            tail=(tail, 'tail'))
+    c.face(center=H.p((0, 0.06, 0)), radius=0.55, faceScale=FACE_S, eyeSize=EYE, fit=1, mouthY=-0.11)
     c.build()
 
 
 # =====================================================================================================
-# ZEBRA / UNICORN: one standing pony
+# ZEBRA / UNICORN: one standing pony on the shared chubby quadruped
 # =====================================================================================================
 def pony(kind, coat, tris):
     c = Fig(kind, coat, tris, voxel=0.015)
-    c.quadriflow = True
-    c._leg_tops = quad_body(c, L=0.6, H=0.38, Z=0.36, y=0.98, legx=0.38, legz=0.19, hoof=True, hoof_h=0.13, x0=-0.08)
-    # neck: from the chest up and forward to the head
-    NA, NB = Vector((0.36, 1.12, 0.0)), Vector((0.58, 1.62, 0.06))
-    c.capsule(tuple(NA), tuple(NB), 0.25, r2=0.21)
-    H = Frame((0.62, 1.78, 0.1), yaw=38)
-    c.blob(H.p((0, 0.02, -0.04)), (0.4, 0.42, 0.38), group='head')
-    c.blob(H.p((0, -0.2, 0.22)), (0.3, 0.26, 0.3), group='head')
-    c.blob(H.p((0, -0.3, 0.34)), (0.27, 0.2, 0.24), rot=H.rot((0, 0, 0)), group='snout')
+    H = Frame((0.48, 1.58, 0.2), yaw=26)
+    quad_body(c, y=0.88, L=0.52, H=0.42, Z=0.4, head=H.o, neck_r=0.25)
+    c.blob(H.p((0, 0.06, -0.02)), (0.43, 0.43, 0.42), group='head')
+    c.blob(H.p((0, -0.22, 0.24)), (0.29, 0.23, 0.26), group='snout')
+    ears = []
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.blob(H.p((s * 0.22, 0.46, -0.06)), (0.1, 0.22, 0.07), rot=H.rot((0, 0, -s * 16)), group='ear' + n)
-        c.blob(H.p((s * 0.19, 0.3, -0.06)), (0.1, 0.09, 0.08), rot=H.rot((0, 0, 0)), group='ear' + n)
-    return c, H, NA, NB
-
-
-def pony_rig(c, H, mane_group, tail_pts, tail_groups, neck_y=1.2):
-    c.neck = (neck_y, neck_y + 0.15)
-    c.bone('body', (-0.08, 0.3, 0), (-0.08, 1.2, 0))
-    c.bone('head', (H.o.x - 0.05, 1.35, H.o.z), (H.o.x - 0.05, 2.35, H.o.z), parent='body',
-           region=lambda q: q.y > 1.25 and q.x > 0.2)
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.bone('ear.%s.1' % n, H.p((s * 0.19, 0.3, -0.06)), H.p((s * 0.26, 0.66, -0.06)), parent='head', group='ear' + n)
-    c.chain('tail', tail_pts, 'body', group=tail_groups)
-
-
-def tops_of(c):
-    return c._leg_tops
+        pts = [(s * 0.22, 0.36, -0.06), (s * 0.28, 0.54, -0.06), (s * 0.33, 0.76, -0.08)]
+        c.curve([H.p(q) for q in pts], [0.13, 0.125, 0.035], group='ear' + n, flat=0.6, per=6)
+        c.paint(('in', s), H.p((s * 0.27, 0.54, 0.06)), (0.06, 0.13, 0.09), ROSE, rot=H.rot((0, 0, s * -14)))
+        ears.append((n, [H.p(pts[0]), H.p((s * 0.34, 0.8, -0.08))], 'ear' + n))
+    return c, H, ears
 
 
 def zebra():
-    c, H, NA, NB = pony('prop_word_zebra', WHITE, 8000)
-    c.target_faces = 3700
-    MUZ = mix(INK, SLATE, 0.25)
-    # mane: an upright crest along the top of the neck, from between the ears to the withers; its own layer, striped
-    c.lay('mane', WHITE, 1500, voxel=0.011)
-    crest = [H.p((0, 0.36, -0.16)), H.p((-0.02, 0.22, -0.42)), (0.32, 1.62, -0.0), (0.16, 1.34, 0.0)]
-    for i in range(14):
-        t = i / 13
-        q = Vector(crest[0]).lerp(Vector(crest[1]), min(1, t * 3)) if t < 1 / 3 else Vector(crest[1]).lerp(Vector(crest[3]), (t - 1 / 3) * 1.5)
-        h = 0.17 * (1 - 0.45 * t) + 0.04
-        c.blob(tuple(q + Vector((-0.05, 0.06, 0))), (0.075, h, 0.075 * 0.9), rot=(0, 0, 32 + 10 * t), group='crest')
-    mp = polyline_param([crest[0], crest[1], crest[3]])
-    c.paint_fn(lambda p, n: (mp(p)[1] * 7.0) % 1 < 0.45, INK)
-    c.layer('skin')
-    # tail: a thin rope with an ink tuft
-    tail = [(-0.66, 1.1, 0), (-0.8, 0.96, 0.02), (-0.86, 0.72, 0.04), (-0.86, 0.52, 0.05)]
-    c.curve(tail[:3], [0.06, 0.055, 0.055], group='tail')
-    c.blob(tail[3], (0.1, 0.16, 0.1), group='tuft')
-    # stripes: bold ink bands wrapping the body (leaning back on the rump), rings round the legs, bands on the neck
+    c, H, ears = pony('prop_word_zebra', WHITE, 8000)
+    c.target_faces = 1900
+    c.refine = (0.088, 2)
+    MUZ = mix(INK, SLATE, 0.18)
+    hoof_paint(c, MUZ)
+    c.paint_group('snout', MUZ, only=lambda q: H.local(q).z > 0.12)
+    # body: bold bands from the spine, each ending in a point above the tummy; three rings on every leg
     def body(p, n):
-        g = c.owner(p)
-        if g == 'main':
-            if p.y < 0.68 and abs(p.z) < 0.22:
-                return False                     # pale belly line
-            if p.x > 0.3 and p.y > 1.14:
-                return False                     # neck: its own bands
-            lean = 0.35 if p.x < -0.25 else -0.12
-            x = p.x + lean * (p.y - 0.98)
-            ph = ((x + 0.8) / 0.25) % 1
-            w = 0.46 - 0.2 * max(0.0, (0.98 - p.y) / 0.4)
-            return ph < w and p.x < 0.56
-        return False
+        if c.owner(p) != 'main':
+            return False
+        if p.x > 0.12 and p.y > 1.12:                            # the neck: its own bands, square to it
+            t = (Vector(p) - Vector((0.2, 1.05, 0.04))).dot(Vector((0.45, 0.85, 0.2)).normalized())
+            return (t / 0.23) % 1 < 0.48
+        if p.x > 0.2:
+            return False                                         # a plain white chest
+        x = p.x + (1.1 * min(0.45, max(0.0, -0.2 - p.x)) - 0.1) * (p.y - 0.9)      # the bands lean back over the rump
+        w = 0.52 * min(1.0, max(0.0, (p.y - 0.62) / 0.3)) ** 0.3       # blunt round ends: a needle tip only frays
+        return abs(((x + 0.93) / 0.29) % 1 - 0.5) * 2 < w
     c.paint_fn(body, INK)
-    # leg stripes: ink bands round each leg as their own layer (crisp and inked; paint this narrow shards)
-    c.lay('legbands', INK, 700, voxel=0.008)
-    def bands():
-        for top in tops_of(c):
-            for yb in (0.26, 0.46):
-                sg = 1 if top[2] > 0 else -1
-                h = c.surface(top[0], yb, top[2] + sg * 0.6, dir=(0, 0, -sg))
-                r = abs(h.z - top[2]) if h is not None else 0.15
-                r = min(max(r, 0.12), 0.19)
-                c.lathe([(r - 0.04, yb - 0.058), (r + 0.035, yb - 0.05), (r + 0.035, yb + 0.05), (r - 0.04, yb + 0.058)],
-                        pos=(top[0], 0, top[2]), closed=True, seg=28)
-    c.lazy['legbands'] = bands
-    c.layer('skin')
-    nd = (NB - NA).normalized()
-    c.paint_fn(lambda p, n: c.owner(p) == 'main' and p.x > 0.3 and p.y > 1.14 and ((Vector(p) - NA).dot(nd) / 0.17 + 0.3) % 1 < 0.45, INK)
-    c.paint_group('snout', MUZ)
-    c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.1, -0.24, 0.57)), (0.045, 0.06, 0.1), SLATE, rot=H.rot()))
-    c.paint_group(['tuft'], INK)
-    c.paint_group(['legFRh', 'legFLh', 'legBRh', 'legBLh'], SLATE)
-    # forehead stripes (short bands above the eyes), ink ear tips
-    c.paint_fn(lambda p, n: c.owner(p) == 'head' and (lambda q: q.y > 0.3 and q.z > -0.1 and ((q.y - 0.3) / 0.12) % 1 < 0.45)(H.local(p)), INK)
+    c.paint_fn(lambda p, n: c.owner(p) in LEGS and any(abs(p.y - y) < 0.05 for y in (0.29, 0.49)), INK)
+    # face: a fan of brow stripes and two on each cheek
+    def head(p, n):
+        if c.owner(p) != 'head':
+            return False
+        q = H.local(p)
+        ax = abs(q.x)
+        if q.z > -0.1 and q.y > 0.24 and ax < 0.24:
+            return ax < 0.036 or abs(ax - 0.16) < 0.036
+        return ax > 0.32 and q.z > -0.4 and any(abs(q.y - y - (ax - 0.32) * 0.3) < 0.036 for y in (0.08, -0.11))
+    c.paint_fn(head, INK)
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.paint_fn(lambda p, nn, n=n: c.owner(p) == 'ear' + n and H.local(p).y > 0.58, INK)
-    pony_rig(c, H, 'crest', [tail[0], tail[1], tail[2], tail[3]], ['tail', 'tuft'])
-    c.rigid['legbands'] = 'body'
-    c.bone('mane', (0.3, 1.3, 0.0), (0.42, 1.95, 0.0), parent='head', region=lambda q: c._cur == 'mane')
-    c.face(center=H.p((0, 0.04, 0)), radius=0.5, faceScale=FACE_S, eyeSize=EYE, mouth=0, yaw=H.yaw)
+        c.paint_group('ear' + n, INK, only=lambda q: H.local(q).y > 0.66)
+    c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.11, -0.15, 0.47)), (0.036, 0.042, 0.08), SLATE, rot=H.rot()))
+    # an upright brush of a mane, striped, from the brow down the neck
+    c.lay('mane', WHITE, 620, voxel=0.013)
+    a, b = Vector(H.p((0, 0.5, 0.02))), Vector((-0.04, 1.32, 0.0))
+    crest = [a, Vector(H.p((-0.04, 0.42, -0.34))), a.lerp(b, 0.62) + Vector((-0.12, 0.05, 0)), b]
+    c.curve([tuple(q + Vector((-0.02, 0.07, 0))) for q in crest], [0.12, 0.155, 0.15, 0.08], group='crest', per=8)
+    mp = polyline_param(crest)
+    c.paint_fn(lambda p, n: (mp(p)[1] * 5) % 1 < 0.5, INK)
+    c.layer('skin')
+    tail = [(-0.68, 1.1, 0), (-0.88, 0.96, 0.02), (-0.93, 0.7, 0.05), (-0.93, 0.48, 0.07)]
+    c.curve(tail[:3], [0.065, 0.06, 0.055], group='tail', per=6)
+    c.blob(tail[3], (0.115, 0.18, 0.11), group='tuft')
+    c.paint_group('tuft', INK)
+    smile(c, Frame(H.p((0, 0, 0)), yaw=H.yaw), W=0.12, y=-0.25, dip=0.06, r=0.02, col=lite(MUZ, 0.75))
+    quad_rig(c, H, 0.43, body_y=0.88, ears=ears, tail=(tail, ['tail', 'tuft']), top=0.8)
+    c.bone('mane', (0.0, 1.3, 0.0), H.p((0, 0.62, -0.1)), parent='head', region=lambda q: c._cur == 'mane' and q.y > 1.45)
+    c.face(center=H.p((0, 0.1, 0)), radius=0.45, faceScale=FACE_S, eyeSize=EYE, mouth=0, yaw=H.yaw)
     c.build()
 
 
 def unicorn():
-    c, H, NA, NB = pony('prop_word_unicorn', WHITE, 8000)
-    c.target_faces = 4200
-    # horn: a spiral yellow cone on the forehead
-    c.lay('horn', YELLOW, 650, voxel=0.008)
-    base, tip = Vector(H.p((0, 0.42, 0.14))), Vector(H.p((0, 0.95, 0.3)))
-    ax = (tip - base).normalized()
-    ln = (tip - base).length
-    c.capsule(tuple(base), tuple(tip - ax * 0.03), 0.09, r2=0.03, group='hornc')
+    c, H, ears = pony('prop_word_unicorn', WHITE, 8000)
+    c.target_faces = 3200
+    hoof_paint(c, PINK)
+    c.paint_group('snout', lite(ROSE, 0.55), only=lambda q: H.local(q).z > 0.12)
+    c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.1, -0.14, 0.47)), (0.03, 0.034, 0.07), dark(ROSE, 0.15), rot=H.rot()))
+    # the horn: a fat golden twist standing up out of the brow
+    c.lay('horn', YELLOW, 700, voxel=0.008)
+    base, tip = Vector(H.p((0, 0.42, 0.16))), Vector(H.p((0, 1.0, 0.34)))
+    ax = (tip - base).normalized(); ln = (tip - base).length
+    c.capsule(tuple(base), tuple(tip - ax * 0.03), 0.1, r2=0.03, group='hornc')
     side = ax.cross(Vector((1, 0, 0))).normalized(); up2 = ax.cross(side)
     pts = []
     for i in range(41):
         t = i / 40
-        a = t * TAU * 2.6
-        r = 0.09 * (1 - t) + 0.03 * t
+        a, r = t * TAU * 2.6, 0.1 * (1 - t) + 0.03 * t
         pts.append(tuple(base + ax * (ln * t * 0.92) + (side * math.cos(a) + up2 * math.sin(a)) * r))
-    c.tube(pts, [0.03 * (1 - 0.6 * i / 40) for i in range(41)], rseg=8)
-    # mane: flowing locks down the neck in three bands, its own layer
-    c.lay('mane', PINK, 1600, voxel=0.011)
-    locks = [
-        [H.p((0.0, 0.42, -0.02)), H.p((0.16, 0.5, 0.2)), H.p((0.3, 0.32, 0.3))],                   # forelock over the brow
-        [H.p((-0.05, 0.42, -0.18)), (0.36, 1.92, 0.1), (0.24, 1.7, 0.2), (0.2, 1.48, 0.24)],
-        [H.p((-0.12, 0.3, -0.3)), (0.24, 1.66, 0.08), (0.12, 1.42, 0.16), (0.1, 1.2, 0.2)],
-        [(0.32, 1.66, -0.1), (0.16, 1.46, -0.04), (0.08, 1.26, 0.04)],
-    ]
-    for i, L in enumerate(locks):
-        c.curve(L, [0.13, 0.15, 0.12, 0.06][:len(L)], group='lock%d' % i, flat=0.75, per=5)
-    c.paint_group(['lock0', 'lock1'], PINK)
-    c.paint_group(['lock2'], PURPLE)
-    c.paint_group(['lock3'], SKY)
-    # tail: three flowing locks, one per colour
-    c.lay('tailhair', PINK, 1100, voxel=0.012)
+    c.tube(pts, [0.034 * (1 - 0.6 * i / 40) for i in range(41)], rseg=8)
+    # rainbow mane: a swoop over the brow and three long curls falling down the near side of the neck, one per colour
+    locks = [('mane', PINK, [H.p((-0.02, 0.44, 0.06)), H.p((0.17, 0.47, 0.25)), H.p((0.36, 0.3, 0.27)), H.p((0.42, 0.14, 0.2))], [0.1, 0.125, 0.095, 0.035]),
+             ('mane', PINK, [H.p((-0.04, 0.46, 0.0)), H.p((-0.36, 0.42, -0.06)), H.p((-0.53, 0.08, 0.0)), H.p((-0.44, -0.26, 0.1))], [0.11, 0.17, 0.16, 0.05]),
+             ('mane2', PURPLE, [H.p((-0.05, 0.42, -0.22)), H.p((-0.46, 0.26, -0.26)), H.p((-0.68, -0.16, -0.14)), H.p((-0.56, -0.54, 0.02))], [0.13, 0.17, 0.165, 0.05]),
+             ('mane3', SKY, [H.p((-0.06, 0.3, -0.38)), H.p((-0.52, 0.02, -0.46)), H.p((-0.84, -0.38, -0.34)), H.p((-0.8, -0.68, -0.12))], [0.14, 0.17, 0.16, 0.045])]
+    for i, (nm, col, L, R) in enumerate(locks):
+        c.lay(nm, col, 760, voxel=0.011)
+        c.curve(L, R, group='lock%d' % i, per=7)
+    # the tail: the same three colours, a big soft plume that kicks out at the tip
     T0 = (-0.66, 1.12, 0.0)
-    tails = [[T0, (-0.86, 1.06, 0.0), (-0.98, 0.8, 0.04), (-0.94, 0.48, 0.1)],
-             [T0, (-0.84, 1.0, 0.1), (-0.92, 0.74, 0.16), (-0.84, 0.46, 0.2)],
-             [T0, (-0.84, 1.0, -0.1), (-0.94, 0.74, -0.1), (-0.9, 0.44, -0.06)]]
-    for i, L in enumerate(tails):
-        c.curve(L, [0.1, 0.13, 0.11, 0.05], group='t%d' % i, flat=0.8, per=5)
-    c.paint_group('t1', PURPLE)
-    c.paint_group('t2', SKY)
+    for nm, col, L in (('tail3', SKY, [T0, (-0.96, 1.14, -0.08), (-1.14, 0.82, -0.08), (-1.2, 0.5, -0.04)]),
+                       ('tail2', PURPLE, [T0, (-0.9, 1.08, 0.02), (-1.02, 0.72, 0.04), (-1.06, 0.36, 0.08)]),
+                       ('tail1', PINK, [T0, (-0.82, 0.98, 0.1), (-0.9, 0.64, 0.14), (-0.88, 0.3, 0.2)])):
+        c.lay(nm, col, 560, voxel=0.011)
+        c.curve(L, [0.09, 0.14, 0.135, 0.04], group=nm, per=7)
     c.layer('skin')
-    c.paint_group(['legFRh', 'legFLh', 'legBRh', 'legBLh'], PINK)
-    c.paint_group('snout', lite(ROSE, 0.55))
-    c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.1, -0.24, 0.56)), (0.04, 0.05, 0.08), ROSE, rot=H.rot()))
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.paint_fn(lambda p, nn, n=n, s=s: c.owner(p) == 'ear' + n and (lambda q, d: q.z > 0.0 and d.z > 0.3)(H.local(p), H.M.transposed() @ nn), ROSE)
-    pony_rig(c, H, None, [T0, (-0.9, 0.96, 0.0), (-0.94, 0.66, 0.06), (-0.9, 0.44, 0.1)], [], neck_y=1.2)
+    quad_rig(c, H, 0.43, body_y=0.88, ears=ears, top=1.05)
+    TL = lambda q: c._cur in ('tail1', 'tail2', 'tail3')
+    c.chain('tail', [T0, (-0.93, 1.02, 0.02), (-1.02, 0.7, 0.04), (-1.04, 0.36, 0.08)], 'body', region=TL)
+    c.bone('mane', H.p((-0.3, 0.35, -0.15)), H.p((-0.62, -0.5, -0.05)), parent='head',
+           region=lambda q: c._cur in ('mane', 'mane2', 'mane3') and H.local(q).x < -0.36 and H.local(q).y < 0.3)
     c.rigid['horn'] = 'head'
-    c.bone('mane', (0.3, 1.72, 0.0), (0.12, 1.2, 0.08), parent='head', region=lambda q: c._cur == 'mane' and q.y < 1.62)
-    c.weight_rules['tail.1'] = c.weight_rules['tail.2'] = c.weight_rules['tail.3'] = (lambda q: c._cur == 'tailhair')
-    c.face(center=H.p((0, 0.04, 0)), radius=0.5, faceScale=FACE_S, eyeSize=EYE, fit=1, yaw=H.yaw)
+    c.face(center=H.p((0, 0.1, 0)), radius=0.45, faceScale=FACE_S, eyeSize=EYE, fit=1, yaw=H.yaw, mouthY=-0.13)
     c.build()
 
 
@@ -588,13 +693,14 @@ def unicorn():
 # =====================================================================================================
 def giraffe():
     c = Fig('prop_word_giraffe', YELLOW, 8000, voxel=0.017, outline=0.032)
-    c.target_faces = 4400
+    c.target_faces = 3400
+    c.refine = (0.06, 1)
     PATCH = mix(ORANGE, BROWN, 0.45)
-    tops = quad_body(c, L=0.52, H=0.36, Z=0.34, y=1.3, legx=0.32, legz=0.17, hoof=True, hoof_h=0.12, x0=-0.12, leg_r=0.13)
+    quad_body(c, x0=-0.12, y=1.24, L=0.44, H=0.37, Z=0.35, legx=0.3, legz=0.18, leg_r=0.125, neck=False)
     NA, NM, NB = Vector((0.24, 1.5, 0.0)), Vector((0.42, 2.1, 0.03)), Vector((0.56, 2.62, 0.06))
     c.capsule(tuple(NA), tuple(NM), 0.21, r2=0.17)
     c.capsule(tuple(NM), tuple(NB), 0.17, r2=0.15)
-    H = Frame((0.6, 2.72, 0.1), yaw=36)
+    H = Frame((0.6, 2.72, 0.1), yaw=28)
     c.blob(H.p((0, 0.02, -0.04)), (0.4, 0.37, 0.37), group='head')
     c.blob(H.p((0, -0.14, 0.2)), (0.3, 0.24, 0.3), group='head')
     c.blob(H.p((0, -0.22, 0.34)), (0.24, 0.18, 0.21), group='snout')
@@ -633,7 +739,8 @@ def giraffe():
     c.paint_fn(patch, PATCH)
     c.paint_group('snout', lite(TAN, 0.2))
     c.paint_group(['hornL', 'hornR'], YELLOW)
-    c.paint_group(['knobL', 'knobR', 'tuft', 'legFRh', 'legFLh', 'legBRh', 'legBLh'], dark(BROWN, 0.1))
+    c.paint_group(['knobL', 'knobR', 'tuft'], dark(BROWN, 0.1))
+    hoof_paint(c, dark(BROWN, 0.1))
     c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.09, -0.15, 0.5)), (0.035, 0.045, 0.07), BROWN, rot=H.rot()))
     for s, n in ((-1, 'L'), (1, 'R')):
         c.paint_fn(lambda p, nn, n=n: c.owner(p) == 'ear' + n and (H.M.transposed() @ nn).z > 0.3, ROSE)
@@ -646,7 +753,7 @@ def giraffe():
     for s, n in ((-1, 'L'), (1, 'R')):
         c.bone('ear.%s.1' % n, H.p((s * 0.26, 0.12, -0.08)), H.p((s * 0.55, 0.18, -0.08)), parent='head', group='ear' + n)
     c.chain('tail', [tail[0], tail[2], (-0.77, 0.76, 0.04)], 'body', group=['tail', 'tuft'])
-    c.face(center=H.p((0, 0.04, 0)), radius=0.46, faceScale=FACE_S, eyeSize=EYE, fit=1, yaw=H.yaw)
+    c.face(center=H.p((0, 0.04, 0)), radius=0.46, faceScale=FACE_S, eyeSize=EYE, fit=1, yaw=H.yaw, mouthY=-0.09)
     c.build()
 
 
@@ -654,43 +761,43 @@ def giraffe():
 # HIPPO
 # =====================================================================================================
 def hippo():
-    BODY = mix(PURPLE, GREY, 0.45)
+    BODY = mix(PURPLE, GREY, 0.42)
     c = Fig('prop_word_hippo', BODY, 7000, voxel=0.016)
-    quad_body(c, L=0.7, H=0.5, Z=0.48, y=0.78, legx=0.42, legz=0.26, x0=-0.12, leg_r=0.17)
-    H = Frame((0.66, 1.16, 0.12), yaw=34)
-    c.blob(H.p((0, 0.06, -0.08)), (0.42, 0.38, 0.4), group='head')
-    # enormous square muzzle: four soft blobs in a square, so its front reads flat and wide
+    c.target_faces = 4400
+    H = Frame((0.5, 1.02, 0.24), yaw=24)
+    quad_body(c, x0=-0.2, y=0.68, L=0.6, H=0.5, Z=0.48, legx=0.36, legz=0.25, leg_r=0.17, neck=False)
+    c.capsule((0.1, 0.85, 0.04), H.p((0, 0.0, -0.2)), 0.4, r2=0.36)
+    c.blob(H.p((0, 0.17, -0.04)), (0.43, 0.38, 0.4), group='head')
+    # the enormous square muzzle, wider than the head
     for sx in (-1, 1):
-        for sy in (-1, 1):
-            c.blob(H.p((sx * 0.23, -0.12 + sy * 0.11, 0.38)), (0.26, 0.23, 0.28), group='muzzle')
-    c.blob(H.p((0, -0.12, 0.42)), (0.4, 0.29, 0.28), group='muzzle')
-    # nostril bumps on top of the muzzle
-    for s in (-1, 1):
-        c.blob(H.p((s * 0.19, 0.12, 0.5)), (0.12, 0.08, 0.1), group='nos%d' % s)
-    # tiny round ears and a tiny tail
+        c.blob(H.p((sx * 0.25, -0.06, 0.32)), (0.27, 0.24, 0.28), group='muzzle')
+        c.blob(H.p((sx * 0.24, -0.27, 0.27)), (0.28, 0.21, 0.27), group='muzzle')
+        c.blob(H.p((sx * 0.19, 0.13, 0.46)), (0.12, 0.09, 0.1), group='nos%d' % sx)     # nostril bumps on top
+    c.blob(H.p((0, -0.17, 0.32)), (0.36, 0.3, 0.27), group='muzzle')
+    ears = []
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.blob(H.p((s * 0.3, 0.42, -0.12)), (0.11, 0.11, 0.07), group='ear' + n)
-    tail = [(-0.8, 0.88, 0), (-0.92, 0.78, 0.0)]
-    c.curve(tail, [0.05, 0.045], group='tail')
-    # paint: rose underside of the muzzle, darker nostrils, rose inner ears, paler tummy
-    c.paint_fn(lambda p, n: c.owner(p) == 'muzzle' and H.local(p).y < -0.2, ROSE)
-    c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.19, 0.19, 0.54)), (0.06, 0.04, 0.07), dark(BODY, 0.5), rot=H.rot()))
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.paint_fn(lambda p, nn, n=n: c.owner(p) == 'ear' + n and (H.M.transposed() @ nn).z > 0.3, ROSE)
-    c.paint_fn(lambda p, n: c.owner(p) == 'main' and p.y < 0.42 and n.y < -0.3, lite(BODY, 0.3))
-    # two peg teeth
-    c.lay('teeth', WHITE, 300, voxel=0.008)
-    for s in (-1, 1):
-        c.capsule(H.p((s * 0.27, -0.36, 0.6)), H.p((s * 0.27, -0.2, 0.64)), 0.055, group='t%d' % s)
-    c.layer('skin')
-    c.neck = (1.0, 1.1)
-    c.bone('body', (-0.12, 0.3, 0), (-0.12, 1.1, 0))
-    c.bone('head', (H.o.x - 0.1, 0.8, H.o.z), (H.o.x - 0.1, 1.7, H.o.z), parent='body', region=lambda q: q.x > 0.32)
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.bone('ear.%s.1' % n, H.p((s * 0.28, 0.32, -0.14)), H.p((s * 0.32, 0.55, -0.14)), parent='head', group='ear' + n)
-    c.chain('tail', [(-0.76, 0.9, 0), (-0.96, 0.76, 0.0)], 'body', group='tail')
+        c.blob(H.p((s * 0.32, 0.5, -0.12)), (0.12, 0.13, 0.075), rot=H.rot((0, 0, -s * 20)), group='ear' + n)
+        c.paint(('in', s), H.p((s * 0.325, 0.51, -0.03)), (0.07, 0.08, 0.07), ROSE, rot=H.rot((0, 0, -s * 20)))
+        ears.append((n, [H.p((s * 0.28, 0.4, -0.12)), H.p((s * 0.36, 0.64, -0.12))], 'ear' + n))
+    tail = [(-0.84, 0.82, 0), (-1.0, 0.76, 0.02), (-1.04, 0.62, 0.04)]
+    c.curve(tail, [0.07, 0.06, 0.055], group='tail', per=5)
+    c.paint_group('muzzle', lite(mix(BODY, ROSE, 0.45), 0.25), only=lambda q: H.local(q).z > 0.14)
+    c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.19, 0.16, 0.55)), (0.05, 0.04, 0.06), dark(BODY, 0.55), rot=H.rot()))
+    for x in (0.19, -0.59):                                    # cream toenails on every foot
+        for z in (0.28, -0.28):
+            for k in (-1, 0, 1):
+                c.paint('nail', (x + 0.055 * k * 1.7, 0.05, z + (0.2 if z > 0 else -0.2) - abs(k) * 0.02), (0.042, 0.05, 0.06), CREAM)
+    line = smile(c, H, W=0.32, y=-0.13, dip=0.1, r=0.024)
+    c.lay('teeth', WHITE, 360, voxel=0.008)
+    def teeth():
+        for k in (4, 12):
+            c.blob(tuple(line[k] + Vector((0, -0.055, 0)) + Vector(H.d((0, 0, 0.0)))), (0.055, 0.07, 0.045), group='t%d' % k)
+    c.lazy['teeth'] = teeth
     c.rigid['teeth'] = 'head'
-    c.face(center=H.p((0, 0.12, -0.02)), radius=0.44, faceScale=FACE_S, eyeSize=EYE, fit=1, yaw=H.yaw)
+    c.layer('skin')
+    quad_rig(c, H, 0.45, body_y=0.68, x0=-0.2, ears=ears, tail=(tail, 'tail'), top=0.7)
+    c.weight_rules['head'] = lambda q: (Vector(q) - H.o).length < 0.95 and q.x > 0.05 and q.y > 0.5
+    c.face(center=H.p((0, 0.22, -0.02)), radius=0.44, faceScale=FACE_S, eyeSize=EYE, mouth=0, yaw=H.yaw, eyeX=0.42)
     c.build()
 
 
@@ -698,67 +805,66 @@ def hippo():
 # KANGAROO
 # =====================================================================================================
 def kangaroo():
-    c = Fig('prop_word_kangaroo', TAN, 8000, voxel=0.015)
-    BODY = mix(TAN, WOOD, 0.45)
+    BODY = mix(WOOD, TAN, 0.25)
+    c = Fig('prop_word_kangaroo', BODY, 8000, voxel=0.015)
+    c.target_faces = 4400
     HY = 1.72
-    H = Frame((0, HY, 0.06))
-    # huge feet, big haunches, pear body, thick tail on the ground as a third leg
+    H = Frame((0, HY, 0.1))
+    for s, n in ((-1, 'L'), (1, 'R')):                          # huge long feet, big springy thighs
+        c.blob((s * 0.3, 0.09, 0.26), (0.155, 0.09, 0.4), rot=(0, s * 10, 0), group='foot' + n)
+        c.blob((s * 0.33, 0.44, 0.0), (0.24, 0.34, 0.34), rot=(-18, 0, s * 8), group='thigh' + n)
+    c.blob((0, 0.7, -0.04), (0.42, 0.5, 0.38))
+    c.blob((0, 1.1, 0.02), (0.29, 0.34, 0.27))
+    c.blob((0, 1.34, 0.05), (0.21, 0.2, 0.2))
+    tail = [(0.14, 0.42, -0.28), (0.56, 0.2, -0.42), (0.94, 0.12, -0.3), (1.2, 0.2, -0.1)]
+    c.curve(tail, [0.24, 0.17, 0.12, 0.075], group='tail', per=7)
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.blob((s * 0.27, 0.085, 0.3), (0.15, 0.085, 0.4), rot=(0, s * 6, 0), group='foot' + n)
-        c.blob((s * 0.3, 0.4, -0.04), (0.24, 0.3, 0.32), rot=(-20, 0, 0))
-    c.blob((0, 0.78, -0.02), (0.44, 0.5, 0.38))
-    c.blob((0, 1.14, 0.02), (0.32, 0.3, 0.28))
-    tail = [(0.1, 0.5, -0.3), (0.42, 0.22, -0.55), (0.8, 0.1, -0.46), (1.02, 0.08, -0.16)]
-    c.curve(tail, [0.2, 0.16, 0.11, 0.07], group='tail')
-    # small arms held in front
+        c.capsule((s * 0.26, 1.18, 0.1), (s * 0.31, 0.98, 0.3), 0.085, r2=0.075, group='arm' + n)
+        c.blob((s * 0.29, 0.95, 0.36), (0.085, 0.08, 0.085), group='arm' + n)
+    c.blob(H.p((0, 0.04, -0.02)), (0.46, 0.41, 0.41), group='head')
+    c.blob(H.p((0, -0.16, 0.26)), (0.25, 0.18, 0.24), group='snout')
+    ears = []
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.capsule((s * 0.25, 1.14, 0.16), (s * 0.2, 0.94, 0.36), 0.075, group='arm' + n)
-        c.blob((s * 0.19, 0.9, 0.38), (0.08, 0.07, 0.08), group='arm' + n)
-    # head + snout, long ears
-    c.blob(H.p((0, 0.04, -0.02)), (0.42, 0.38, 0.38), group='head')
-    c.blob(H.p((0, -0.14, 0.3)), (0.22, 0.16, 0.27), group='head')
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.blob(H.p((s * 0.27, 0.5, -0.1)), (0.085, 0.24, 0.05), rot=(0, 0, -s * 24), group='ear' + n)
-        c.blob(H.p((s * 0.19, 0.3, -0.08)), (0.09, 0.09, 0.07), group='ear' + n)
-    # pouch: a cream pocket on the tummy, with the joey's head peeking out of it
-    c.lay('pouch', CREAM, 900, voxel=0.011)
-    c.blob((0, 0.6, 0.3), (0.32, 0.22, 0.13), group='pouch')
-    c.blob((0, 0.8, 0.3), (0.3, 0.06, 0.12), group='pouch', negative=True)
-    c.ring((0, 0.78, 0.31), 0.0, 0.0) if False else None
-    c.tube([(-0.28, 0.72, 0.3), (-0.15, 0.79, 0.4), (0.0, 0.81, 0.43), (0.15, 0.79, 0.4), (0.28, 0.72, 0.3)], 0.045, rseg=8)
-    c.lay('joey', BODY, 900, voxel=0.009)
-    JY = 0.92
-    c.blob((0, JY, 0.34), (0.15, 0.14, 0.13), group='jh')
-    c.blob((0, JY - 0.04, 0.45), (0.08, 0.06, 0.07), group='jh')
+        pts = [(s * 0.22, 0.32, -0.04), (s * 0.33, 0.6, -0.04), (s * 0.42, 0.86, -0.06)]
+        c.curve([H.p(q) for q in pts], [0.11, 0.14, 0.045], group='ear' + n, flat=0.55, per=7)
+        c.paint(('in', s), H.p((s * 0.33, 0.6, 0.06)), (0.07, 0.2, 0.1), ROSE, rot=(0, 0, -s * 20))
+        ears.append((n, [H.p(pts[0]), H.p(pts[1]), H.p((s * 0.44, 0.92, -0.06))], 'ear' + n))
+    c.paint_group('snout', CREAM, only=lambda q: H.local(q).z > 0.1)
+    c.decal('tummy', (0, 0.84), (0.27, 0.46, 0.4), CREAM)
+    c.paint_group(['armL', 'armR'], dark(BODY, 0.3), only=lambda q: q.y < 0.99 and q.z > 0.27)
+    c.paint_group(['footL', 'footR'], dark(BODY, 0.3), only=lambda q: q.z > 0.46)
+    # the pouch: a proper pocket with a rolled rim, and the joey looking out over it
+    c.lay('pouch', lite(CREAM, 0.25), 1000, voxel=0.011)
+    c.blob((0, 0.56, 0.26), (0.3, 0.24, 0.17), group='pouch')
+    c.curve([(-0.27, 0.72, 0.24), (-0.16, 0.71, 0.39), (0.0, 0.7, 0.44), (0.16, 0.71, 0.39), (0.27, 0.72, 0.24)], [0.045] * 5, group='rim', per=6)
+    JY = 0.86
+    J = Frame((0, JY, 0.42))
+    c.lay('joey', lite(BODY, 0.22), 1100, voxel=0.009)
+    c.blob(J.p((0, 0, 0)), (0.185, 0.165, 0.155), group='jh')
+    c.blob(J.p((0, -0.06, 0.12)), (0.1, 0.07, 0.08), group='js')
     for s in (-1, 1):
-        c.blob((s * 0.09, JY + 0.17, 0.32), (0.05, 0.1, 0.03), rot=(0, 0, -s * 15), group='je%d' % s)
-    c.paint_fn(lambda p, n: abs(p.x) < 0.06 and p.z > 0.5 and p.y > JY - 0.03, INK)
-    c.lay('joeyeyes', INK, 200, voxel=0.006)
+        c.curve([J.p((s * 0.09, 0.1, 0.0)), J.p((s * 0.13, 0.21, 0.0)), J.p((s * 0.17, 0.31, 0.0))], [0.05, 0.06, 0.02], group='je%d' % s, flat=0.7, per=5)
+        c.paint(('ji', s), J.p((s * 0.13, 0.21, 0.05)), (0.03, 0.075, 0.05), ROSE, rot=(0, 0, -s * 20))
+        c.blob(J.p((s * 0.13, -0.13, 0.1)), (0.055, 0.045, 0.055), group='jp%d' % s)      # paws over the rim
+    c.paint_group('js', CREAM)
+    c.lay('joeyeyes', INK, 420, voxel=0.0055)
     for s in (-1, 1):
-        c.blob((s * 0.06, JY + 0.03, 0.46), (0.026, 0.03, 0.02), group='e%d' % s)
+        c.blob(J.p((s * 0.075, 0.025, 0.145)), (0.028, 0.034, 0.02), group='e%d' % s)
+    c.blob(J.p((0, -0.035, 0.2)), (0.036, 0.026, 0.02), group='n')
+    c.lay('nose', INK, 260, voxel=0.007)
+    c.blob(H.p((0, -0.08, 0.475)), (0.09, 0.06, 0.05), group='n')
     c.layer('skin')
-    c.paint_fn(lambda p, n: c.owner(p) not in ('head',), BODY)
-    c.decal('tummy', (0, 0.95), (0.3, 0.42, 0.3), CREAM)
-    c.decal('muzzle', (0, HY - 0.15), (0.2, 0.14, 0.3), CREAM)
-    c.paint(('nose',), H.p((0, -0.06, 0.55)), (0.08, 0.05, 0.07), dark(BROWN, 0.3))
-    for s, n in ((-1, 'L'), (1, 'R')):
-        c.paint_fn(lambda p, nn, n=n, s=s: c.owner(p) == 'ear' + n and nn.z > 0.4 and p.y > HY + 0.36 and
-                   ell(H.p((s * 0.29, 0.52, -0.05)), (0.05, 0.17, 0.08), (0, 0, -s * 24))(p), mix(ROSE, TAN, 0.55))
-    c.paint_fn(lambda p, n: c.owner(p) == 'head' and False, BODY)
-    c.paint_fn(lambda p, n: c.owner(p) == 'head' and not (n.z > 0.2 and abs(p.x) < 0.3 and p.y < HY + 0.0), BODY)
-    c.decal('muzzle2', (0, HY - 0.15), (0.2, 0.14, 0.3), CREAM)
-    c.neck = (1.3, 1.42)
+    c.neck = (99, 99)
     c.bone('body', (0, 0.2, 0), (0, 1.3, 0))
-    c.bone('head', (0, 1.36, 0.06), (0, 2.4, 0.06), parent='body', region=lambda q: q.y > 1.3)
+    c.bone('head', (0, 1.38, 0.08), (0, 2.5, 0.08), parent='body', region=lambda q: q.y > 1.36)
+    for n, pts, g in ears:
+        c.chain('ear.' + n, pts, 'head', group=g)
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.bone('ear.%s.1' % n, H.p((s * 0.17, 0.32, -0.08)), H.p((s * 0.27, 0.8, -0.08)), parent='head', group='ear' + n)
-        c.bone('arm.' + n, (s * 0.25, 1.14, 0.16), (s * 0.19, 0.9, 0.38), parent='body', group='arm' + n)
+        c.bone('arm.' + n, (s * 0.26, 1.18, 0.1), (s * 0.3, 0.93, 0.36), parent='body', group='arm' + n)
     c.chain('tail', tail, 'body', group='tail')
-    c.bone('joey', (0, 0.7, 0.34), (0, 1.1, 0.34), parent='body', region=lambda q: c._cur in ('joey', 'joeyeyes'))
-    c.rigid['joeyeyes'] = 'joey'
-    c.rigid['joey'] = 'joey'
-    c.rigid['pouch'] = 'body'
-    c.face(center=H.p((0, 0.04, 0)), radius=0.5, faceScale=FACE_S, eyeSize=EYE, fit=1)
+    c.bone('joey', (0, 0.62, 0.42), (0, 1.1, 0.42), parent='body', region=lambda q: c._cur in ('joey', 'joeyeyes'))
+    c.rigid.update(joeyeyes='joey', joey='joey', pouch='body', nose='head')
+    c.face(center=H.p((0, 0.08, 0)), radius=0.46, faceScale=FACE_S, eyeSize=EYE, fit=1, mouthY=-0.11)
     c.build()
 
 
@@ -801,7 +907,7 @@ def koala():
         c.blob(H.p((s * 0.58, 0.32, 0.04)), (0.12, 0.12, 0.07), group='fc%d' % s)
     # big oval ink nose
     c.lay('nose', INK, 500, voxel=0.008)
-    c.blob(H.p((0, -0.06, 0.5)), (0.15, 0.19, 0.11), group='n')
+    c.blob(H.p((0, -0.05, 0.5)), (0.125, 0.165, 0.1), group='n')
     # the branch with leaves
     c.lay('branch', BROWN, 900, voxel=0.011)
     c.capsule(tuple(BR0), tuple(BR1), 0.08, group='br')
@@ -897,15 +1003,15 @@ def penguin():
         for k in (-1, 1):
             c.blob((s * 0.24 + k * 0.1, 0.06, 0.52), (0.08, 0.06, 0.09), group='f%d' % s)
     c.lay('beak', ORANGE, 300, voxel=0.007)
-    c.blob((0, HY - 0.1, 0.5), (0.13, 0.08, 0.12), group='b')
-    c.blob((0, HY - 0.13, 0.62), (0.075, 0.055, 0.08), group='b')
+    c.blob((0, HY - 0.1, 0.5), (0.16, 0.095, 0.12), group='b')
+    c.blob((0, HY - 0.12, 0.62), (0.095, 0.065, 0.1), group='b')
     c.layer('skin')
     # white front + heart-shaped face, yellow cheek patches
     c.decal('front', (0, 0.72), (0.46, 0.62, 0.4), WHITE)
     for s in (-1, 1):
         c.decal(('face', s), (s * 0.17, HY + 0.02), (0.26, 0.3, 0.4), WHITE)
     c.decal('chin', (0, HY - 0.22), (0.26, 0.2, 0.4), WHITE)
-    c.mirror(lambda s: c.paint(('cheek', s), (s * 0.44, HY - 0.02, 0.2), (0.12, 0.17, 0.2), YELLOW, rot=(0, 0, s * 20)))
+    c.mirror(lambda s: c.paint_fn(lambda p, n, s=s: ell((s * 0.47, HY - 0.16, 0.16), (0.2, 0.17, 0.11), (0, 0, s * 25))(p), YELLOW))
     c.neck = (1.08, 1.2)
     c.bone('body', (0, 0.1, 0), (0, 1.1, 0))
     c.bone('head', (0, 1.14, 0.02), (0, 2.1, 0.02), parent='body', region=lambda q: q.y > 1.08 and c._cur != 'wings')
@@ -996,7 +1102,8 @@ def crocodile():
 # =====================================================================================================
 def snake():
     c = Fig('prop_word_snake', GREEN, 5500, voxel=0.015)
-    c.target_faces = 3300
+    c.target_faces = 3800
+    c.refine = (0.055, 1)
     TR = 0.19
     pts = []
     turns = 3.0
@@ -1081,60 +1188,64 @@ def snake():
 # DINOSAUR
 # =====================================================================================================
 def dinosaur():
+    """A friendly T-rex seen three-quarter (the body turned toward +x, the head to the child), so its big head, tiny
+    arms, thick tail and the row of plates all show in one glance."""
     c = Fig('prop_word_dinosaur', GREEN, 8000, voxel=0.015)
-    HY = 1.66
-    H = Frame((0, HY, 0.14))
+    c.target_faces = 4200
+    B = Frame((0.16, 0, 0), yaw=60)
+    H = Frame(B.p((0, 1.64, 0.2)), yaw=26)
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.capsule((s * 0.32, 0.6, -0.08), (s * 0.34, 0.16, 0.06), 0.2, group='leg' + n)
-        c.blob((s * 0.35, 0.1, 0.22), (0.2, 0.1, 0.27), group='leg' + n)
+        c.blob(B.p((s * 0.32, 0.5, -0.04)), (0.25, 0.32, 0.32), rot=B.rot((-10, 0, 0)), group='leg' + n)
+        c.capsule(B.p((s * 0.33, 0.36, 0.0)), B.p((s * 0.33, 0.14, 0.04)), 0.17, group='leg' + n)
+        c.blob(B.p((s * 0.34, 0.1, 0.18)), (0.2, 0.1, 0.27), rot=B.rot(), group='leg' + n)
         for k in (-1, 0, 1):
-            c.blob((s * 0.35 + k * 0.1, 0.07, 0.46), (0.05, 0.05, 0.05), group='claw%s%d' % (n, k))
-    c.blob((0, 0.82, -0.1), (0.5, 0.58, 0.46))
-    c.blob((0, 1.16, 0.0), (0.36, 0.32, 0.34))
-    tail = [(0.0, 0.62, -0.42), (0.36, 0.34, -0.78), (0.84, 0.15, -0.66), (1.16, 0.09, -0.3)]
-    c.curve(tail, [0.32, 0.22, 0.14, 0.09], group='tail')
+            c.blob(B.p((s * 0.34 + k * 0.105, 0.065, 0.42 - abs(k) * 0.03)), (0.05, 0.055, 0.06), group='claw%s%d' % (n, k))
+    c.blob(B.p((0, 0.78, -0.08)), (0.46, 0.5, 0.45), rot=B.rot())
+    c.blob(B.p((0, 1.12, 0.04)), (0.36, 0.36, 0.34), rot=B.rot())
+    tail = [B.p(q) for q in ((0, 0.62, -0.4), (0.0, 0.36, -0.86), (0.04, 0.24, -1.24), (0.16, 0.34, -1.6))]
+    c.curve(tail, [0.38, 0.26, 0.17, 0.075], group='tail', per=8)
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.capsule((s * 0.3, 1.12, 0.28), (s * 0.36, 0.98, 0.48), 0.065, group='arm' + n)
-        c.blob((s * 0.37, 0.96, 0.5), (0.07, 0.065, 0.07), group='arm' + n)
-    # big head with a broad snout
-    c.blob(H.p((0, 0.06, -0.06)), (0.52, 0.46, 0.46), group='head')
-    c.blob(H.p((0, -0.14, 0.24)), (0.44, 0.3, 0.34), group='head')
-    # orange round plates from the top of the head down the back to the tail
-    c.lay('plates', ORANGE, 1600, voxel=0.01)
-    spine = [H.p((0, 0.5, -0.02)), H.p((0, 0.44, -0.3)), (0, 1.5, -0.5), (0, 1.22, -0.56), (0, 0.94, -0.58), (0.1, 0.72, -0.62),
-             (0.36, 0.5, -0.94), (0.72, 0.3, -0.86)]
-    for i, q in enumerate(spine):
-        sc = 1.15 - 0.07 * i
-        c.blob(tuple(Vector(q) + Vector((0, 0.06, 0))), (0.075, 0.17 * sc, 0.15 * sc), group='p%d' % (i % 2))
-    # a sculpted smile with small rounded teeth (mouth=0 on the code face)
-    def snout_z(x, y):
-        q = H.local((x, y, 0))
-        u = 1 - (q.x / 0.46) ** 2 - ((q.y + 0.14) / 0.32) ** 2
-        return H.p((q.x, q.y, 0.24 + 0.36 * math.sqrt(max(0.0, u))))
-    c.lay('mouth', INK, 400, voxel=0.007)
-    sm = []
-    for k in range(15):
-        a = math.radians(200 + 140 * k / 14)
-        sm.append(snout_z(*H.p((0.3 * math.cos(a), -0.06 + 0.17 * math.sin(a), 0))[:2]))
-    c.tube(sm, 0.024, rseg=8)
-    c.lay('teeth', WHITE, 400, voxel=0.007)
-    for k in (3, 5, 9, 11):
-        q = Vector(sm[k])
-        c.blob(tuple(q + Vector((0, -0.035, -0.005))), (0.03, 0.04, 0.025), group='t%d' % k)
+        c.capsule(B.p((s * 0.3, 1.1, 0.24)), B.p((s * 0.33, 0.98, 0.46)), 0.08, r2=0.07, group='arm' + n)
+        c.blob(B.p((s * 0.32, 0.98, 0.5)), (0.075, 0.07, 0.075), group='arm' + n)
+    # a big round-cheeked head with a broad soft snout
+    c.blob(H.p((0, 0.1, -0.06)), (0.5, 0.45, 0.46), group='head')
+    c.blob(H.p((0, -0.13, 0.24)), (0.46, 0.27, 0.33), group='head')
+    for s in (-1, 1):
+        c.blob(H.p((s * 0.14, 0.02, 0.5)), (0.075, 0.05, 0.06), group='head')
+    c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.14, 0.03, 0.57)), (0.03, 0.025, 0.05), LEAF, rot=H.rot()))
+    # plates: rounded leaf shapes standing in one row from the brow to the tip of the tail
+    c.lay('plates', ORANGE, 1500)
+    R = [H.p((0, 0.52, 0.02)), H.p((0, 0.46, -0.3)), B.p((0, 1.5, -0.32)), B.p((0, 1.2, -0.44)), B.p((0, 0.94, -0.62)), B.p((0, 0.68, -0.9)), B.p((0.03, 0.44, -1.2))]
+    up = [(0, 1, 0.05), (0, 0.75, -0.65), (0, 0.4, -0.9), (0, 0.35, -0.95), (0, 0.6, -0.8), (0, 0.8, -0.6), (0, 0.9, -0.4)]
+    for i, (q, u) in enumerate(zip(R, up)):
+        F = H if i < 2 else B
+        Y = Vector(F.d(u)).normalized()
+        X = Vector(F.d((1, 0, 0))).cross(Y).normalized()
+        sc = (0.8, 1.0, 1.12, 1.1, 1.0, 0.82, 0.64)[i]
+        leaf = [(-0.15, -0.08), (-0.19, 0.06), (-0.1, 0.2), (0.0, 0.27), (0.1, 0.2), (0.19, 0.06), (0.15, -0.08)]
+        c.plate([(x * sc, y * sc) for x, y in leaf], q, X, Y, 0.12, puff=0.25)
+    line = smile(c, H, W=0.3, y=-0.14, dip=0.12, r=0.024)
+    c.lay('teeth', WHITE, 460, voxel=0.007)
+    def teeth():
+        for k in (3, 5, 11, 13):
+            c.blob(tuple(line[k] + Vector((0, -0.035, 0))), (0.036, 0.048, 0.03), group='t%d' % k)
+    c.lazy['teeth'] = teeth
     c.layer('skin')
-    c.decal('tummy', (0, 0.86), (0.34, 0.46, 0.3), YELLOW)
-    c.paint_fn(lambda p, n: c.owner(p) == 'head' and p.y < HY - 0.28 and p.z > 0.2, YELLOW)
-    c.paint_group([g for g in ('clawL-1', 'clawL0', 'clawL1', 'clawR-1', 'clawR0', 'clawR1')], CREAM)
-    c.rigid['mouth'] = 'head'
-    c.rigid['teeth'] = 'head'
-    c.rigid['plates'] = 'body'
-    c.neck = (1.18, 1.32)
-    c.bone('body', (0, 0.2, 0), (0, 1.2, 0))
-    c.bone('head', (0, 1.26, 0.14), (0, 2.3, 0.14), parent='body', region=lambda q: q.y > 1.22 and not (c._cur == 'plates' and q.y < 1.62))
+    c.paint_fn(lambda p, n: c.owner(p) == 'main' and (lambda q: q.z > 0.0 and (q.x / 0.3) ** 2 + ((q.y - 0.82) / 0.52) ** 2 < 1)(B.local(p)), YELLOW)
+    c.paint_fn(lambda p, n: c.owner(p) == 'head' and (lambda q: q.y < -0.29 + 0.0 * q.x and q.z > -0.1)(H.local(p)), YELLOW)
+    c.paint_group(['clawL-1', 'clawL0', 'clawL1', 'clawR-1', 'clawR0', 'clawR1'], CREAM)
+    for i, (y, z, r) in enumerate(((0.98, -0.2, 0.085), (0.78, -0.38, 0.1), (0.62, -0.1, 0.07), (0.5, -0.7, 0.075), (0.34, -0.98, 0.055))):
+        for s in (-1, 1):                                       # a few darker spots on each flank
+            q = B.p((s * 0.9, y, z)); d = B.d((-s, 0, 0))
+            c.paints.append(('decal', dict(xy=(q[0], q[1]), size=Vector((r, r, r)), z_from=q[2], dir=Vector(d)), hexcol(dark(GREEN, 0.2))))
+    c.neck = (99, 99)
+    c.bone('body', (0.12, 0.2, 0), (0.12, 1.2, 0))
+    c.bone('head', (H.o.x, 1.28, H.o.z), (H.o.x, 2.3, H.o.z), parent='body', region=lambda q: q.y > 1.26 and (Vector(q) - H.o).length < (0.62 if c._cur == 'plates' else 0.9))
     for s, n in ((-1, 'L'), (1, 'R')):
-        c.bone('arm.' + n, (s * 0.3, 1.12, 0.28), (s * 0.37, 0.96, 0.5), parent='body', group='arm' + n)
-    c.chain('tail', tail, 'body', group='tail', region=lambda q: q.z < -0.3)
-    c.face(center=H.p((0, 0.12, 0)), radius=0.52, faceScale=FACE_S, eyeSize=EYE, mouth=0)
+        c.bone('arm.' + n, B.p((s * 0.3, 1.1, 0.24)), B.p((s * 0.32, 0.97, 0.52)), parent='body', group='arm' + n)
+    c.chain('tail', tail, 'body', region=lambda q: B.local(q).z < -0.42 and q.y < 0.95)
+    c.rigid['teeth'] = 'head'
+    c.face(center=H.p((0, 0.14, 0)), radius=0.5, faceScale=FACE_S, eyeSize=EYE, mouth=0, yaw=H.yaw)
     c.build()
 
 
