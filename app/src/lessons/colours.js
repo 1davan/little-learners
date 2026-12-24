@@ -301,9 +301,9 @@ export default class ColoursLesson extends Lesson {
     const f = this.friend;
     const sn = FRIEND_SND[kind]; sn && sfx[sn] && sfx[sn]();
     // wind-up lean, then throw (arms forward no further than 1.2 rad: no armpit creases)
-    const a = f.userData.arms;
-    await this.s.anim(0.15, (_, p) => { f.rotation.z = -0.2 * p; if (a) a.forEach((x) => (x.rotation.x = -1.2 * p)); }, Ease.inOut);
-    this.s.anim(0.3, (_, p) => { f.rotation.z = -0.2 + 0.3 * p; if (a) a.forEach((x) => (x.rotation.x = -1.2 + 1.2 * p)); }).then(() => this.s.tween(f.rotation, { z: 0 }, 0.3));
+    const a = f.userData.arms, ax = a && a.map((x) => x.rotation.x); // swing from the resting angle, whatever it is
+    await this.s.anim(0.15, (_, p) => { f.rotation.z = -0.2 * p; if (a) a.forEach((x, i) => (x.rotation.x = ax[i] - 1.2 * p)); }, Ease.inOut);
+    this.s.anim(0.3, (_, p) => { f.rotation.z = -0.2 + 0.3 * p; if (a) a.forEach((x, i) => (x.rotation.x = ax[i] - 1.2 + 1.2 * p)); }).then(() => this.s.tween(f.rotation, { z: 0 }, 0.3));
     await this.physArrive(item, new T.Vector3(this.friendAt.x - 0.6, 1.1, this.friendAt.z), { time: 0.45, arc: 1.1 });
     // it stays to watch from its corner, hops once when the item lands in its container, and leaves after the round
   }

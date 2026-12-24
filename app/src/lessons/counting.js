@@ -109,9 +109,6 @@ export default class CountingLesson extends Lesson {
     calmBackdrop(this.meadow, { hide: (o) => (isTree(o) && (Math.abs(o.position.x) < 10 || o.position.z > -12)) || (o.userData.flower && o.position.z > -6 && Math.abs(o.position.x) < 9) || (Math.abs(o.position.x) > 8.5 && o.position.z > -9) });
     this.pip.position.set(-6.5, 0, -2);
     frame(...CAMS.other);
-    // the bear's rest pose holds its arms straight out (it read as a T-pose): let them hang
-    const arms = this.hog.userData.arms;
-    if (this.theme.eater === 'bear' && arms && arms.length === 2) { arms[0].rotation.z = -0.9; arms[1].rotation.z = 0.9; }
     this.tray = makeTray(this, this.totalRounds, SHELF, { style: 'shelf', spacing: 1.3, fit: 1.25 });
     for (const sx of [-1, 1]) {
       const post = mesh(geo.box(0.26, SHELF[1] + 0.36, 0.26), 0xa86f3c, { outline: 0.02 });
