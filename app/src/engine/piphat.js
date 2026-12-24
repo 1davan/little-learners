@@ -1,8 +1,8 @@
 // Pip's hats: what Pip wears in each world and level look, fitted to the Blender Pip's head and riding the head bone
 // (so they turn and nod with it). Used by the home pages and every lesson, so Pip dresses the same in both.
-// Pip's head (head-bone space): an egg 0.80 wide (x), 0.70 deep (z), top at y 0.75; at y 0.3 it is 0.74 x 0.64.
+// Pip's head (head-bone space): an egg 0.80 wide (x), 0.70 deep (z), top at y 0.72; at y 0.3 it is 0.74 x 0.64.
 // Each hat's opening is wider than the head where it sits, so nothing pokes through; the sprout tuft folds away
-// under hats that cover the crown.
+// under hats that cover the crown (it stands up through the leaf wreath, which is open).
 //
 // Also home of staticProp(): a Blender prop as plain static meshes (no skeleton, no idle sway, no per-frame cost).
 import * as T from '../three.js';
@@ -47,7 +47,7 @@ const FIT = {
   beanie: { model: 'prop_icon_hat_beanie', pos: [0, 0.3, -0.03], rot: [-0.12, 0, 0.05], scale: [1.86, 1.4, 1.7], tuck: true, tint: 0x7b9bff },
   nightcap: { model: 'prop_icon_hat_nightcap', pos: [0, 0.3, -0.03], rot: [-0.12, 0, 0.05], scale: [1.86, 1.4, 1.7], tuck: true, tint: 0x7b9bff },
   rainhat: { model: 'prop_pip_rainhat', pos: [0, 0.35, -0.03], rot: [-0.26, 0, 0.06], scale: 1, tuck: true },
-  leaves: { model: 'prop_icon_hat_leaves', pos: [0, 0.5, -0.05], rot: [-0.12, 0, 0.04], scale: 1.55, tuck: true },
+  leaves: { model: 'prop_icon_hat_leaves', pos: [0, 0.4, -0.02], rot: [-0.1, 0, 0.05], scale: [1.64, 1.5, 1.46], tuck: false },
   flower: { model: 'prop_icon_hat_flower', pos: [0.4, 0.55, 0.22], rot: [0.1, 0.35, -0.55], scale: 1.0, tuck: false },
 };
 
