@@ -31,7 +31,7 @@ let greeted = false;
 const CAM = { pos: new T.Vector3(0, 14.2, 20.4), look: new T.Vector3(0, 0.6, -1.9) };
 // island centres (x, z) and radius, in play order: a zig-zag path from left to right
 const SPOTS = [[-9.3, 2.2, 3.3], [-4.9, -6.4, 3.2], [0, 1.9, 3.3], [4.9, -6.4, 3.2], [9.3, 2.2, 3.3]];
-const HALF_W = 13.5; // the map's half width that must fit on screen (the camera backs off on narrow screens)
+const HALF_W = 15.7; // half the width that must fit on screen at the middle of the map (the camera backs off on narrow screens)
 const OVAL = 0.86; // the island model is a little oval (z radius = 0.86 x)
 const RISE = 0.85; // island top above the water
 const LAND_K = 1.3; // the landmarks are drawn for a smaller island; this is how much bigger they stand
@@ -94,7 +94,7 @@ function buildLand(g, level) {
   if (crane) {
     crane.scale.setScalar(0.5); crane.position.set(-0.9, 0, -0.85); g.add(crane);
     g.userData.crane = crane;
-    if (level === 2) { const l = glow(0xff3a3a, 1.2, 0.8); l.position.set(-0.9, 3.95, -0.85); g.add(l); g.userData.lamp = l; }
+    if (level === 2) { const l = glow(0xff3a3a, 1.2, 0.8); l.position.set(-0.9, 3.72, -0.85); g.add(l); g.userData.lamp = l; }
   }
   const pile = scProp('prop_sandpile', { shells: {}, handle: {}, blade: {} }, { ink: 0.022 });
   if (pile) { pile.scale.setScalar(0.62); pile.position.set(1.45, 0, -0.6); g.add(pile); }
