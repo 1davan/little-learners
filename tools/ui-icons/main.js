@@ -2,6 +2,10 @@
 // button looks the same on every computer (no emoji). Writes app/assets/ui/*.webp. Re-run after a model changes.
 // usage: UD=$(mktemp -d) tools/slot.sh ./node_modules/.bin/electron tools/ui-icons/main.js [name ...]
 const { app, BrowserWindow, protocol, net } = require('electron');
+// Runs unseen, like tools/snap.js: no window, no Dock icon, and a crash prints and quits.
+const die = (e) => { console.error('ICONS FAILED:', e && e.stack || e); app.exit(1); };
+process.on('uncaughtException', die); process.on('unhandledRejection', die);
+if (process.platform === 'darwin') { try { app.setActivationPolicy('accessory'); app.dock.hide(); } catch (e) { /* older electron */ } }
 const { pathToFileURL } = require('url');
 const path = require('path');
 const fs = require('fs');
@@ -14,7 +18,7 @@ app.whenReady().then(async () => {
     const f = path.join(APP, decodeURIComponent(new URL(req.url).pathname));
     return net.fetch(pathToFileURL(f).toString()).catch(() => new Response('missing', { status: 404 }));
   });
-  const win = new BrowserWindow({ width: 900, height: 600, webPreferences: { backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: 900, height: 600, show: false, focusable: false, skipTaskbar: true, webPreferences: { backgroundThrottling: false } });
   win.webContents.on('console-message', (_e, lvl, msg) => { if (lvl >= 2) console.log(msg); });
   await win.loadURL('app://local/index.html');
   await win.webContents.executeJavaScript("new Promise((r) => { const i = setInterval(() => { if (window.__ll?.current && !document.getElementById('boot')) { clearInterval(i); r(1); } }, 100); })");
