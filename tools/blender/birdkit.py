@@ -19,6 +19,17 @@ from mathutils import Vector, Matrix
 from lib import Creature, G, hexcol, OUT_DIR
 
 TAU = math.pi * 2
+MOUTH = 0xb5383c         # the inside of an open beak
+
+
+def upper(col):
+    """Loft colour for an upper beak: painted `col`, dark on the flat roof of the mouth (seen only when open)."""
+    return lambda t, an, p: MOUTH if math.sin(an) < -0.3 and t > 0.05 else col
+
+
+def lower(col):
+    """The same for a lower beak: `col` outside, the mouth's colour on the flat top."""
+    return lambda t, an, p: MOUTH if math.sin(an) > 0.3 and t > 0.05 else col
 
 
 def V(*a):
@@ -205,6 +216,11 @@ class Bird(Creature):
     def ball(self, pos, size, bone, col, rings=9, seg=16, up=(0, 1, 0), dir=(0, 0, 1)):
         d = V(dir).normalized()
         self.loft([V(pos) - d * size[2], V(pos), V(pos) + d * size[2]], [size[0]] * 3, [size[1]] * 3, up, bone, col, a=0.5, b=0.5, rings=rings, seg=seg)
+
+    def jaw(self, hinge, parent='head'):
+        """The 'beak' bone: owns only the lower beak, hinged at the corners of the mouth. It points straight up like the
+        head bone, so at rest its rotation is zero and in game rotation.x = +0.1 .. +0.5 opens the beak."""
+        self.bone('beak', hinge, (hinge[0], hinge[1] + 0.15, hinge[2]), parent=parent, group='none')
 
     def toes(self, ankle, foot, bone, col, r=0.06, length=0.24, spread=36, toe_in=0, shin=0.055, back=0.0, web=None, sole=0.006):
         """A shin and a three-toed foot planted on y = 0. ankle: top of the shin, foot: where the toes meet."""

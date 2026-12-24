@@ -1,6 +1,6 @@
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from birdkit import Bird, V, TAU
+from birdkit import Bird, V, TAU, upper, lower
 
 # A friendly herring gull: sleek white head and breast in one line, a long yellow hooked bill with the red spot, soft
 # grey wings with black tips crossing over a white fanned tail, and pink-orange webbed feet on real legs.
@@ -39,14 +39,14 @@ for k in (-1, 1, 0):
     R = V(k * 0.05, 0.71 + 0.012 * (1 - abs(k)), -0.46)
     c.loft([R, R + d * 0.24, R + d * 0.46], [0.08, 0.105, 0.09], [0.035, 0.03, 0.022], (0, 1, 0), 'tail.1', WHITE, a=0.15, b=0.34, rings=9, seg=12)
 
-# ---- bill: long, deep, hooked, with the red spot under the tip ----
+# ---- bill: long and deep, the upper half hooked over the lower, which carries the red spot ----
 B0 = V(0, HY - 0.06, HZ + 0.34)
-def bill(t, an, p):
-    if 0.5 < t < 0.78 and math.sin(an) < -0.25:
-        return SPOT
-    return BEAK if math.sin(an) > -0.25 else BEAK_D
-c.loft([B0, B0 + V(0, -0.01, 0.2), B0 + V(0, -0.045, 0.33), B0 + V(0, -0.115, 0.4)], [0.12, 0.085, 0.066, 0.035], [0.1, 0.075, 0.07, 0.04], (0, 1, 0), 'head', bill,
-       h2=[0.1, 0.085, 0.08, 0.035], a=0.08, b=0.32, rings=15, seg=16)
+smile = lambda p: (p.x, p.y + 3.0 * p.x * p.x * max(0, min(1, 1 - (p.y - B0.y) / 0.1)), p.z)
+c.loft([B0, B0 + V(0, -0.008, 0.2), B0 + V(0, -0.035, 0.33), B0 + V(0, -0.115, 0.4)], [0.13, 0.092, 0.068, 0.034], [0.105, 0.08, 0.072, 0.036], (0, 1, 0), 'head', upper(BEAK),
+       h2=[0.02, 0.02, 0.03, 0.03], a=0.08, b=0.32, rings=14, seg=18, warp=smile)
+spot = lambda t, an, p: SPOT if 0.55 < t < 0.9 and math.sin(an) < 0.1 else lower(BEAK_D)(t, an, p)
+c.loft([B0 + V(0, -0.012, 0), B0 + V(0, -0.02, 0.17), B0 + V(0, -0.045, 0.32)], [0.105, 0.078, 0.045], [0.02] * 3, (0, 1, 0), 'beak', spot,
+       h2=[0.085, 0.075, 0.045], a=0.08, b=0.35, rings=11, seg=16, warp=smile)
 
 # ---- wings: grey shoulder and secondaries, long black-tipped primaries crossing over the tail ----
 WROOT = lambda s: (s * 0.38, 0.98, 0.02)
@@ -80,6 +80,7 @@ WING_ROLL = 43.5
 c.neck = (0.8, 1.12)       # the whole throat shares the turn, so no crease opens under the chin
 c.bone('body', (0, 0.2, 0), (0, 0.95, 0), group='main')
 c.bone('head', (0, 0.98, HZ), (0, 1.7, HZ), parent='body', region=lambda p: p.y > 0.8, group='main')
+c.jaw((0, B0.y + 0.03, B0.z + 0.06))
 for s, side in ((-1, 'L'), (1, 'R')):
     c.bone('wing.' + side, WROOT(s), WTIP(s), parent='body', roll=-WING_ROLL * s, group='none')
     c.bone('leg.' + side, (s * 0.16, 0.36, 0.0), (s * 0.17, 0.04, 0.12), parent='body', group='none')

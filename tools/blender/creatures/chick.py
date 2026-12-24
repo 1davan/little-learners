@@ -1,6 +1,6 @@
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from birdkit import Bird, V, TAU
+from birdkit import Bird, V, TAU, upper, lower
 
 # Baby chick (hides in the Peekaboo pots): one fluffy lemon ball with a big face, a spray of three down feathers on
 # top, stubby two-feather wings, a tiny beak and little orange feet. Paler and rounder than Pip, with no curl, so the
@@ -33,8 +33,8 @@ c.mirror(lambda s: c.spot(s * 0.43 * S, 0.79 * S, 0.09 * S, 0.064 * S, BLUSH, 'b
 # ---------- beak ----------
 BY = 0.82
 smile = lambda p: (p[0], p[1] + 2.8 / S * p[0] * p[0] * max(0, min(1, 1 - (p[1] / S - BY) / 0.1)), p[2])
-loft([(0, BY, 0.55), (0, BY, 0.73), (0, BY - 0.03, 0.845)], [0.15, 0.12, 0.05], [0.11, 0.09, 0.04], (0, 1, 0), 'body', BEAK, h2=[0.015] * 3, a=0.1, b=0.42, rings=9, seg=16, warp=smile)
-loft([(0, BY - 0.01, 0.55), (0, BY - 0.014, 0.7), (0, BY - 0.028, 0.795)], [0.11, 0.09, 0.04], [0.015] * 3, (0, 1, 0), 'body', BEAK_D, h2=[0.062, 0.05, 0.025], a=0.1, b=0.42, rings=7, seg=12, warp=smile)
+loft([(0, BY, 0.55), (0, BY, 0.73), (0, BY - 0.03, 0.845)], [0.15, 0.12, 0.05], [0.11, 0.09, 0.04], (0, 1, 0), 'body', upper(BEAK), h2=[0.015] * 3, a=0.1, b=0.42, rings=9, seg=16, warp=smile)
+loft([(0, BY - 0.01, 0.55), (0, BY - 0.014, 0.7), (0, BY - 0.028, 0.815)], [0.13, 0.108, 0.048], [0.015] * 3, (0, 1, 0), 'beak', lower(BEAK_D), h2=[0.062, 0.05, 0.025], a=0.1, b=0.42, rings=7, seg=12, warp=smile)
 
 # ---------- down on top: three soft wisps, fanned ----------
 TOP = 1.52
@@ -73,6 +73,7 @@ for s in (-1, 1):
 
 # ---------- rig ----------
 c.bone('body', v(0, 0.2, 0), v(0, 0.9, 0), group='main')
+c.jaw(v(0, BY + 0.03, 0.72), parent='body')       # well forward: the round body bulges out below the beak
 c.chain('tuft', [v(0, 1.42, 0), v(0, 1.62, -0.02), v(0.04, 1.78, 0.02)], 'body', group='none')
 c.bone('tail.1', v(0, 0.58, -0.44), v(0, 0.88, -0.73), parent='body', group='none')
 for s in (-1, 1):

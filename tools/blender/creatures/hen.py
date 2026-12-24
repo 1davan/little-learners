@@ -1,6 +1,6 @@
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from birdkit import Bird, V, TAU
+from birdkit import Bird, V, TAU, upper, lower
 
 # Mother hen: a round head on a big plump caramel body, a speckled cream bib, a red comb and wattles,
 # big folded wings with brown flight feathers, a proud five-feather fan of a tail and chunky three-toed feet.
@@ -50,9 +50,9 @@ for k, (off, h, r) in enumerate(((-1, 0.17, 0.1), (1, 0.17, 0.1), (0, 0.26, 0.11
 # ---- beak: chunky cone, seam curled up at the corners; two wattle drops below ----
 BY, BZ = HY - 0.09, HZ + 0.4
 smile = lambda p: (p.x, p.y + 2.6 * p.x * p.x * max(0, min(1, 1 - (p.y - BY) / 0.12)), p.z)
-c.loft([(0, BY, BZ), (0, BY, BZ + 0.15), (0, BY - 0.045, BZ + 0.29)], [0.165, 0.13, 0.05], [0.135, 0.11, 0.045], (0, 1, 0), 'head', BEAK,
+c.loft([(0, BY, BZ), (0, BY, BZ + 0.15), (0, BY - 0.045, BZ + 0.29)], [0.165, 0.13, 0.05], [0.135, 0.11, 0.045], (0, 1, 0), 'head', upper(BEAK),
        h2=[0.02] * 3, a=0.1, b=0.4, rings=10, seg=18, warp=smile)
-c.loft([(0, BY - 0.012, BZ), (0, BY - 0.018, BZ + 0.11), (0, BY - 0.04, BZ + 0.21)], [0.12, 0.095, 0.04], [0.02] * 3, (0, 1, 0), 'head', BEAK_LO,
+c.loft([(0, BY - 0.012, BZ), (0, BY - 0.018, BZ + 0.11), (0, BY - 0.04, BZ + 0.21)], [0.12, 0.095, 0.04], [0.02] * 3, (0, 1, 0), 'beak', lower(BEAK_LO),
        h2=[0.075, 0.065, 0.03], a=0.1, b=0.4, rings=8, seg=14, warp=smile)
 for s in (-1, 1):
     c.loft([(s * 0.05, BY - 0.05, BZ + 0.03), (s * 0.07, BY - 0.16, BZ + 0.075), (s * 0.075, BY - 0.26, BZ + 0.075)], [0.04, 0.066, 0.076], [0.035, 0.05, 0.055], (0, 0.2, 1),
@@ -98,6 +98,7 @@ c.neck = (9, 10)
 c.bone('body', (0, 0.3, 0), (0, 1.25, 0))
 c.group_rules['body'] = ['main']
 c.bone('head', (0, HY, HZ), (0, HY + 0.9, HZ), parent='body', group='head')
+c.jaw((0, BY + 0.03, BZ + 0.05))
 c.chain('comb', [(0, TOP - 0.1, HZ), (0, TOP + 0.1, HZ), (0, TOP + 0.3, HZ)], 'head', group='none')
 c.bone('wattle.1', (0, BY - 0.06, BZ + 0.04), (0, BY - 0.42, BZ + 0.06), parent='head', group='none')
 c.chain('tail', [(0, 1.0, -0.5), (0, 1.38, -0.7), (0, 1.8, -0.84)], 'body', group='none')

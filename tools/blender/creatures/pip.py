@@ -1,6 +1,6 @@
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from birdkit import Bird, V
+from birdkit import Bird, V, upper, lower
 
 # Pip the chick: the narrator and mascot, in every game. A big round golden head sitting on a small plump body, a
 # crest of three feathers that curls forward (nobody else in the cast has it), layered feather wings, a smiling
@@ -40,10 +40,10 @@ c.layer('skin')
 # ---------- beak: upper and lower, the seam curled up into a smile ----------
 BY = 1.46
 smile = lambda p: (p.x, p.y + 2.6 * p.x * p.x * max(0, min(1, 1 - (p.y - BY) / 0.13)), p.z)   # the seam curls, the top stays round
-c.loft([(0, BY + 0.005, 0.56), (0, BY + 0.0, 0.7), (0, BY - 0.03, 0.815)], [0.18, 0.145, 0.055], [0.125, 0.1, 0.045], (0, 1, 0), 'head', BEAK,
+c.loft([(0, BY + 0.005, 0.56), (0, BY + 0.0, 0.7), (0, BY - 0.03, 0.815)], [0.18, 0.145, 0.055], [0.125, 0.1, 0.045], (0, 1, 0), 'head', upper(BEAK),
        h2=[0.02, 0.02, 0.02], a=0.1, b=0.4, rings=10, seg=18, warp=smile)
-c.loft([(0, BY - 0.012, 0.56), (0, BY - 0.018, 0.67), (0, BY - 0.035, 0.765)], [0.125, 0.1, 0.045], [0.02] * 3, (0, 1, 0), 'head', BEAK_D,
-       h2=[0.085, 0.07, 0.03], a=0.1, b=0.4, rings=8, seg=16, warp=smile)
+c.loft([(0, BY - 0.012, 0.56), (0, BY - 0.02, 0.69), (0, BY - 0.035, 0.795)], [0.155, 0.128, 0.055], [0.02] * 3, (0, 1, 0), 'beak', lower(BEAK_D),
+       h2=[0.09, 0.08, 0.04], a=0.1, b=0.4, rings=8, seg=16, warp=smile)
 
 # ---------- crest: three feathers, the big one curling forward ----------
 TOP = HY + 0.7
@@ -90,6 +90,7 @@ c.bone('body', (0, 0.15, 0), (0, 1.1, 0))
 c.group_rules['body'] = ['main']
 c.bone('head', (0, HY, 0), (0, 2.3, 0), parent='body')
 c.group_rules['head'] = ['head']
+c.jaw((0, BY + 0.03, 0.62))
 c.chain('tuft', [(0, TOP - 0.12, -0.04), (0, TOP + 0.14, -0.08), (0.02, TOP + 0.26, 0.15)], 'head', group='none')
 c.bone('tail.1', (0, 0.56, -0.42), (0, 0.92, -0.78), parent='body', group='none')
 for s in (-1, 1):
