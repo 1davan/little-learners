@@ -1,24 +1,23 @@
 // Home: one page per world (meadow, beach…) with its 3–5 big, bouncy game objects. Tap one to play; swipe for the next
-// world, or tap 🗺️ for the world map (worldmap.js), which the app opens on.
+// world, or tap the island button for the world map (worldmap.js), which the app opens on.
 // Every icon, pedestal, level hat and sticker crown is a Blender model (tools/blender/creatures/prop_icon_*.py, plus the
 // shared creatures and props); the old code-built shapes stay only as fallbacks for when a model isn't built.
 import * as T from './three.js';
-import { scene, onFrame, camera, getLook, CAM_HOME, setSky, project } from './engine/stage.js';
+import { scene, onFrame, camera, getLook, CAM_HOME, setSky } from './engine/stage.js';
 import { scope, Ease } from './engine/tween.js';
 import { input } from './engine/input.js';
 import { speech } from './engine/speech.js';
 import { sfx, setAmbience } from './engine/audio.js';
-import { fx } from './engine/fx.js';
 import { store } from './engine/store.js';
-import { mesh, geo, toon, basic, disposeTree, ink } from './engine/toon.js';
-import { C, makePip, makeAnimal, makeFace, hop, dance, breathe, popIn } from './engine/actors.js';
-import { makeScenery, makeTree, animateScenery, makeStarfish, makePumpkin, makeLantern, glow } from './engine/scenery.js';
+import { mesh, geo, toon, basic, disposeTree } from './engine/toon.js';
+import { C, makePip, makeAnimal, makeFace, hop, dance, breathe } from './engine/actors.js';
+import { makeScenery, makeTree, animateScenery, makePumpkin, makeLantern, glow } from './engine/scenery.js';
 import { theme } from './engine/theme.js';
 import { physics } from './engine/physics.js';
-import { renderShelf, checkSleepy, setPageHandler, renderPages, setLevelHandler, setUiWorld, setJumpHandler, showPhoto, flyPhoto } from './engine/ui.js';
+import { renderShelf, checkSleepy, setPageHandler, renderPages, setLevelHandler, setUiWorld, setJumpHandler, flyPhoto, shelfItem, nextWash, cloudOver, cloudAway } from './engine/ui.js';
 import { WORLDS } from './lessons/meta.js';
 import { makeCreature, hasCreature, garmentProp } from './engine/creature.js';
-import { propModel, propAnchor } from './engine/prop-models.js';
+import { propModel } from './engine/prop-models.js';
 import { staticProp, dressPip } from './engine/piphat.js';
 import { makeFarmAnimal, makeCarrot, makeDrum, makePot, makeChick } from './engine/farm.js';
 import { makeCrab, makeBucket, makeBeachBall, makeShell } from './engine/beach.js';
@@ -342,7 +341,8 @@ function iconWords() {
   if (a) { a.position.set(0.72, 0, 0.3); a.rotation.y = -0.3; g.add(a); }
   return g;
 }
-const ICONS = { colours: iconColours, counting: iconCounting, shapes: iconShapes, feelings: iconFeelings, sizes: iconSizes,
+// (exported for tools/ui-icons, which photographs these toys for the stickers and buttons)
+export const ICONS = { colours: iconColours, counting: iconCounting, shapes: iconShapes, feelings: iconFeelings, sizes: iconSizes,
   patterns: iconPatterns, where: iconWhere, more: iconMore, body: iconBody, puzzles: iconPuzzles,
   moo: iconMoo, share: iconShare, band: iconBand, pots: iconPots, story: iconStory, dress: iconDress, myday: iconMyday, snack: iconSnack, cook: iconCook, candy: iconCandy, bricks: iconBricks, blocks: iconBlocks, sink: iconSink, balance: makeBalanceIcon, roll: makeRollIcon, letters: iconLetters, words: iconWords, paint: iconPaint };
 // Where the games stand, by how many a world has: spread across the stage in a gentle arc (the middle one a little
@@ -363,7 +363,9 @@ const PED_TOP = 0.22; // icons stand on top of their pedestal
 const GREETING = { meadow: 'The meadow! Tap a game!', beach: 'The beach! Tap a game!', farm: 'The farm! Tap a game!', dressup: 'Home sweet home! Tap a game!', build: 'The building site! Tap a game!' };
 const CENTER_Y = { colours: 1, counting: 1.8, shapes: 1.1, feelings: 1.7, sizes: 1.1, patterns: 0.8, where: 1.0, more: 0.5, body: 1.2, moo: 1.4, share: 1.0, band: 0.6, pots: 0.8, story: 1.0, dress: 1.3, myday: 1.0, snack: 0.5, cook: 0.75, candy: 0.9, bricks: 1.2, blocks: 0.9, sink: 0.7, balance: 0.9, roll: 0.9, puzzles: 0.9, letters: 0.85, words: 0.9, paint: 0.8 };
 
-// Gold sticker crown (3+ stickers): band radius ~0.42, base at y 0.
+// Gold crown for a game with 3+ stickers: a little prize resting on the front of its pedestal (never on anyone's
+// head, where it hid faces and fought with the season's hats). Band radius ~0.42, base at y 0.
+const CROWN_AT = [0.66, 0, 0.92], CROWN_K = 0.5;
 function makeCrown() {
   const m = staticProp('prop_icon_crown');
   if (m) return m;
@@ -552,16 +554,6 @@ function addHat(o, world, level, col, size = 1, wearer = o, drop = 0, customTop 
   return hat;
 }
 
-// The sticker crown: on top of the level hat, else on the wearer's head (or the toy's top), riding with it.
-function addCrown(o, hat, wearer, id) {
-  const crown = makeCrown();
-  if (hat) { crown.position.y = hat.userData.top - 0.05; crown.scale.setScalar(0.85); hat.add(crown); return crown; }
-  const top = (HEAD_TOP[id] && HEAD_TOP[id](wearer)) || headTop(wearer) || topOf(wearer);
-  if (HAT_DROP[id]) top.y -= HAT_DROP[id] * (top.y - wearer.getWorldPosition(new T.Vector3()).y);
-  perch(mountOf(wearer), crown, top.add(new T.Vector3(0, -0.07, 0)), 1, o);
-  return crown;
-}
-
 // The soft toy pedestal under each game, in the game's colour.
 function makePedestal(col) {
   const p = staticProp('prop_icon_pedestal', { tint: col, layerTint: { piping: lerpHex(col, 0xffffff, 0.75) } });
@@ -632,29 +624,6 @@ function decoratePedestal(parent, world, level, col, x, z, i, k = 1) {
   return { out, anim: null };
 }
 
-// The creation gallery (docs/SATISFACTION.md E4): the latest finale photo of a game, in a small standing picture
-// frame on the grass at the front-right of its pedestal. Built around a bottom pivot, leaning back a little.
-const PHOTO_W = 1.0, PHOTO_H = 0.75;
-function makePhotoFrame(url) {
-  const g = new T.Group();
-  const lean = new T.Group();
-  lean.rotation.x = -0.2; // top leans away from the camera, like a frame on its stand
-  const board = new T.Group();
-  board.position.y = (PHOTO_H + 0.18) / 2 + 0.02;
-  const frame = mesh(geo.box(PHOTO_W + 0.18, PHOTO_H + 0.18, 0.07), 0xfff8ec, { outline: 0.03 });
-  const tex = new T.TextureLoader().load(url);
-  tex.colorSpace = T.SRGBColorSpace;
-  const pic = new T.Mesh(new T.PlaneGeometry(PHOTO_W, PHOTO_H), new T.MeshBasicMaterial({ map: tex, fog: false }));
-  pic.position.z = 0.04;
-  board.add(frame, pic);
-  lean.add(board);
-  const strut = mesh(geo.box(0.07, 0.62, 0.05), 0xc98b4f, { outline: 0.015 });
-  strut.position.set(0, 0.3, -0.16); strut.rotation.x = 0.42;
-  g.add(lean, strut);
-  g.userData.board = board;
-  return g;
-}
-
 export class Home {
   constructor(router, opts = {}) {
     this.router = router;
@@ -663,6 +632,7 @@ export class Home {
     this.s = scope();
     this.offs = [];
     this.idle = 0;
+    this.nextHop = 2.5; this.hopper = 0;
     this.dead = false;
     this.decoAnims = [];
   }
@@ -694,7 +664,7 @@ export class Home {
       if (th.tint) tintObject(o, th.tint);
       o.updateMatrixWorld(true);
       const wearer = HAT_ON[l.id] ? HAT_ON[l.id](o) : null;
-      const hat = wearer ? addHat(o, this.world.id, this.level, new T.Color(l.color).getHex(), HAT_SIZE[l.id] || 1, wearer, HAT_DROP[l.id] || 0, HEAD_TOP[l.id]) : null;
+      if (wearer) addHat(o, this.world.id, this.level, new T.Color(l.color).getHex(), HAT_SIZE[l.id] || 1, wearer, HAT_DROP[l.id] || 0, HEAD_TOP[l.id]);
       this.root.add(o);
       // a soft toy pedestal in the lesson colour so each target reads as one big button
       const pedCol = th.tint ? lerpHex(new T.Color(l.color).getHex(), th.tint[0], th.tint[1]) : new T.Color(l.color).getHex();
@@ -705,27 +675,13 @@ export class Home {
       this.root.add(ped);
       const deco = decoratePedestal(this.root, this.world.id, this.level, new T.Color(l.color).getHex(), x, z, i, pedK);
       if (deco.anim) this.decoAnims.push(deco.anim);
-      if (store.stickers(l.id) >= 3) addCrown(o, hat, wearer || o, l.id);
-      input.addTap(o, { radius: 1.45 * big, offset: new T.Vector3(0, (CENTER_Y[l.id] ?? 1) * big, 0), onTap: () => this.pick(o), onRelease: true });
-      // the latest thing the child made in this game, framed beside its pedestal (tap: see it big)
-      const url = store.latestCreation(l.id);
-      if (url) {
-        const fr = makePhotoFrame(url);
-        const k = 0.74 * pedK;
-        fr.scale.setScalar(k);
-        fr.userData.baseScale = k;
-        fr.position.set(x + 0.95 * pedK, 0, z + 2.1 * pedK); // on the grass, clear of the pedestal's rim
-        fr.rotation.y = -0.12 - x * 0.025;
-        this.root.add(fr);
-        const show = () => {
-          if (this.picking) return;
-          const c = project(fr.userData.board.getWorldPosition(new T.Vector3()));
-          hop(this.s, fr, 0.25, 0.35);
-          showPhoto(url, { from: c });
-        };
-        input.addTap(fr, { radius: 0.8 * k, offset: new T.Vector3(0, 0.45 * k, 0), onTap: show, onRelease: true });
-        if (this.opts.newPhoto === l.id) { fr.visible = false; this.newFrame = { fr, url, k }; }
+      if (store.stickers(l.id) >= 3) {
+        const cr = makeCrown();
+        cr.scale.setScalar(CROWN_K * pedK); cr.rotation.set(-0.12, 0.4, 0);
+        cr.position.set(x + CROWN_AT[0] * pedK, PED_TOP, z + CROWN_AT[2] * pedK);
+        this.root.add(cr);
       }
+      input.addTap(o, { radius: 1.45 * big, offset: new T.Vector3(0, (CENTER_Y[l.id] ?? 1) * big, 0), onTap: () => this.pick(o), onRelease: true });
       return o;
     });
     this.pip = makePip();
@@ -741,17 +697,20 @@ export class Home {
     this.offs.push(onFrame((dt, t) => this.tick(dt, t)));
     this.offs.push(input.onSwipe((dir) => this.swipe(dir)));
     setPageHandler((dir) => this.swipe(dir));
-    // the dots: 🗺️ back to the world map, or jump straight to another world
+    // the island button goes back to the world map; the row of worlds jumps straight to another one
     setJumpHandler((to) => (to === 'map' ? this.toMap() : this.jump(to)));
     // tapping Level 1/2/3 rebuilds this page straight away in the new look
     setUiWorld(this.world.id);
     setLevelHandler(() => { if (!this.dead && !this.picking) this.router.go('home', { page: this.page, relevel: true }); });
     renderShelf(this.world.lessons, this.opts.newSticker || null);
     renderPages(this.page);
-    // slide in from the side we swiped toward
+    const newPeg = this.opts.newPhoto && store.latestCreation(this.opts.newPhoto) ? shelfItem(this.opts.newPhoto) : null;
+    if (newPeg) newPeg.classList.add('wait'); // empty until the photo has flown up to it
+    // swiped here: the cloud rolls away and the world settles in behind it
     if (this.opts.from) {
-      this.root.position.x = this.opts.from === 'left' ? 24 : -24;
-      this.s.tween(this.root.position, { x: 0 }, 0.55, Ease.out);
+      this.root.position.x = this.opts.from === 'left' ? 5 : -5;
+      this.s.tween(this.root.position, { x: 0 }, 0.7, Ease.out);
+      cloudAway();
     }
     // arriving from the world map: the camera finishes its flight down into the world
     if (this.opts.fromMap) {
@@ -763,15 +722,13 @@ export class Home {
 
     await this.s.wait(0.4);
     if (this.opts.relevel) { sfx.sparkle(); dance(this.s, this.pip); speech.say(`Level ${this.level + 1}! ${theme(this.world.id, this.level).name}!`); }
-    else if (this.newFrame) {
-      // the new photo flies in from the home-button corner onto its frame by the pedestal
-      const { fr, url, k } = this.newFrame;
-      this.newFrame = null;
-      const c = project(fr.userData.board.getWorldPosition(new T.Vector3()));
+    else if (newPeg) {
+      // the new photo flies in from the home-button corner and is pegged up on the washing line
+      const r = newPeg.getBoundingClientRect();
       sfx.swoosh();
-      await flyPhoto(url, c.x, c.y);
+      await flyPhoto(store.latestCreation(this.opts.newPhoto), r.left + r.width / 2, r.top + r.height / 2);
+      newPeg.classList.remove('wait', 'new'); void newPeg.offsetWidth; newPeg.classList.add('new');
       if (this.dead) return;
-      popIn(this.s, fr, k, 0.45, { sound: false });
       sfx.step(5, 6, { soft: true });
       speech.say('You made this!');
     }
@@ -784,15 +741,18 @@ export class Home {
     animateScenery(this.meadow, dt, t);
     for (const f of this.decoAnims) f(t);
     breathe(this.pip, t);
-    for (const o of this.objects) {
-      if (o.userData.busyAnim) continue;
-      o.position.y = PED_TOP + Math.abs(Math.sin(t * 1.6 + o.userData.phase)) * 0.12;
-      if (o.userData.face) breathe(o, t, o.userData.phase);
+    for (const o of this.objects) if (o.userData.face && !o.userData.busyAnim) breathe(o, t, o.userData.phase);
+    // the toys stand still on their pedestals; every few seconds one of them gives a little hop
+    if ((this.nextHop -= dt) < 0 && !this.picking) {
+      this.nextHop = 2.2 + Math.random() * 1.2;
+      this.hopper = (this.hopper + 1 + Math.floor(Math.random() * (this.objects.length - 1))) % this.objects.length;
+      hop(this.s, this.objects[this.hopper], 0.32, 0.5);
     }
     this.idle += dt;
     if (this.idle > 10 && !this.picking) {
       this.idle = 0;
-      this.objects.forEach((o, i) => this.s.wait(i * 0.25).then(() => { hop(this.s, o, 0.6, 0.42, { sound: true }); sfx.note(i); }));
+      this.nextHop = 4;
+      this.objects.forEach((o, i) => this.s.wait(i * 0.16).then(() => hop(this.s, o, 0.45, 0.46)));
       speech.say('Tap one!');
     }
   }
@@ -820,7 +780,8 @@ export class Home {
     const n = WORLDS.length;
     const next = to ?? (dir === 'left' ? (this.page + 1) % n : (this.page - 1 + n) % n);
     sfx.whoosh();
-    await this.s.tween(this.root.position, { x: dir === 'left' ? -24 : 24 }, 0.35, Ease.in);
+    this.s.tween(this.root.position, { x: dir === 'left' ? -6 : 6 }, 0.45, Ease.in);
+    await cloudOver(dir);
     this.router.go('home', { page: next, from: dir });
   }
 
@@ -835,17 +796,18 @@ export class Home {
     this.picking = true;
     input.lock(5000);
     const l = o.userData.lesson;
-    sfx.boing();
+    sfx.pop();
     const cy = (CENTER_Y[l.id] ?? 1) * (o.userData.big || 1);
-    fx.confetti(o.position.clone().add(new T.Vector3(0, cy, 0)), 30);
-    hop(this.s, o, 0.8);
+    hop(this.s, o, 0.6);
     speech.say(l.name);
-    // camera swoops in toward the chosen object
+    // the camera leans in toward the chosen toy, and a wash of the game's colour opens over the last of the move
     const look = getLook();
     const target = o.position.clone().add(new T.Vector3(0, cy, 0));
-    this.s.tween(look, { x: target.x, y: target.y, z: target.z }, 0.65, Ease.inOut);
-    await this.s.tween(camera.position, { x: target.x * 0.8, y: target.y + 1.5, z: target.z + 7 }, 0.7, Ease.inOut);
+    this.s.tween(look, { x: target.x, y: target.y, z: target.z }, 0.85, Ease.inOut);
+    this.s.tween(camera.position, { x: target.x * 0.8, y: target.y + 1.5, z: target.z + 7 }, 0.9, Ease.inOut);
+    await this.s.wait(0.55);
     input.unlock();
+    nextWash({ color: '#' + new T.Color(l.color).lerp(new T.Color(0xffffff), 0.45).getHexString(), pic: 'toy-' + l.id });
     this.router.go(l.id);
   }
 

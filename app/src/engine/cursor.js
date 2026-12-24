@@ -1,5 +1,5 @@
 // The on-screen hand cursor. Follows the mouse (always visible) or appears under a finger on touch.
-// Pressing squishes the hand and throws out a ring of coloured stars; dragging closes it into a grab.
+// Pressing squishes the hand and puffs a few coloured dots out of one soft ring; dragging closes it into a grab.
 const INK = '#2a2440';
 const glove = (curled) => `
 <svg viewBox="0 0 100 124" xmlns="http://www.w3.org/2000/svg">
@@ -25,13 +25,12 @@ function burst(bx, by) {
   const b = document.createElement('div');
   b.className = 'cur-burst';
   b.style.left = bx + 'px'; b.style.top = by + 'px';
-  const n = 6, rot = Math.random() * 60;
+  const n = 5, rot = Math.random() * 60;
   for (let i = 0; i < n; i++) {
     const s = document.createElement('i');
-    s.textContent = i % 2 ? '★' : '●';
-    s.style.color = COLS[(i + Math.floor(Math.random() * 6)) % COLS.length];
+    s.style.background = COLS[(i + Math.floor(Math.random() * 6)) % COLS.length];
     s.style.setProperty('--a', rot + (i * 360) / n + 'deg');
-    s.style.setProperty('--d', 5 + Math.random() * 2.5 + 'vmin');
+    s.style.setProperty('--d', 4.4 + Math.random() * 1.6 + 'vmin');
     b.appendChild(s);
   }
   const ring = document.createElement('b');
