@@ -1,29 +1,27 @@
-import sys, os, math
+import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from lib import Creature, G
+from clay import *
 from mathutils import Matrix
 
-# Cat: orange tabby kitten. Big round head (~50% of the height), soft pear body on short visible legs, A-pose arms
-# with cream paws, one muzzle pad the code mouth sits on, pointy pink-lined ears, an "M" that runs back over the
-# crown, tabby bands, a long curling striped tail and fine ink whiskers (their own thin layer).
+# Cat: an orange tabby kitten. Wide head with little cheek tufts, tall pointed ears, one muzzle pad the code mouth sits
+# on, tapered tabby stripes, cream mittens and socks, a long curling ringed tail and fine ink whiskers (their own thin
+# layer). Head, body, arms, legs and tail are separate shells (see clay.py), so nothing webs or streaks.
 FUR = 0xffa142      # orange tabby
 STRIPE = 0xe06d24   # darker tabby stripes
 CREAM = 0xfff1dc    # muzzle, bib, paws, tail tip
-PINK = 0xffa9c6     # inner ears
+PINK = 0xffa9c6     # inner ears, pads
 NOSE = 0xff7fa6     # little pink nose
 WHISK = 0x3a2838    # whiskers: ink, so fill + outline read as one fine stroke
 
 
-
-class Cat(Creature):
-    """The 'whiskers' layer is a set of thin flat ribbons lying on the cheeks (metaballs can't make lines this fine).
-    Their normals point straight out of / into the face, so the game's ink outline (back faces pushed out along
-    the normals) sinks into the cheek instead of fattening the stroke: each whisker reads as one fine ink line."""
+class Cat(Clay):
+    """The 'whiskers' layer is a set of thin flat ribbons lying on the cheeks. Their normals point straight out of /
+    into the face, so the game's ink outline (back faces pushed out along the normals) sinks into the cheek instead of
+    fattening the stroke: each whisker reads as one fine ink line."""
     def _skin(self):
         if self._cur != 'whiskers':
             return super()._skin()
-        import bpy, bmesh
-        from mathutils import Vector
+        import bmesh
         inv = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
         sk = self._skin_obj
         verts, faces, norms = [], [], []
@@ -65,211 +63,106 @@ class Cat(Creature):
         return ob
 
 
-
-def ell(center, size, rotz=0.0):
-    """Ellipsoid test (rotated about z by rotz degrees) for paint_fn."""
-    from mathutils import Vector, Euler
-    import math as _m
-    C, S = Vector(center), Vector(size)
-    M = Euler((0, 0, _m.radians(rotz))).to_matrix().inverted()
-    def f(p):
-        d = M @ (p - C)
-        return (d.x / S.x) ** 2 + (d.y / S.y) ** 2 + (d.z / S.z) ** 2 <= 1.0
-    return f
-
-c = Cat('cat', base=FUR, target_faces=11000)
+c = Cat('cat', base=FUR)
 
 HY = 1.72           # head centre height
 R = 0.64            # face sphere radius
 FS = 1.1            # face scale (bigger kitten eyes)
 RE = R * FS         # effective face radius
 
-# ---------- body: small soft pear, lifted so the legs show ----------
-c.blob((0, 0.82, 0), (0.46, 0.44, 0.42))
-c.blob((0, 0.58, 0.03), (0.48, 0.3, 0.44))
-c.blob((0, 1.14, 0), (0.3, 0.18, 0.28))                 # neck blend
-# ---------- head: wide and round, soft cheek fluff low on the sides ----------
-c.blob((0, HY, 0), (0.76, 0.6, 0.62))
-c.mirror(lambda s: c.blob((s * 0.36, HY - 0.2, 0.18), (0.3, 0.22, 0.26)))       # cheeks
-c.mirror(lambda s: c.blob((s * 0.62, HY - 0.24, 0.0), (0.14, 0.12, 0.18)))      # side fluff
-# one soft muzzle pad under the nose: the code mouth sits on it
-c.blob((0, HY - 0.24, 0.37), (0.3, 0.15, 0.2))
-c.blob((0, HY - 0.05, 0.62), (0.085, 0.056, 0.05), group='nose')
+# ---------- head: wide and round, a pointed tuft of fur low on each cheek ----------
+SKULL = U(0.2, ell((0, HY + 0.02, 0), (0.74, 0.565, 0.6)), both(ell((0.34, HY - 0.2, 0.03), (0.41, 0.34, 0.4))))
+TUFT = both(tube([(0.6, HY - 0.14, 0.0), (0.76, HY - 0.215, 0.0), (0.865, HY - 0.215, 0.0)], [0.14, 0.085, 0.025], 14))
+MUZZLE = ell((0, HY - 0.205, 0.44), (0.29, 0.165, 0.21))
+EAR = Leaf([(0.40, HY + 0.27, -0.05), (0.50, HY + 0.58, -0.05), (0.59, HY + 0.89, -0.01)], [0.285, 0.17, 0.052], [0.13, 0.085, 0.045], face=(0.22, 0.05, 1), dish=0.05, dish_w=0.7)
+NOSEB = U(0.04, ell((0, HY - 0.045, 0.625), (0.078, 0.042, 0.05)), ell((0, HY - 0.075, 0.63), (0.036, 0.036, 0.045)))
+HEAD = U(0.035, U(0.07, SKULL, MUZZLE, TUFT, both(EAR)), NOSEB)
 
-# ---------- ears: tall pointy triangles, cupped, pink inside ----------
-def ear(s):
-    g = 'ear' + ('L' if s < 0 else 'R')
-    c.curve([(s * 0.4, HY + 0.32, -0.06), (s * 0.5, HY + 0.58, -0.04), (s * 0.6, HY + 0.86, 0.0)],
-            [0.26, 0.16, 0.04], group=g, flat=0.42, per=6)
-    c.blob((s * 0.47, HY + 0.5, 0.08), (0.12, 0.21, 0.07), rot=(0, 0, s * 18), group=g, negative=True)
-c.mirror(ear)
+def ear_weights(P):
+    t = EAR.local(P * np.stack([np.sign(P[:, 0]) + (P[:, 0] == 0), np.ones(len(P)), np.ones(len(P))], 1))[2]
+    on = step(HY + 0.4, HY + 0.6, P[:, 1]) * step(0.22, 0.34, np.abs(P[:, 0]))
+    k = step(0.4, 0.75, t)
+    out = {'head': 1 - on}
+    for s, n in ((-1, 'L'), (1, 'R')):
+        m = on * (P[:, 0] * s > 0)
+        out[f'ear.{n}.1'], out[f'ear.{n}.2'] = m * (1 - k), m * k
+    return out
 
-# ---------- arms: A-pose, a clear armpit; a root ball sunk at the shoulder pivot ----------
-SH = lambda s: (s * 0.35, 1.02, 0.06)
-def arm(s):
-    g = 'arm' + ('L' if s < 0 else 'R')
-    c.blob(SH(s), (0.13, 0.13, 0.13), group=g)
-    c.capsule((s * 0.42, 1.0, 0.08), (s * 0.76, 0.71, 0.15), 0.12, r2=0.115, group=g)
-    c.blob((s * 0.83, 0.65, 0.17), (0.14, 0.135, 0.14), group=g)
-c.mirror(arm)
-# ---------- legs + feet ----------
-def leg(s):
-    g = 'leg' + ('L' if s < 0 else 'R')
-    c.capsule((s * 0.27, 0.42, 0.04), (s * 0.28, 0.17, 0.09), 0.165, r2=0.155, group=g)
-    c.blob((s * 0.29, 0.11, 0.19), (0.18, 0.11, 0.25), rot=(0, s * 8, 0), group=g)
-c.mirror(leg)
-# ---------- long curvy tail ----------
+def crown(x0, spread, a0, a1, w):
+    """a tapered stripe from the forehead back over the crown (a = degrees from the top of the head toward the face)"""
+    def g(P, N):
+        a = np.degrees(np.arctan2(P[:, 2], P[:, 1] - HY + 0.15))
+        m = np.clip(1 - ((a - (a0 + a1) / 2) / ((a1 - a0) / 2)) ** 2, 0, 1)
+        d = np.abs(np.abs(P[:, 0]) - x0 - spread * (a1 - a) / 100) - w * np.sqrt(m)
+        return np.maximum(d, 0.02 - (P[:, 1] - HY))
+    return g
+
+def wrap(cy, a0, a1, w, y0=0.0, slope=0.0):
+    """a tapered stripe lying round the side (a = degrees round from the front)"""
+    def g(P, N):
+        a = np.degrees(np.arctan2(np.abs(P[:, 0]), P[:, 2]))
+        u = (a - a0) / (a1 - a0)
+        m = np.clip(4 * u * (1 - u), 0, 1) if a1 < 180 else np.clip(u * 2.2, 0, 1)
+        over = np.maximum(np.maximum(-u, (u - 1) if a1 < 180 else -1), 0) * math.radians(a1 - a0) * 0.5
+        return np.abs(P[:, 1] - cy - slope * (u - 0.5)) - w * np.sqrt(m) + over
+    return g
+
+c.part('head', HEAD, bones=ear_weights, voxel=0.034, tris=2900, keep=(lambda P: P[:, 1] > HY + 0.42, 900), paints=[
+    (STRIPE, crown(0.0, 0.0, -20, 66, 0.055), 0.075), (STRIPE, crown(0.17, 0.05, -14, 60, 0.05), 0.075),
+    (STRIPE, wrap(HY + 0.1, 60, 122, 0.042, slope=0.07), 0.075), (STRIPE, wrap(HY - 0.05, 64, 126, 0.04, slope=0.02), 0.075),
+    (PINK, every(both_p(EAR.inner(0.58, 0.16, 0.9, 0.35)), off(SKULL, 0.03))),
+    (CREAM, Up(0.08, disc((-0.12, HY - 0.2), (0.19, 0.155), zmin=0.3), disc((0.12, HY - 0.2), (0.19, 0.155), zmin=0.3), disc((0, HY - 0.27), (0.17, 0.12), zmin=0.3))),
+    (NOSE, solid(lambda P: NOSEB(P) - 0.004), 0.025),
+])
+
+# ---------- body: a small soft pear, three stripes across the back ----------
+BODY = U(0.28, ell((0, 0.63, 0.01), (0.455, 0.385, 0.42)), ell((0, 0.98, 0), (0.33, 0.31, 0.3)))
+c.part('body', BODY, bones='body', voxel=0.045, tris=800, ao=[(HEAD, 0.16, 0.4)], paints=[
+    (STRIPE, wrap(y, a, 180.01, 0.052, slope=0.05), 0.085) for y, a in ((0.52, 92), (0.74, 84), (0.95, 92))] + [
+    (CREAM, disc((0, 0.71), (0.28, 0.35)))])
+
+# ---------- arms: hanging relaxed, cream mittens with pink pads ----------
+SH, ELB, WR = (0.385, 1.01, 0.04), (0.565, 0.79, 0.07), (0.665, 0.58, 0.14)
+PAW = Frame((0.69, 0.52, 0.165), arr(WR) - arr(ELB), (0.1, 0.1, 1))
+c.part('arm', U(0.06, tube([SH, ELB, WR], [0.13, 0.115, 0.105]), PAW.f(paw3(0.135, 0.135, 0.12, 0.057, 0.045))), bones='arm.R', mirror=True,
+       voxel=0.028, tris=480, paints=[(CREAM, PAW.p(lambda P, N: -0.075 - P[:, 1]))] + pads3(PAW, PINK, 0.135, 0.135, 0.029, (0.072, 0.056)))
+
+# ---------- legs: short, with cream socks and three toes ----------
+FOOT = Frame((0.285, 0.0, 0.15), (0, 1, 0), (0.16, 0, 1))
+c.part('leg', floor_flat(U(0.09, cone((0.245, 0.44, 0.02), (0.27, 0.16, 0.07), 0.17, 0.15), FOOT.f(foot3(0.17, 0.11, 0.225, 0.07)))),
+       bones='leg.R', mirror=True, voxel=0.03, tris=640, ao=[(BODY, 0.1, 0.12)],
+       paints=[(CREAM, FOOT.p(lambda P, N: 0.045 - P[:, 2] + 0.6 * np.maximum(P[:, 1] - 0.1, 0)))])
+
+# ---------- long curvy tail, ringed, with a full cream tip ----------
 TAIL = [(0, 0.46, -0.36), (0.12, 0.4, -0.72), (0.32, 0.6, -0.92), (0.42, 0.96, -0.9), (0.36, 1.26, -0.78)]
-c.curve(TAIL, [0.12, 0.11, 0.1, 0.095, 0.1], group='tail', per=6)
-
-# ---------- paint ----------
-# tabby stripes: wavy bands across the back and sides of the body
-def body_stripe(p, n):
-    if p.y < 0.38 or p.y > 1.12 or p.z > 0.1 or abs(p.x) > 0.52:
-        return False
-    a = math.atan2(p.x, -p.z)                      # 0 at the spine
-    if abs(a) > 1.9:
-        return False
-    u = (p.y + 0.07 * math.cos(a * 3)) / 0.24
-    return (u % 1.0) < 0.42
-c.paint_fn(body_stripe, STRIPE)
-# tail rings
-def tail_ring(p, n):
-    if p.z > -0.55:
-        return False
-    return ((p.y - 0.25) / 0.22) % 1.0 < 0.35 and p.y > 0.5
-c.paint_fn(tail_ring, STRIPE)
-# forehead "M", continuing back over the crown as three tapering lines
-for x, rz, ln in ((0, 0, 0.15), (-0.16, -16, 0.11), (0.16, 16, 0.11)):
-    c.paint('m', (x, HY + 0.38, 0.42), (0.045, ln, 0.3), STRIPE, rot=(0, 0, rz))
-def crown(p, n):
-    if p.y < HY + 0.2 or p.z > 0.5 or p.z < -0.5 or n.y < -0.1:
-        return False
-    t = (0.5 - p.z) / 1.0                          # 0 at the forehead, 1 at the back of the head
-    w = 0.045 * (1 - 0.45 * t)
-    for x0 in (0.0, -0.2 - 0.06 * t, 0.2 + 0.06 * t):
-        if abs(p.x - x0) < w:
-            return True
-    return False
-c.paint_fn(crown, STRIPE)
-for s in (-1, 1):   # cheek stripes, inboard of the silhouette
-    for dy, rz in ((0.07, 14),):
-        c.paint('cheek_stripe', (s * 0.63, HY + dy, 0.36), (0.1, 0.028, 0.16), STRIPE, rot=(0, 0, s * rz), only=lambda p: p.z > 0.15)
-c.decal('bib', (0, 0.74), (0.3, 0.36, 0.25), CREAM)
-c.decal('muzzle', (0, HY - 0.23), (0.3, 0.17, 0.3), CREAM)
-c.paint('chin', (0, HY - 0.33, 0.45), (0.14, 0.08, 0.2), CREAM)
-c.paint('nose', (0, HY - 0.05, 0.64), (0.095, 0.065, 0.06), NOSE, only=lambda p: p.z > 0.6)
-for s in (-1, 1):   # front-facing skin only, so no pink shows on the back of the ear
-    f = ell((s * 0.48, HY + 0.53, 0.06), (0.14, 0.3, 0.12), s * 18)
-    c.paint_fn(lambda p, n, f=f: f(p) and p.y > HY + 0.34 and n.z > 0.25, PINK)
-c.mirror(lambda s: c.paint('paw', (s * 0.83, 0.65, 0.17), (0.16, 0.15, 0.16), CREAM))
-c.mirror(lambda s: c.paint('toes', (s * 0.3, 0.11, 0.42), (0.18, 0.12, 0.1), CREAM))
-c.paint('tip', (0.36, 1.26, -0.78), (0.13, 0.12, 0.13), CREAM)
+AT = along(TAIL)
+ring = lambda t0, t1: (lambda P, N: (np.abs(AT(P)[0] - (t0 + t1) / 2) - (t1 - t0) / 2) * 1.5)
+TB = ['tail.1', 'tail.2', 'tail.3', 'tail.4']
+c.part('tail', tube(TAIL, [0.115, 0.105, 0.1, 0.11, 0.105]), bones=chain_weights(TAIL, TB), voxel=0.032, tris=600,
+       paints=[(STRIPE, ring(a, a + 0.075)) for a in (0.24, 0.4, 0.56, 0.72)] + [(CREAM, ring(0.87, 1.2))])
 
 # ---------- whiskers: fine tapered strokes fanning out from the muzzle pad over the cheeks ----------
 WHISKERS = []
 for s in (-1, 1):
     for dy0, dy1, dy2 in ((-0.15, -0.13, -0.1), (-0.22, -0.235, -0.26)):
-        WHISKERS.append([(s * 0.27, HY + dy0), (s * 0.42, HY + dy1), (s * 0.6, HY + dy2)])
+        WHISKERS.append([(s * 0.33, HY + dy0), (s * 0.45, HY + dy1), (s * 0.6, HY + dy2)])
 c.layer('whiskers', base=WHISK, target_faces=900)
 c.layer('skin')
 
 # ---------- rig ----------
 c.neck = (1.12, 1.3)
 c.bone('body', (0, 0.3, 0), (0, 1.18, 0))
-c.group_rules['body'] = ['main']
-c.bone('head', (0, 1.3, 0), (0, 2.3, 0), parent='body', region=lambda p: p.y > 1.1)
-c.group_rules['head'] = ['main', 'nose', 'earL', 'earR']
+c.bone('head', (0, 1.3, 0), (0, 2.3, 0), parent='body')
+c.arm_bone(SH, PAW.at((0, 0.02, 0)))
 for s, n in ((-1, 'L'), (1, 'R')):
     c.chain('ear.' + n, [(s * 0.4, HY + 0.32, -0.04), (s * 0.5, HY + 0.58, -0.04), (s * 0.6, HY + 0.88, 0.0)], 'head')
-    c.group_rules['ear.%s.1' % n] = ['ear' + n]
-    c.group_rules['ear.%s.2' % n] = ['ear' + n]
-    c.bone('arm.' + n, SH(s), (s * 0.83, 0.65, 0.17), parent='body')
-    c.group_rules['arm.' + n] = ['arm' + n]
     c.bone('leg.' + n, (s * 0.27, 0.42, 0.04), (s * 0.29, 0.08, 0.2), parent='body')
-    c.group_rules['leg.' + n] = ['leg' + n]
 c.chain('tail', TAIL, 'body')
-for i in range(1, len(TAIL)):
-    c.group_rules['tail.%d' % i] = ['tail']
 
-MY, MZ = 0.0, 0.02
-c.face(center=(0, HY, 0.0), radius=R, faceScale=FS, mouthY=MY, mouthZ=MZ)
+c.fit_face(HEAD, HY, R, scale=FS, lift=0.015, eyeSize=1.08)
+PALM = PAW.at((0, 0, 0.12))
 for k, p in dict(nose=(0, HY - 0.05), eyeL=(-0.36 * RE, HY + 0.12 * RE), eyeR=(0.36 * RE, HY + 0.12 * RE),
-                 mouth=(0, HY - 0.3 * RE + MY * FS), tummy=(0, 0.74),
-                 handL=(-0.84, 0.64), handR=(0.84, 0.64),
+                 mouth=(0, HY - 0.3 * RE), tummy=(0, 0.72), handL=(-PALM[0],) + PALM[1:], handR=PALM,
                  footL=(-0.3, 0.11), footR=(0.3, 0.11), earL=(-0.48, HY + 0.5), earR=(0.48, HY + 0.5)).items():
     c.anchor(k, p, 'head' if p[1] > 1.2 else 'body')
-
-# ---------------- polish: soft normals (clean outline, smooth toon bands) ----------------
-def soften_normals(me, iters=8, calm=()):
-    """Diffuse the vertex normals over the surface and store them as custom normals. The game's ink outline pushes
-    back faces out along the normals, so where a crease (armpit, tummy over the feet) turns the normal faster than
-    the outline is thick, the hull folds inside out and shows as ink specks; softened normals keep the hull one clean
-    shell, so the ink stays a single line on the silhouette. calm = [(centre, half-size, passes)]: extra smoothing
-    inside these game-space ellipsoids (fading out at their edge) so the toon bands sweep smoothly across a big
-    gentle patch like the tummy instead of breaking into facet wedges."""
-    import numpy as np
-    V = len(me.vertices)
-    N = np.empty(V * 3); me.vertices.foreach_get('normal', N); N = N.reshape(V, 3)
-    co = np.empty(V * 3); me.vertices.foreach_get('co', co); co = co.reshape(V, 3)
-    gp = np.stack([co[:, 0], co[:, 2], -co[:, 1]], 1)          # blender -> game
-    E = len(me.edges)
-    ed = np.empty(E * 2, dtype=np.int64); me.edges.foreach_get('vertices', ed); ed = ed.reshape(E, 2)
-    deg = np.maximum(np.bincount(ed.ravel(), minlength=V).astype(float), 1)[:, None]
-    def diffuse(N, k, w):
-        for _ in range(k):
-            acc = np.zeros_like(N)
-            np.add.at(acc, ed[:, 0], N[ed[:, 1]])
-            np.add.at(acc, ed[:, 1], N[ed[:, 0]])
-            N = N + w * (acc / deg - N)
-            N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12
-        return N
-    N = diffuse(N, iters, 0.5)
-    for c0, s0, k in calm:
-        q = np.sqrt((((gp - np.array(c0)) / np.array(s0)) ** 2).sum(1))
-        w = np.clip((1.0 - q) / 0.35, 0, 1)[:, None] * 0.6
-        N = diffuse(N, k, w)
-    me.normals_split_custom_set_from_vertices([tuple(n) for n in N])
-def polish(c, iters=8, calm=()):
-    paint0 = c._paint
-    def paint(skin):
-        paint0(skin)
-        if c._cur == 'skin':
-            soften_normals(skin.data, iters, calm)
-    c._paint = paint
-def soft_joints(c, joints):
-    """joints = [(bone, pivot, radius, share)]: after the normal skinning, hand part of the 'body' weight of the skin
-    round each shoulder pivot to the arm (most at the pivot, none at radius), so a raised arm bends the shoulder as one
-    soft curve instead of shearing a thin ring of skin into a crease (dark ink folds, a broken side outline)."""
-    w0 = c._weights
-    def weights(skin, ao, smooth_iters=None):
-        w0(skin, ao, smooth_iters)
-        if c._cur != 'skin':
-            return
-        import numpy as np
-        me = skin.data
-        V = len(me.vertices)
-        vgs = skin.vertex_groups
-        names = [g.name for g in vgs]
-        W = np.zeros((V, len(names)))
-        for v in me.vertices:
-            for g in v.groups:
-                W[v.index, g.group] = g.weight
-        co = np.array([v.co[:] for v in me.vertices])
-        gp = np.stack([co[:, 0], co[:, 2], -co[:, 1]], 1)
-        jb = names.index('body')
-        for bone, pivot, rad, share in joints:
-            j = names.index(bone)
-            t = np.clip(1 - np.linalg.norm(gp - np.array(pivot), axis=1) / rad, 0, 1)
-            move = W[:, jb] * share * t * t * (3 - 2 * t)
-            W[:, jb] -= move
-            W[:, j] += move
-        for v in range(V):
-            for j in np.nonzero(W[v] > 0.002)[0]:
-                vgs[j].add([v], float(W[v, j]), 'REPLACE')
-            for j in np.nonzero((W[v] <= 0.002) & (W[v] > 0))[0]:
-                vgs[j].remove([v])
-    c._weights = weights
-polish(c, calm=[((0, 0.74, 0.42), (0.4, 0.46, 0.32), 40)])
-soft_joints(c, [('arm.L', SH(-1), 0.28, 0.6), ('arm.R', SH(1), 0.28, 0.6)])
 c.build()
