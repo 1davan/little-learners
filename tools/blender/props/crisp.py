@@ -93,6 +93,13 @@ def exact(p, name, base, flat=False):
     return p
 
 
+def _floor(me):
+    """nothing goes through the floor: what was modelled below y = 0 becomes a flat foot"""
+    for v in me.vertices:
+        if v.co.z < 0:
+            v.co.z = 0.0
+
+
 def _skin(self):
     skin = _join(self)
     L = self.layers[self._cur]
@@ -106,6 +113,8 @@ def _skin(self):
         sm.factor = 0.5
         sm.iterations = relax
         bpy.ops.object.modifier_apply(modifier='relax')
+    if L.get('floor', True):
+        _floor(skin.data)
     bpy.ops.object.shade_smooth()
     tf = L.get('target_faces') or (self.target_faces if self._cur == 'skin' else 1500)
     self._ref = Ref(skin.data, False)
@@ -246,6 +255,8 @@ def _paint(self, skin):
     if soft:
         ref = self._ref
     else:
+        if L.get('floor', True):
+            _floor(me)
         # hard-surface layer kept as modelled: flat faces stay flat, bevels carry the light (weighted normals)
         for e in me.edges:
             e.use_edge_sharp = False
@@ -467,7 +478,7 @@ def _paint(self, skin):
                     add((ab, b, ac), cols[b]); add((b, c, ac), cols[b])
     bm.free()
     if col_at is not None and len(tris) > 60 and not L.get('flat'):
-        verts, tris, tcol = _tidy(verts, tris, tcol, L.get('tidy', 1.6 if soft else 4.0))
+        verts, tris, tcol = _tidy(verts, tris, tcol, L.get('tidy', 3.0 if soft else 4.0))
     out = bpy.data.meshes.new(me.name + '_c')
     out.from_pydata(verts, [], tris)
     nm = me.name

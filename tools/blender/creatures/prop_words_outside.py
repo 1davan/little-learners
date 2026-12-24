@@ -709,6 +709,7 @@ def bridge():
     # outline: top edge left to right, down to the right foot, under-arch right to left, left foot
     outline = [(x, y + T) for x, y in top] + [(L, 0.0)] + [(x, y) for x, y in hole] + [(-L, 0.0)]
     outline = [(x, max(0.0, y)) for x, y in outline]
+    p.layers['skin']['eps'] = 0.016
     slab(p, outline, -Z, Z)
     # stone block lines on the faces
     p.paint_fn(lambda q, n: abs(n.z) > 0.7 and (abs(((q.y + 0.02) % 0.26) - 0.13) > 0.115 or abs(((q.x + (0.21 if int((q.y + 0.02) / 0.26) % 2 else 0)) % 0.42) - 0.21) > 0.195), SLATE)

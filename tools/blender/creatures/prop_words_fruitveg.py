@@ -795,7 +795,18 @@ def carrot():
                      thick=0.026, nu=6, nv=2, shape=lambda t: math.sin(math.pi * t ** 0.75) ** 0.6)
         leaf(p, nm, tuple(pts[0].lerp(pts[2], 0.86)), tuple(pts[2] + d * 0.13), 0.07, col=col, up=(0, 0.1, 1), bend=0.05, fold=0.1,
              thick=0.026, nu=6, nv=2, shape=lambda t: math.sin(math.pi * t ** 0.75) ** 0.6)
-    finish(p, H + 0.66, bones=[(('tuft', (0, H, 0), (0, H + 0.6, 0)), dict(parent='body', region=lambda q: q.y > H + 0.01))])
+    # each frond swings on its own two spring bones (tuftA.1/.2 ... tuftE.1/.2)
+    def nearest(q, k):
+        def gap(pts):
+            a, b = pts[0], pts[2]
+            u = max(0.0, min(1.0, (q - a).dot(b - a) / (b - a).length_squared))
+            return (q - a - (b - a) * u).length
+        return q.y > H + 0.01 and min(range(5), key=lambda i: gap(fr[i][0])) == k
+    p.bone('body', (0, 0, 0), (0, H, 0))
+    for pts, ln, k in fr:
+        p.chain('tuft' + 'ABCDE'[k], [tuple(v) for v in pts], 'body', region=lambda q, k=k: nearest(q, k))
+    p.extras.update(outline=0.018, fit=2.0)
+    p.build()
 
 
 def corn():

@@ -177,7 +177,7 @@ def wheels(p, axles, w, hub, treads=5, tread=1.0, tyre='tyres', hubl='hubs', tf=
     exact(p, tyre, INK, flat=True)
     lugs = 9 if not tf else 8
     for x, r, zs in axles:
-        seg = lugs * 4
+        seg = lugs * 3
         cut_ = r * (0.05 if tread <= 1.0 else 0.09)
         prof = [(r * 0.5, -0.46), (r * 0.8, -0.5), (r * 0.94, -0.42), (r, -0.22), (r, 0.22), (r * 0.94, 0.42), (r * 0.8, 0.5), (r * 0.5, 0.46)]
         for zc in zs:
@@ -185,7 +185,7 @@ def wheels(p, axles, w, hub, treads=5, tread=1.0, tyre='tyres', hubl='hubs', tf=
             for i in range(seg):
                 a = TAU * (i + 0.5) / seg
                 for pr, pz in prof:
-                    rr = pr - (cut_ if pr > r * 0.9 and i % 4 == 3 else 0.0)
+                    rr = pr - (cut_ if pr > r * 0.9 and i % 3 == 2 else 0.0)
                     verts.append((x + rr * math.cos(a), r + rr * math.sin(a), zc + pz * w))
             m = len(prof)
             for i in range(seg):
@@ -200,7 +200,7 @@ def wheels(p, axles, w, hub, treads=5, tread=1.0, tyre='tyres', hubl='hubs', tf=
             for s in (1, -1) if abs(zc) < 1e-6 else ((1,) if zc > 0 else (-1,)):
                 R_, zf = r * 0.6, zc + s * w * 0.46
                 dish = [(0, -0.02), (R_, -0.02), (R_, 0.025), (R_ * 0.86, 0.04), (R_ * 0.74, 0.022), (R_ * 0.42, 0.03), (R_ * 0.36, 0.06), (0, 0.07)]
-                p.lathe(dish, pos=(x, r, zf), rot=(90 * s, 0, 0), seg=18)
+                p.lathe(dish, pos=(x, r, zf), rot=(90 * s, 0, 0), seg=16)
     caps = [(x, r) for x, r, _ in axles]
     p.paint_fn(lambda q, n: any(math.hypot(q[0] - x, q[1] - r) < r * 0.6 * 0.4 for x, r in caps), lite(hub, 0.55))
     p.layer('skin')
@@ -376,7 +376,7 @@ def digger():
     st = rounded([(TX0, 0.0), (TX1, 0.0), (TX1, TH), (TX0, TH)], 0.235, n=8, closed=True)
     for s in (-1, 1):
         prism(p, st, s * TZ - TW, s * TZ + TW)
-    p.paint_fn(lambda q, n: abs(n[2]) < 0.6 and (q[0] * 100 // 1) % 14 < 6, mix(INK, SLATE, 0.45))
+    p.paint_fn(lambda q, n: abs(n[2]) < 0.6 and ((q[0] + 4) / 0.21) % 1 < 0.5, mix(INK, SLATE, 0.45))
     p.paint_fn(lambda q, n: abs(n[2]) > 0.6 and abs(q[2]) > TZ and math.hypot(max(0, abs(q[0] - (TX0 + TX1) / 2) - 0.64), q[1] - TH / 2) > 0.19, mix(INK, SLATE, 0.3))
     p.layer('rollers', base=GREY, target_faces=420, voxel=0.009)
     ROL = [(TX1 - 0.24, 0.24, 0.17), (TX0 + 0.24, 0.24, 0.17), (-0.11, 0.22, 0.12)]
@@ -819,7 +819,7 @@ def pushchair():
     for s in (-1, 1):
         p.box((-0.05 + s * 0.24, 0.39, 0), (0.025, 0.1, 0.24), bevel=0.02)
         p.box((-0.05, 0.39, s * 0.23), (0.25, 0.1, 0.025), bevel=0.02)
-    p.paint_fn(lambda q, n: abs(n[1]) < 0.5 and ((q[0] + q[1]) * 100 // 1) % 9 < 3, mix(SLATE, GREY, 0.5))
+    p.paint_fn(lambda q, n: q[1] > 0.455, mix(SLATE, GREY, 0.6))
     # the teddy sitting in the seat, head turned to look out
     p.layer('teddy', base=BROWN, target_faces=520, voxel=0.009)
     ph = math.radians(55)

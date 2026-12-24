@@ -266,7 +266,10 @@ def oven():
     p.layer('skin')
     door_layers = ('doorpanel', 'window', 'handle')
     p.bone('body', (0, 0, 0), (0, H, 0), region=lambda q: p._cur not in door_layers)
-    p.bone('door', (0, 0.24, D + 0.02), (0, 0.6, D + 0.02), parent='body', region=lambda q: p._cur in door_layers)
+    # the game opens things with -x; a turned-round hinge bone above it makes that swing the door out, not into the oven
+    p.bone('hinge', (0, 0.24, D + 0.02), (0, 0.6, D + 0.02), parent='body', roll=180, region=lambda q: False)
+    p.bone('door', (0, 0.24, D + 0.02), (0, 0.6, D + 0.02), parent='hinge', roll=180,
+           region=lambda q: p._cur in door_layers)
     finish(p, 1.50, 1.95)
 
 
@@ -309,7 +312,10 @@ def toilet():
     p.paint_fn(lambda q, n: n[2] > 0.5 and q[1] < RY - 0.32 and abs(q[1] - (RY - 0.38)) < 0.012, SKY)
     p.layer('skin')
     p.bone('body', (0, 0, 0), (0, 2.0, 0), region=lambda q: p._cur != 'lidpanel')
-    p.bone('lid', (0, 0.93, -0.27), (0, 1.3, -0.27), parent='body', region=lambda q: p._cur == 'lidpanel')
+    # (a turned-round hinge, as on the oven: the game's -x tips the lid forward, not into the cistern)
+    p.bone('hinge', (0, 0.93, -0.27), (0, 1.3, -0.27), parent='body', roll=180, region=lambda q: False)
+    p.bone('lid', (0, 0.93, -0.27), (0, 1.3, -0.27), parent='hinge', roll=180,
+           region=lambda q: p._cur == 'lidpanel')
     finish(p, 1.45, 1.98)
 
 
@@ -433,13 +439,15 @@ def quilt():
         if q.z < -0.02 and q.y < BY - 0.06:
             ri += 7
         c = COLS[(ci + 2 * ri) % 5]
-        fu, fv = col % 1, row % 1
-        if q.z > 0 and q.y < BY - 0.02 and (abs(fu - 0.5) < 0.05 and abs(fv - 0.5) < 0.17 or abs(fv - 0.5) < 0.05 and abs(fu - 0.5) < 0.17):
-            return lite(c, 0.6)
         return c
     for c in COLS:
         p.paint_fn(lambda q, n, c=c: colour(q, n) == c, c)
-        p.paint_fn(lambda q, n, c=c: colour(q, n) == lite(c, 0.6), lite(c, 0.6))
+    exact(p, 'buttons', WHITE)           # a white button sewn into the middle of every square
+    for i in range(NC):
+        for j in range(NROW):
+            x, y = -IX + (i + 0.5) * SQ, BY + 0.02 - (j + 0.5) * SQ
+            t = (BY - y) / (BY - YB)
+            ellip(p, (x, y, BR + TH * 2 + 0.2 * t ** 2 + fold(x, t) + 0.012), (0.034, 0.034, 0.018), nu=3, nv=8)
     # the rail
     p.layer('rail', base=WOOD, target_faces=360, voxel=0.012)
     for s in (-1, 1):

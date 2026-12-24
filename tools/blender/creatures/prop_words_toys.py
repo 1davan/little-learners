@@ -273,8 +273,9 @@ def book():
     # a cloud, a red house on the hill, and lines of print on the right-hand page
     LP = lambda poly, z, z2: prism(p, poly, PB + z, PB + z2, bevel=0, rot=(0, OPEN, 0), at=(0, 0, ZS))
     exact(p, 'cloud', 0x9fd8ff)
-    for x, y, r in ((-0.33, 1.1, 0.075), (-0.24, 1.13, 0.095), (-0.14, 1.1, 0.07)):
-        LP([(x + r * math.cos(TAU * k / 16), y + r * 0.8 * math.sin(TAU * k / 16)) for k in range(16)], -0.01, 0.016 + 0.002 * (r > 0.08))
+    puff = [(-0.36, 1.08), (-0.08, 1.08)] + [(cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))) for cx, cy, r, a0, a1 in
+            ((-0.1, 1.13, 0.055, -60, 80), (-0.2, 1.16, 0.085, 20, 165), (-0.33, 1.13, 0.06, 80, 250)) for a in range(a0, a1 + 1, 20)]
+    LP(puff, -0.01, 0.018)
     exact(p, 'house', WHITE)
     LP([(-0.52, 0.42), (-0.32, 0.42), (-0.32, 0.58), (-0.52, 0.58)], 0.0, 0.032)
     exact(p, 'houseroof', RED)
@@ -871,7 +872,6 @@ def swing():
     for s in (-1, 1):
         p.tube([(s * 0.32, TOPY - 0.06, 0), (s * 0.32, SY + 0.3, 0)], 0.04, rseg=8)
         p.ring((s * 0.32, TOPY - 0.03, 0), 0.07, 0.03, rot=(0, 0, 90), rseg=6)
-    p.paint_fn(lambda q, n: math.sin(q.y * 26) > 0.7, 0xe8b820)
     # RED bucket seat with leg holes
     p.layer('seat', base=RED, target_faces=900, voxel=0.013)
     p.box((0, SY + 0.02, 0), (0.36, 0.08, 0.24), bevel=0.07)

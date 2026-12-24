@@ -127,7 +127,7 @@ All food sits bottom at y 0 as if on a plate. Food is small: outline 0.018. Cut 
 |---|---|---|---|---|---|---|---|
 | 61 | Apple | "Apple!" | A | prop_word_apple | R | Existing. | — |
 | 62 | Banana | "Banana!" | B | prop_m_banana | R | Existing. | — |
-| 63 | Orange | "Orange!" | O | prop_word_orange | N | Word-card orange, colour baked in (prop_m_orange is tint-only): ORANGE with ink-edged dimples, a LEAF star top, stalk and leaf. Look-alike: peach (no crease, no blush). | — |
+| 63 | Orange | "Orange!" | O | prop_word_orange | N | A whole ORANGE with a LEAF star, stalk and leaf, and a juicy half in front, cut face to the child: pale pith, nine segments. Look-alike: peach (no crease, no blush). | — |
 | 64 | Pear | "Pear!" | P | prop_word_pear | R* | prop_m_pear rebuilt with its green colour baked in (no tint needed). | — |
 | 65 | Grapes | "Grapes!" | G | prop_word_grapes | R | Existing. | — |
 | 66 | Strawberry | "Strawberry!" | S | prop_m_strawberry | R | Existing. | — |
@@ -160,7 +160,7 @@ All food sits bottom at y 0 as if on a plate. Food is small: outline 0.018. Cut 
 
 | # | Word | Line | L | Model | Src | Spec: shape, signature details, colours | Tris |
 |---|---|---|---|---|---|---|---|
-| 91 | Bread | "Bread!" | B | prop_word_bread | N | Word-card loaf (replaces `prop_bread`, a small roll that read as a bun): a sandwich loaf lying along x, the toast outline extruded, WOOD sides, BROWN domed top with three TAN score marks, the +x end cut to show a CREAM crumb face. Look-alike: toast (whole loaf vs one buttered slice). | 1650 |
+| 91 | Bread | "Bread!" | B | prop_word_bread | N | A farmhouse loaf lying along x, puffed golden-brown top with three pale slashes, one thick slice cut and leaning at the +x end to show the CREAM crumb. Look-alike: toast. | 1650 |
 | 92 | Toast | "Toast!" | T | prop_word_toast | N | One thick slice standing upright, classic bread-top outline. BROWN crust rim, toasted ORANGE-TAN face with a YELLOW pat of butter melting in the middle. Look-alike: bread (single slice with butter). | 1500 |
 | 93 | Cheese | "Cheese!" | C | prop_k_cheese | R | Existing wedge with holes. | — |
 | 94 | Egg | "Egg!" | E | prop_word_egg | R | Existing. | — |
@@ -170,11 +170,11 @@ All food sits bottom at y 0 as if on a plate. Food is small: outline 0.018. Cut 
 | 98 | Honey | "Honey!" | H | prop_word_honey | N | Round beehive-shaped YELLOW pot with three ridges, a WOOD honey dipper standing in it with a fat ORANGE drip hanging off the dipper (drip bone stretches), a small bee sticker on the front. | 2500 |
 | 99 | Cereal | "Cereal!" | C | prop_word_cereal | N | BLUE bowl of WHITE milk with about 14 chunky ring loops floating (RED, YELLOW, GREEN, ORANGE, PURPLE), a spoon resting on the rim. | 3000 |
 | 100 | Soup | "Soup!" | S | prop_word_soup | N | Wide GREEN bowl with two handles, ORANGE-RED soup surface with a WHITE swirl, three fat WHITE steam curls rising (steam bones sway). Spoon beside. Look-alike: cereal (steam, handles, no loops). | 2500 |
-| 101 | Pasta | "Pasta!" | P | prop_word_pasta | N | YELLOW bowl heaped with 10 big bow-tie pasta pieces (CREAM-YELLOW), RED sauce on top with one GREEN leaf. | 3500 |
+| 101 | Pasta | "Pasta!" | P | prop_word_pasta | N | BLUE bowl heaped with fat golden penne tubes (open slanted ends), RED tomato sauce running down, two basil leaves. Look-alike: noodles. | 3500 |
 | 102 | Noodles | "Noodles!" | N | prop_word_noodles | N | RED bowl with a tangle of long fat CREAM noodle tubes, a pair of noodles lifted high on a GREY fork above the bowl (fork bone lifts). Look-alike: pasta (long strands, lifted). | 4000 |
 | 103 | Pizza | "Pizza!" | P | prop_word_pizza | N | One fat triangle slice, point forward and slightly raised: puffy TAN crust, YELLOW cheese with a wavy drip edge, three RED pepperoni discs, two GREEN pepper bits. | 2000 |
 | 104 | Sandwich | "Sandwich!" | S | prop_word_sandwich | N | Word-card half (replaces `prop_sandwich`, which lies flat and reads as stripes at card size): a triangle-cut half standing on a crust edge, turned three-quarters, CREAM bread with golden crusts on the two short sides, the cut edge showing wavy GREEN lettuce, YELLOW cheese and two RED tomato slices peeking out. | 2150 |
-| 105 | Sausage | "Sausage!" | S | prop_word_sausage | N | Two fat curved BROWN-RED sausages side by side on a WHITE plate, rounded knotted ends, a hard-edged darker grill stripe pattern, one glossy highlight band each. | 2000 |
+| 105 | Sausage | "Sausage!" | S | prop_word_sausage | N | Two plump curved sausages with twisted ends and grill bars on a WHITE plate, a zigzag of mustard, a sprig of parsley. | 2000 |
 | 106 | Chips | "Chips!" | C | prop_word_chips | N | A RED paper cone-box with a WHITE stripe, filled with 9 chunky YELLOW chips standing at different heights. | 2000 |
 | 107 | Pancake | "Pancake!" | P | prop_word_pancake | N | Stack of three thick TAN pancakes with darker BROWN tops, a YELLOW butter square on top and ORANGE syrup dripping over two sides, on a WHITE plate. | 2500 |
 | 108 | Cookie | "Cookie!" | C | prop_cookie | R | Existing (game already says "cookie"). | — |
@@ -182,9 +182,9 @@ All food sits bottom at y 0 as if on a plate. Food is small: outline 0.018. Cut 
 | 110 | Cake | "Cake!" | C | prop_word_cake | N | Round birthday cake on a stand: PINK icing dripping over a CREAM sponge, a ring of WHITE cream dollops, one RED cherry, one striped candle with a YELLOW flame (flame bone flickers). One wedge slightly pulled out to show two layers. | 4500 |
 | 111 | Doughnut | "Doughnut!" | D | prop_m_donut | R | Existing. | — |
 | 112 | Ice cream | "Ice cream!" | I | prop_word_icecream | R | Existing cone. | — |
-| 113 | Lolly | "Lolly!" | L | prop_word_lolly | N | Word-card ice lolly (replaces the tintable `prop_lolly`, which is white without a game tint): colours baked in, ORANGE top, lower third a paler orange, a WHITE line between, one lighter highlight stripe, TAN stick. | 1050 |
+| 113 | Lolly | "Lolly!" | L | prop_word_lolly | N | An ice lolly in three fruity bands (pink-red, orange, yellow) with two mould grooves and a bite out of one shoulder, on a TAN stick. | 1050 |
 | 114 | Popcorn | "Popcorn!" | P | prop_word_popcorn | N | A RED-and-WHITE striped tub, flared at the top, overflowing with about 20 puffy CREAM-YELLOW popped kernels (cloud blobs), two kernels mid-air above (pop bones). | 3500 |
-| 115 | Chocolate | "Chocolate!" | C | prop_word_chocolate | N | A BROWN bar of 2 x 4 pillowy squares, the top-right corner bitten off with a scalloped bite edge, lower half wrapped in PURPLE foil with a YELLOW band, foil peeled back in a curl. | 2000 |
+| 115 | Chocolate | "Chocolate!" | C | prop_word_chocolate | N | A BROWN bar three squares wide, a scalloped bite out of the top-right corner, torn silver foil, a PURPLE paper wrapper with a YELLOW band and a WHITE star. | 2000 |
 | 116 | Jelly | "Jelly!" | J | prop_word_jelly | N | A fluted dome jelly from a mould (8 lobes) on a WHITE plate, RED with one WHITE highlight band so it reads see-through. Top bone wobbles with spring physics: name the bones tail.1 and tail.2 up the middle so the engine springs them. | 2500 |
 | 117 | Juice | "Juice!" | J | prop_word_juice | N | A small ORANGE carton with a sloped top, a WHITE-and-RED striped bendy straw, and an orange-slice sticker on the front. | 1500 |
 | 118 | Water | "Water!" | W | prop_word_water | N | A clear tumbler (SKY glass, WHITE glint sticker) two-thirds full of BLUE water with a flat lighter surface, one fat BLUE drop hanging above it (drop bone falls). Look-alike: cup, milk (see-through blue, drop). | 1800 |
@@ -304,7 +304,7 @@ Clothes are shown **empty and puffed**, as if an invisible toddler were wearing 
 
 | # | Word | Line | L | Model | Src | Spec: shape, signature details, colours | Tris |
 |---|---|---|---|---|---|---|---|
-| 211 | Cup | "Cup!" | C | prop_word_cup | N | A chunky BLUE mug tipped 16° toward the child so the CREAM inside shows, a big fat YELLOW loop handle at +x, a WHITE glint. (prop_m_cup read as a bucket at card size: no visible handle.) | 1500 |
+| 211 | Cup | "Cup!" | C | prop_word_cup | N | A chunky BLUE mug tipped 16° toward the child so the CREAM inside shows, WHITE spots round the middle, a big fat YELLOW handle at +x. | 1500 |
 | 212 | Bottle | "Bottle!" | B | prop_word_bottle | N | A baby bottle: see-through SKY body two-thirds full of WHITE milk with three measure lines, a wide PINK collar ring, a TAN teat on top. (prop_md_bottle is bubble bath, so a new one.) | 2000 |
 | 213 | Bowl | "Bowl!" | B | prop_bowl | R | Existing. | — |
 | 214 | Plate | "Plate!" | P | prop_m_plate | R | Existing, tilted up 50° on the card so the round face shows. | — |
@@ -323,9 +323,9 @@ Clothes are shown **empty and puffed**, as if an invisible toddler were wearing 
 | 227 | Lamp | "Lamp!" | L | prop_word_lamp | N | A classic table lamp: round BLUE base and fat stem, an open YELLOW drum shade wider at the bottom with WHITE trims (layer `shade`, the game can make it glow), a WHITE bulb top showing, an INK pull cord with a RED bead. (prop_md_lamp read as a mushroom.) | 2000 |
 | 228 | Torch | "Torch!" | T | prop_word_torch | N | A fat torch along x, lens toward +x: RED barrel with grip ridges, a wide GREY flared head, a YELLOW lens disc, a BLUE slide switch on top; a see-through pale YELLOW cone of light as a layer (shown when "on"). | 2000 |
 | 229 | Box | "Box!" | B | prop_box | R | Existing cardboard box with flaps. Also the "ends in x" alphabet helper. | — |
-| 230 | Basket | "Basket!" | B | prop_word_basket | N | An oval WOOD basket of stacked fat coils (alternate coils a shade darker), a BROWN braided rim and a big arched BROWN handle over the top. Look-alike: nest (handle, straight sides, no eggs). (prop_wicker has no handle.) | 2200 |
+| 230 | Basket | "Basket!" | B | prop_word_basket | N | An oval WOOD basket woven over-and-under in two tones, a BROWN rim and a big arched handle. | 2200 |
 | 231 | Bin | "Bin!" | B | prop_word_bin | N | A GREEN pedal bin with the lid baked in: a GREY dome lid with a WHITE band and a knob (lid bone, hinged at the back), a GREY pedal at the front, a WHITE glint. | 1600 |
-| 232 | Broom | "Broom!" | B | prop_word_broom | N | A broom standing head-down, leaning 10°: long fat WOOD handle with a RED tip, a wide flared head of chunky YELLOW bristle strands bound by two RED bands, a little dust-cloud puff layer at the bristles. | 2000 |
+| 232 | Broom | "Broom!" | B | prop_word_broom | N | A broom standing head-down, leaning 10°: WOOD handle with a RED tip, a flared skirt of combed golden straw bound by two RED bands. | 2000 |
 | 233 | Vacuum | "Vacuum!" | V | prop_word_vacuum | N | A cylinder vacuum cleaner: a rounded PURPLE body on two big wheels with a YELLOW button and a see-through SKY dust window, a fat ribbed GREY hose looping up to a wide floor head at the front. Alphabet helper for V. | 3500 |
 | 234 | Scissors | "Scissors!" | S | prop_word_scissors | N | Round-ended child's scissors open in an X: two short GREY blades with rounded tips, two big loop handles, one ORANGE and one BLUE, a YELLOW pivot dot (blade bones snip). | 1800 |
 | 235 | Hammer | "Hammer!" | H | prop_word_hammer | N | A toy hammer leaning head-up: fat WOOD handle, a chunky rounded RED head with a YELLOW flat face at one end and a rounded peen at the other. | 1500 |
@@ -384,13 +384,13 @@ Vehicles are **toy vehicles**: short, tall and round, wheels 30% larger than rea
 | 276 | Rainbow | "Rainbow!" | R | prop_rainbow | R | Existing. | — |
 | 277 | Snowman | "Snowman!" | S | prop_scene_snowman | R | Existing. | — |
 | 278 | Tree | "Tree!" | T | prop_word_tree | R | Existing. | — |
-| 279 | Flower | "Flower!" | F | prop_word_flower | R* | prop_bloom_daisy rebuilt without its face. | — |
+| 279 | Flower | "Flower!" | F | prop_word_flower | R* | A big daisy growing on a stem with two leaves out of a little green mound: two rings of WHITE petals, a golden button. | — |
 | 280 | Leaf | "Leaf!" | L | prop_word_leaf | R | Existing. | — |
 | 281 | Grass | "Grass!" | G | prop_word_grass | N | A thick tuft of about 14 fat pointed blades fanning from a small mound, different heights, two shades (GREEN and LEAF), one tiny WHITE daisy at the base (blades spring: tuft bones). | 2000 |
 | 282 | Stone | "Stone!" | S | prop_rock | R | Existing rock. | — |
 | 283 | Stick | "Stick!" | S | prop_word_stick | N | One fat knobbly BROWN stick lying along x with a short forked side twig, a paler cut end showing two rings, and one small GREEN leaf still on the fork. | 1200 |
-| 284 | Puddle | "Puddle!" | P | prop_word_puddle | N | A BLUE puddle with two ripple rings and a glint, sunk in a grassy oval tile tipped 50° toward the child so it reads at card height. | — |
-| 285 | Mud | "Mud!" | M | prop_word_mud | N | A gloopy BROWN mud splat with flat lumps and three bubbles on a grassy oval tile tipped 45° toward the child. | — |
+| 284 | Puddle | "Puddle!" | P | prop_word_puddle | N | A BLUE puddle with a pale wet edge, a mirrored cloud, two ripple rings and a little splash, on a grassy oval tile tipped 52° toward the child. | — |
+| 285 | Mud | "Mud!" | M | prop_word_mud | N | A gloopy BROWN mud splat with two boot prints, bubbles and loose blobs, on a grassy oval tile tipped 50° toward the child. | — |
 | 286 | Sand | "Sand!" | S | prop_sandpile | R | Existing pile. | — |
 | 287 | Shell | "Shell!" | S | prop_seashell | R | Existing. | — |
 | 288 | Nest | "Nest!" | N | prop_word_nest | R | Existing. | — |
@@ -402,7 +402,7 @@ Vehicles are **toy vehicles**: short, tall and round, wheels 30% larger than rea
 | 294 | Igloo + | "Igloo!" | I | prop_word_igloo | N | A WHITE dome built of rounded ice blocks (three courses of SKY-shaded block lines), a short arched tunnel entrance at the front with a dark INK-blue inside, a small snow drift at the side. Alphabet helper for I. | 2500 |
 | 295 | Island | "Island!" | I | prop_word_island | N | One model: a BLUE water disc with a WHITE foam ring, a pale sand mound, a curved palm with six GREEN fronds and three coconuts. (prop_word_palm, the beach palm with GREEN fronds baked in, also exists.) | — |
 | 296 | House | "House!" | H | prop_house | R | Existing. | — |
-| 297 | Shop | "Shop!" | S | prop_word_shop | N | A compact toy shop that fills the card: pale-ROSE walls, BLUE roof, YELLOW sign board, RED/WHITE striped scalloped awning, a window of coloured goods, a BLUE door. | — |
+| 297 | Shop | "Shop!" | S | prop_word_shop | N | A small cake shop: brick-flecked walls, BLUE roof, a YELLOW sign with a cupcake, RED/WHITE striped scalloped awning, a window with loaves and apples, a BLUE door. | — |
 | 298 | Barn | "Barn!" | B | prop_barn | R | Existing. | — |
 | 299 | Bridge | "Bridge!" | B | prop_word_bridge | N | A humpback GREY stone arch bridge (block lines) with WOOD railings over a little BLUE stream. (prop_m_bridge is a castle drawbridge.) | — |
 | 300 | Zoo + | "Zoo!" | Z | prop_word_zoo | N | A zoo entrance: two fat striped posts (ORANGE and WHITE) holding a curved GREEN arch sign with three big WHITE letter-like blocks, a small giraffe head and neck peeking over the fence on one side and a monkey tail hanging on the other, a low WOOD fence each side. Alphabet helper for Z. | 5000 |

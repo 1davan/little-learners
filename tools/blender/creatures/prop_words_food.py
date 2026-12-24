@@ -997,13 +997,6 @@ def cake():
         y0 = B + Hs + 0.02
         p.capsule((x, y0, z), (x, y0 - ln, z), 0.042, group='dr%d' % k, r2=0.036)
         p.blob((x, y0 - ln - 0.005, z), (0.044, 0.046, 0.04), group='dr%d' % k)
-    exact(p, 'sprinkles', YELLOW, flat=True)       # hundreds-and-thousands over the top
-    for k in range(34):
-        r, a = 0.06 + 0.2 * ((k * 0.618) % 1), k * 2.4
-        x, z = r * math.sin(a), r * math.cos(a)
-        ellip(p, (x, B + Hs + 0.043, z), (0.011, 0.026, 0.009), rot=(90, k * 57, 0), nu=3, nv=5)
-    p.paint_fn(lambda q, n: math.floor(q.x * 31 + 50) % 3 == 0, SKY)
-    p.paint_fn(lambda q, n: math.floor(q.x * 31 + 50) % 3 == 1, WHITE)
     # cream dollops round the top edge
     p.layer('cream', base=WHITE, target_faces=900, voxel=0.006)
     top = B + Hs + 0.04
@@ -1127,8 +1120,7 @@ def chocolate():
     slab(p, [q[:2] for q in rounded([(-fw - 0.016, 0), (fw + 0.016, 0), (fw + 0.016, fh - 0.045), (-fw - 0.016, fh - 0.045)], 0.035, n=3, closed=True)], -T - 0.036, T + 0.078, 0.03, seg=3)
     p.paint_fn(lambda q, n: 0.14 < q.y < 0.33, YELLOW)
     exact(p, 'star', WHITE)
-    v, f = slab_mesh([(x, y + 0.235) for x, y in star_poly(0.07, 0.5, 5)], T + 0.07, T + 0.092, 0.006, seg=1)
-    p.mesh(v, f)
+    p.prism([(x, y + 0.235) for x, y in star_poly(0.08, 0.5, 5)], T + 0.06, T + 0.1, bevel=0)
     p.layer('skin')
     finish(p, 0.72, 1.05)
 
@@ -1215,8 +1207,6 @@ def water():
     D = Vector((0.0, 0.84, 0.0))
     drop = rounded([(0, -0.075), (0.05, -0.068), (0.075, -0.035), (0.077, 0.0), (0.064, 0.045), (0.04, 0.09), (0.016, 0.13), (0, 0.15)], 0.02, n=3)
     p.lathe(drop, pos=tuple(D), seg=28)
-    p.layer('dshine', base=WHITE, target_faces=60, voxel=0.004)
-    p.blob(tuple(D + Vector((-0.032, 0.02, 0.058))), (0.02, 0.03, 0.012), rot=(0, -25, 15), group='s')
     p.layer('skin')
     isdrop = lambda q: q.y > 0.72
     p.bone('body', (0, 0, 0), (0, 0.5, 0), region=lambda q: not isdrop(q))
