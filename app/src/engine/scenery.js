@@ -719,14 +719,14 @@ function world() { const g = new T.Group(); g.userData.anim = []; return g; }
 
 // ---------- World 2: the beach ----------
 // Sand, a breathing shoreline, one tiny palm island far out. light: the sun or moon whose path glitters on the water.
-function makeBeach({ sand, sea, palmLeaf = 0x46b56a, clouds, cloud = 0xffffff, light, shells = [0xf7bfcf, 0xfff6ea, 0xf6cfa0] }) {
+function makeBeach({ sand, sea, palmLeaf = 0x46b56a, clouds, cloud = 0xffffff, light, islandX = 13, shells = [0xf7bfcf, 0xfff6ea, 0xf6cfa0] }) {
   const g = world();
   g.add(paintGround('sand', { ...sand, wet: true }));
   const seaM = paintSea(sea);
   g.add(seaM, light);
   g.userData.anim.push((dt, t) => seaM.userData.tick(t, light));
-  // the island (games may slide it along the horizon, so it is one group at 13, 0, -30)
-  const isl = new T.Group(); isl.position.set(13, 0, -30);
+  // the island (games may slide it along the horizon, so it is one group)
+  const isl = new T.Group(); isl.position.set(islandX, 0, -30);
   const mound = new T.Mesh(geo.sphere(1, 28, 14), toon(sand.light)); mound.scale.set(3.6, 0.62, 1.6);
   const bush = new T.Mesh(geo.sphere(1, 20, 12), toon(palmLeaf)); bush.scale.set(1.5, 0.55, 0.8); bush.position.set(-0.7, 0.5, 0.1);
   const ip1 = makePalm(0.72, 2, palmLeaf); ip1.position.set(0.3, 0.45, 0);
@@ -760,7 +760,7 @@ function beachSunset() {
   // a big low sun sitting on the sea, with a glittering path of light
   const g = makeBeach({ sand: { base: 0xedc4a2, light: 0xf8d8b6, shade: 0xd9a68f, far: 0xb98288, shadow: 0xb59ac0 },
     sea: { shallow: 0xf0bfc8, mid: 0xb39ad6, deep: 0x7f80c8, horizon: 0xf7c0b6, foam: 0xfff0ea, glint: 0xffe2a4 },
-    palmLeaf: 0x4a9d72, cloud: 0xffd2d2, clouds: [[-19, 10.5, -26, 0.9], [3, 12, -26, 1.1], [17, 10.4, -26, 0.8]],
+    palmLeaf: 0x4a9d72, islandX: -14, cloud: 0xffd2d2, clouds: [[-19, 10.5, -26, 0.9], [3, 12, -26, 1.1], [17, 10.4, -26, 0.8]],
     light: makeSun(-4, 3.6, -48, 0xffbd6b, { halo: 0xffa585, haloSize: 24, size: 1.4 }) });
   const boat = place(g, makeSailboat(0xfff8ee, 0xf490a8, 0xc9604f), 8.5, 0, -24, -0.2); boat.scale.setScalar(1.2);
   bob(g, boat, 0.12, 1.1, 0.06);
@@ -849,8 +849,8 @@ function farmSpring() {
 }
 
 function farmHarvest() {
-  const g = makeFarm({ grass: { base: 0xc9bd6c, light: 0xdccf86, shade: 0xaea557, far: 0xcdb56c },
-    hills: { near: [0xd9ac58, 0xebc97c, 0xb98a48], mid: [0xcf9460, 0xe3b07c, 0xb17a54], far: [0xc9a79c, 0xdcbfae, 0xb29296], haze: 0xf8e2c2 },
+  const g = makeFarm({ grass: { base: 0xd4c878, light: 0xe5da96, shade: 0xbcb062, far: 0xd8bf78 },
+    hills: { near: [0xd9ac58, 0xebc97c, 0xb98a48], mid: [0xe0aa6c, 0xefc48c, 0xc68e58], far: [0xe2c1a0, 0xf0d6b8, 0xcfa98c], haze: 0xfbe8c8 },
     copse: [0xcf7148, 0xe0a24e], path: { base: 0xcd9f72, light: 0xdfb78c, shade: 0xb0825a, edge: 0xb39a58 }, wheat: 0xdcaa52, tuft: 0xaba04c, mid: [0.3, 0.25],
     pond: { shallow: 0xa6d6da, deep: 0x6aaec8, bank: 0xc6b571 }, cloud: 0xfff0dc,
     clouds: [[-17, 10, -24, 1], [-1, 11.2, -26, 1.3], [14, 9.8, -24, 0.9]] });
@@ -868,12 +868,15 @@ function farmHarvest() {
 }
 
 function farmRain() {
-  const g = makeFarm({ grass: { base: 0x8dbf72, light: 0xa6d088, shade: 0x72a864, far: 0x8abb80 },
+  const g = makeFarm({ grass: { base: 0x9acb7e, light: 0xb2da96, shade: 0x80b56e, far: 0x97c68c },
     hills: { near: [0x7db56a, 0x9ccb84, 0x649c60], mid: [0x8cb992, 0xa8cfaa, 0x76a588], far: [0xa5bfce, 0xbdd2dc, 0x92aec2], haze: 0xdde7ee },
     copse: [0x5f9f64, 0x76b072], path: { base: 0xb98f6e, light: 0xcba685, shade: 0x9a7459, edge: 0x86965f }, wheat: 0xb3cf78, tuft: 0x6ba456, mid: [0, 0.18],
     pond: { shallow: 0x9ccfe2, deep: 0x5f9fcb, bank: 0x9dbd86 }, cloud: 0xe9eef5,
     clouds: [[-17, 10, -24, 1], [-1, 11.2, -26, 1.2], [14, 9.8, -24, 0.9], [-9, 12, -33, 1.7]] });
   const rb = makeRainbow(24); rb.position.set(-2, -3, -52); g.add(rb);
+  // far-off light, not a painted board: see-through and without an ink line
+  const arch = rb.children[0]; arch.children[0].visible = false;
+  arch.material = basic(0xffffff, { vertexColors: true, fog: false, transparent: true, opacity: 0.62, depthWrite: false });
   for (const [x, z, s] of [[-12, -0.8, 1], [12.4, 0.4, 0.9], [-9.6, 4.5, 1.1]]) {
     const p = paintPool(3 * s, 1.5 * s, { shallow: 0xa9d2e4, deep: 0x7fb4d6, bank: z > 3 ? 0x9a7459 : 0x72a864 }); p.position.set(x, 0.025, z); g.add(p);
     g.userData.anim.push((dt, t) => p.userData.tick(t * 2.4 + x));
@@ -911,7 +914,7 @@ function addRug(g, w, d, z, cols) {
   const tex = roomTex('rug' + cols.join(), 1024, 1024, (x, n) => {
     const c = n / 2;
     x.fillStyle = cols[0]; x.fillRect(0, 0, n, n);
-    const bands = [[1, 0], [0.86, 1], [0.8, 2], [0.76, 1], [0.52, 2], [0.48, 3], [0.38, 1], [0.16, 2]];
+    const bands = [[1, 0], [0.955, 2], [0.93, 0], [0.87, 2], [0.84, 1], [0.58, 2], [0.55, 3], [0.44, 2], [0.41, 1], [0.14, 3]];
     for (const [r, k] of bands) { x.fillStyle = cols[k]; x.beginPath(); x.arc(c, c, c * r, 0, 7); x.fill(); }
     // the braid: short slanted stitches along every ring
     x.lineCap = 'round';
@@ -988,8 +991,8 @@ function homeGarden() {
 // left, a woven rug in the middle where the games stand.
 function homeBedroom() {
   const g = new T.Group();
-  makeRoomShell(g, { wall: 0xc3dbf2, stripe: 0xd3e6f6, floor: 0xdba877 });
-  addRug(g, 14.5, 7.2, 0.4, ['#e8b75c', '#f6d58c', '#fbf3e2', '#ef9fb2']);
+  makeRoomShell(g, { wall: 0xc3dbf2, stripe: 0xd3e6f6, floor: 0xecc294 });
+  addRug(g, 14.5, 7.2, 0.4, ['#f0b9c6', '#fbe3a6', '#fffaf0', '#f2a3b8']);
   // the window: a painted sunny view (sky, a hill, a tree), the white frame, curtains on a rail
   const WX = 0, WY = 5.0, WW = 3.0, WH = 2.1;
   const view = roomTex('bedroomview', 512, 360, (x, w, h) => {
@@ -1033,14 +1036,14 @@ function homeBedroom() {
 
 function dressRainy() {
   const g = new T.Group();
-  makeRoomShell(g, { wall: 0xf7d9b4, stripe: null, floor: 0xc8925f }); // lamp-warm evening walls
+  makeRoomShell(g, { wall: 0xf7d9b4, stripe: null, floor: 0xdda878 }); // lamp-warm evening walls
   // wood panelling on the lower wall
   const pan = mesh(geo.box(80, 2.6, 0.2), 0x9fcbe6, { hull: 0, outline: 0 }); pan.position.set(0, 1.3, -6.95); g.add(pan);
   const railW = mesh(geo.box(80, 0.18, 0.35), 0xffffff, { hull: 0, outline: 0 }); railW.position.set(0, 2.65, -6.85); g.add(railW);
   const lines = new T.InstancedMesh(geo.box(0.06, 2.3, 0.02), toon(0x8ab9d8), 40);
   for (let i = 0; i < 40; i++) { _m.makeTranslation(-39 + i * 2, 1.3, -6.84); lines.setMatrixAt(i, _m); }
   g.add(lines);
-  addRug(g, 13.5, 7, 0, ['#5fa8dc', '#8cc7ea', '#fbf3e2', '#f3cf6a']);
+  addRug(g, 13.5, 7, 0, ['#6fb2e2', '#a6d6f0', '#fffaf0', '#f8d677']);
   // the big window: an evening sky, dark hills, the neighbours' lit windows, drifting clouds and rain outside
   const WX = 0, WY = 5.3, WW = 7.0, WH = 3.6, WZ = -6.95;
   // the view outside is painted into the sky texture, so hills and houses never spill past the window frame
@@ -1167,7 +1170,7 @@ function makeMeadow({ ground = 'grass', grass, hills, copse, trees, treeKind = n
   const ridge = addHills(g, hills);
   addCopse(g, ridge.near, [[-19.5, 0.8, 0.5], [-18, 0.72, 0.38], [15, 0.82, 0.5], [16.6, 0.74, 0.4], [20, 0.86, 0.45]], ...copse);
   addCopse(g, ridge.mid, [[-3, 0.86, 0.5], [-1.4, 0.8, 0.42], [28, 0.84, 0.5]], ...copse);
-  [[-25, -14, 1.25], [-19.6, -14.6, 1.35], [-14.6, -13.4, 1.05], [-8.6, -15.6, 0.72], [4.6, -15.9, 0.62], [9.4, -14.8, 0.85], [15.2, -13.6, 1.3], [20.6, -14.6, 1.1], [26, -14, 1.3]].forEach(([x, z, s], i) => {
+  [[-25, -14, 1.25], [-19.6, -14.6, 1.35], [-14.6, -13.4, 1.05], [-9.2, -15.8, 0.7], [13.4, -15.6, 0.8], [16.6, -13.6, 1.3], [21.4, -14.6, 1.1], [26, -14, 1.3]].forEach(([x, z, s], i) => {
     const t = treeKind && i % 2 ? makePine(s * 1.05, true) : makeTree(s, trees[i % trees.length], { snow: !!treeKind });
     place(g, t, x, 0, z, x * 0.7);
   });
@@ -1186,9 +1189,9 @@ function meadowSpring() {
     copse: [0x6cad64, 0x82bc6e], trees: [0x5fae62, 0x78bb62], flowers: [[0xf58fb4, 0xfff6e8], [0xf7cf62, 0xfff6e8]], tuft: 0x7cb560 });
 }
 function meadowAutumn() {
-  const g = makeMeadow({ grass: { base: 0xd2c077, light: 0xe3d493, shade: 0xb8a75e, far: 0xd6b975 },
-    hills: { near: [0xd8a860, 0xe9c484, 0xb98a50], mid: [0xcd9670, 0xe0b18c, 0xb07e64], far: [0xc8aba6, 0xdcc3b8, 0xb297a0], haze: 0xf8e6cb },
-    copse: [0xcf7450, 0xe2ab5a], trees: [0xe69a4e, 0xcf6a4e, 0xecbf62], flowers: [[0xe8944a, 0xf3cf7a], [0xcf6a4e, 0xf3cf7a]], tuft: 0xb3a256, sun: 0xffe6a6, cloud: 0xfff4e4 });
+  const g = makeMeadow({ grass: { base: 0xdec981, light: 0xeddca0, shade: 0xcab46a, far: 0xe0c07e },
+    hills: { near: [0xd8a860, 0xe9c484, 0xb98a50], mid: [0xe2ae78, 0xf0c998, 0xca9266], far: [0xe3c3a6, 0xf0d9c0, 0xd0ac96], haze: 0xfbead0 },
+    copse: [0xcf7450, 0xe2ab5a], trees: [0xe69a4e, 0xcf6a4e, 0xecbf62], flowers: [[0xe8944a, 0xf3cf7a], [0xcf6a4e, 0xf3cf7a]], tuft: 0xc0ab5e, sun: 0xffe6a6, cloud: 0xfff4e4 });
   // a heap of pumpkins and a leaf pile each side
   [[-11.6, -2.4, 1.15], [-10.5, -1.7, 0.75], [11.4, -2.6, 1.0]].forEach(([x, z, s], i) => place(g, makePumpkin(s, 0xf08a38), x, 0, z, i));
   for (const [x, z, s] of [[-13.6, -4, 1], [13.6, -1.4, 0.95]]) {
@@ -1278,7 +1281,7 @@ function towerCrane(glow) {
   const g = siteGroup(1.3, site('mast'), site('foot'));
   const top = new T.Group(); top.position.y = 7.05;
   const hook = new T.Group(); hook.position.set(3.7, 0.42, 0); hook.add(site('hook', { ink: 0.018 }));
-  top.add(site('top'), site('topmetal', { ink: 0.018 }), site('topglass', { ink: 0.012, glow, tint: glow ? 0xffe39a : 0xffffff }), hook);
+  top.add(site('top'), site('topmetal', { ink: 0.018 }), site('topglass', { ink: 0.012, glow, tint: glow ? 0xffb866 : 0xffffff }), hook);
   g.add(top);
   g.userData.top = top; g.userData.hook = hook;
   return g;
@@ -1299,7 +1302,7 @@ function cementMixer() {
   return g;
 }
 function siteCabin(tint, lit = false) {
-  return siteGroup(2.2, site('cabin', { tint }), site('cabintrim'), site('cabinglass', { ink: 0, glow: lit, tint: lit ? 0xffe39a : 0xffffff }));
+  return siteGroup(2.2, site('cabin', { tint }), site('cabintrim'), site('cabinglass', { ink: 0, glow: lit, tint: lit ? 0xffb866 : 0xffffff }));
 }
 function workLight(aim) {
   const h = 6.4, g = siteGroup(0.7, site('lamp'));
@@ -1331,7 +1334,7 @@ const SITES = [
   { floor: { base: 0xafd180, light: 0xc8e096, shade: 0x93bf6e, far: 0xa5cd83 }, pit: { base: 0xf0d8a6, light: 0xf9e7bf, shade: 0xe0c28e, edge: 0xc9a672 },
     hills: { near: [0x98c974, 0xb8dc90, 0x7bb166], mid: [0x90c496, 0xacd7b0, 0x78b08a], far: [0xa6cecc, 0xc0e0da, 0x8fbec2], haze: 0xe6f1e0 }, copse: [0x74b266, 0x8ac070] },
   { floor: { base: 0xdcb98a, light: 0xebcda2, shade: 0xc49e72, far: 0xdcb487 }, pit: { base: 0xeccda0, light: 0xf6dfb8, shade: 0xd7b184, edge: 0xb98f66 },
-    hills: { near: [0xd9a874, 0xeac496, 0xba8a62], mid: [0xcb957e, 0xdfb098, 0xaf7d72], far: [0xc6a5ae, 0xdabec0, 0xb192a4], haze: 0xf9e0c6 }, copse: [0xb98a52, 0xc99c5c] },
+    hills: { near: [0xd9a874, 0xeac496, 0xba8a62], mid: [0xe4ab82, 0xf1c6a0, 0xcb8f70], far: [0xe6bfae, 0xf3d6c6, 0xd2a69c], haze: 0xfde6cc }, copse: [0xb98a52, 0xc99c5c] },
   { floor: { base: 0x68749f, light: 0x7a86b0, shade: 0x58648f, far: 0x5a6798, shadow: 0x8f90c4 }, pit: { base: 0xa39bb4, light: 0xbab0c2, shade: 0x8a83a4, edge: 0x6f6a90, shadow: 0x8f90c4 },
     hills: { near: [0x4d5c96, 0x6271aa, 0x3f4d85], mid: [0x465590, 0x5866a0, 0x3a487f], far: [0x4c5c9c, 0x5c6cac, 0x42518f], haze: 0x5565a6 }, copse: [0x44588c, 0x4c6294] },
 ];
@@ -1353,21 +1356,21 @@ function buildSite(level) {
   addCopse(g, ridge.near, [[-25, 0.8, 0.55], [-23.4, 0.72, 0.42], [21, 0.74, 0.5], [22.6, 0.82, 0.42]], ...S.copse);
   addGrass(g, night ? 0x55648f : level ? 0xb89a5c : 0x86b965, [[-14, -4, 1.4, 7], [14.6, -4.6, 1.4, 7], [-6.8, -8.6, 1.4, 5], [9.6, -8.8, 1.3, 5]]);
   // the crane at the back left, slowly turning (its whole jib in view under the caption); the digger at the back right
-  const crane = place(g, towerCrane(night), -11.2, 0, -19.5, 0);
-  const { top, hook } = crane.userData;
-  g.userData.anim.push((dt, t) => { top.rotation.y = 0.35 + Math.sin(t * 0.12) * 0.5; hook.rotation.z = Math.sin(t * 0.9) * 0.04; });
-  const dig = place(g, digger(), 13.4, 0, -8.8, Math.PI + 0.45); dig.scale.setScalar(1.45);
+  const crane = place(g, towerCrane(night), -10.8, 0, -19.5, Math.PI);
+  const { top, hook } = crane.userData, swing = night ? -1.15 : -0.2; // at night the jib turns away behind the work light
+  g.userData.anim.push((dt, t) => { top.rotation.y = swing + Math.sin(t * 0.12) * 0.45; hook.rotation.z = Math.sin(t * 0.9) * 0.04; });
+  const dig = place(g, digger(), 15, 0, -13.4, -0.35); dig.scale.setScalar(1.5);
   const arm = dig.userData.arm, a0 = arm.rotation.z;
   g.userData.anim.push((dt, t) => { arm.rotation.z = a0 + Math.sin(t * 0.6) * 0.1; });
   // striped barriers and cones out at the sides
-  const bars = [[-9.6, -5.6, 0.25], [9.4, -5.8, -0.2]].map(([x, z, ry]) => place(g, siteGroup(0.8, site('barrier')), x, 0, z, ry));
-  [[-11.2, -3.2, 1.1], [11.2, -3.4, 1.1], [-10.2, 3.4, 0.9]].forEach(([x, z, s]) => place(g, trafficCone(s), x, 0, z, x));
+  const bars = [[-13.2, -5.4, 0.3], [13, -5.6, -0.25]].map(([x, z, ry]) => place(g, siteGroup(0.8, site('barrier')), x, 0, z, ry));
+  [[-11.4, -4.2, 1.1], [11.2, -4.4, 1.1]].forEach(([x, z, s]) => place(g, trafficCone(s), x, 0, z, x));
   if (level === 0) {
     // sunny sandpit: sand heaps, a blue site hut, sun and clouds
     place(g, sandHeap(1.25, 0xffffff), -6.6, 0, -9.6, 0.4);
     place(g, sandHeap(0.8, 0xffffff), 9.2, 0, -11.6, 1.2);
     place(g, siteCabin(0x7fb4e4), 4.5, 0, -13, -0.12);
-    g.add(makeSun(18, 11, -44));
+    g.add(makeSun(21, 10.8, -44));
     addClouds(g, [[-18, 10.4, -24, 0.9], [-5, 11.6, -28, 1.1], [9, 10.4, -24, 0.9]]);
   } else if (level === 1) {
     // brick yard: pallets of bricks, a cement mixer and a wheelbarrow, a warm late sun
@@ -1378,12 +1381,12 @@ function buildSite(level) {
     g.userData.anim.push((dt, t) => { drum.rotation.y = t * 1.3; });
     place(g, stillProp(propModel('prop_wheelbarrow')), -11.2, 0, 0.8, 0.5).add(blobShadow(0.9));
     place(g, siteCabin(0x9cc48a), 4.5, 0, -13, -0.12);
-    g.add(makeSun(18, 11, -44, 0xffcf7c, { halo: 0xffd29a, haloSize: 17, size: 1.15 }));
+    g.add(makeSun(25, 10.6, -44, 0xffcf7c, { halo: 0xffd29a, haloSize: 17, size: 1.15 }));
     addClouds(g, [[-14, 11, -26, 1.1], [0, 12, -26, 1.1], [27, 11, -26, 0.9]], 0xffe8d2);
   } else {
     // night: stars, the moon, big work lights pouring warm light over the sandpit, blinking amber lamps
     addStars(g, 66);
-    g.add(makeMoon(17, 11.5, -46, 0.9));
+    g.add(makeMoon(21.5, 11, -46, 0.95));
     place(g, siteCabin(0x6d86c4, true), 4.5, 0, -13, -0.12);
     const lights = [place(g, workLight(0.25), -9.2, 0, -5.3, 0.55), place(g, workLight(-0.25), 10.4, 0, -4.4, -0.5)];
     bars.forEach((b) => { b.position.z -= 2.4; });

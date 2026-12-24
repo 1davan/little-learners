@@ -9,7 +9,7 @@
 export const THEMES = {
   meadow: [
     { name: 'Spring meadow', emoji: '🌷', sky: ['#6fbdec', '#c4e8f7', '#fbf3da'], fog: 0xdcedea, hemi: [0xfffaf0, 0xa8cc92, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
-    { name: 'Autumn meadow', emoji: '🍂', sky: ['#86bbdd', '#f4e4c8', '#fbe6c6'], fog: 0xf5e4cd, hemi: [0xfff4e4, 0xd2b67e, 1.35], sun: [0xffe2b8, 2.35], rim: [0xffdcc0, 1.05], tint: [0xff9a3c, 0.14] },
+    { name: 'Autumn meadow', emoji: '🍂', sky: ['#86c4e8', '#e0ecea', '#fdeccb'], fog: 0xf5e4cd, hemi: [0xfff4e4, 0xd2b67e, 1.35], sun: [0xffe2b8, 2.35], rim: [0xffdcc0, 1.05], tint: [0xff9a3c, 0.14] },
     { name: 'Snowy meadow', emoji: '⛄', sky: ['#86bfe8', '#cfe5f7', '#f3f7fd'], fog: 0xe1ecf8, hemi: [0xf6f9ff, 0xcfddf2, 1.25], sun: [0xfff6ec, 2.1], rim: [0xd3e2fb, 1.1], tint: [0xd8ecff, 0.16] },
   ],
   beach: [
@@ -19,7 +19,7 @@ export const THEMES = {
   ],
   farm: [
     { name: 'Spring farm', emoji: '🌱', sky: ['#74bfea', '#cbebf6', '#fdf2d2'], fog: 0xe9f0dc, hemi: [0xfffaf0, 0xb6d296, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
-    { name: 'Harvest farm', emoji: '🎃', sky: ['#8dbfdc', '#f6e3c0', '#fbd9ae'], fog: 0xf6e0c0, hemi: [0xfff4e4, 0xd2b070, 1.35], sun: [0xffe0b4, 2.35], rim: [0xffdab8, 1.05], tint: [0xffa040, 0.14] },
+    { name: 'Harvest farm', emoji: '🎃', sky: ['#8cc6e6', '#e6ebe2', '#fde4b8'], fog: 0xf6e0c0, hemi: [0xfff4e4, 0xd2b070, 1.35], sun: [0xffe0b4, 2.35], rim: [0xffdab8, 1.05], tint: [0xffa040, 0.14] },
     { name: 'Rainbow farm', emoji: '🌈', sky: ['#94afd0', '#c9d9e8', '#eef3f5'], fog: 0xd9e4ea, hemi: [0xf4f7fc, 0xa4c890, 1.45], sun: [0xf8f8ff, 1.95], rim: [0xdce8fb, 1.1], tint: [0xbcd6ff, 0.08] },
   ],
   // Home (id 'dressup'): lights stay warm and bright, since the Home games (and Dress Monkey's own room) play under them
@@ -31,7 +31,7 @@ export const THEMES = {
   // the building site: a sunny sandpit · a brick yard at golden hour · the site at night under big work lights
   build: [
     { name: 'Sandpit site', emoji: '🚧', sky: ['#66b8ea', '#c2e6f7', '#fdf1d6'], fog: 0xe4eee0, hemi: [0xfffaf0, 0xe2cc9c, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
-    { name: 'Brick yard', emoji: '🧱', sky: ['#9db3e0', '#fbd3b4', '#ffe2b8'], fog: 0xf7dcc2, hemi: [0xfff2e2, 0xd6aa80, 1.35], sun: [0xffdfb8, 2.35], rim: [0xffd0b8, 1.1], tint: [0xff9a4a, 0.12] },
+    { name: 'Brick yard', emoji: '🧱', sky: ['#9cbdea', '#f6dfdc', '#ffe6bc'], fog: 0xf7dcc2, hemi: [0xfff2e2, 0xd6aa80, 1.35], sun: [0xffdfb8, 2.35], rim: [0xffd0b8, 1.1], tint: [0xff9a4a, 0.12] },
     { name: 'Night site', emoji: '🔦', sky: ['#1d2962', '#3b4e98', '#6b7ac2'], fog: 0x4a5a9c, hemi: [0xe4e3ff, 0x82769e, 1.5], sun: [0xfff2dc, 2.1], rim: [0xa9bfff, 1.4], tint: [0xa8b8ff, 0.08], night: true },
   ],
 };

@@ -74,7 +74,7 @@ const WASH = `
   c *= 0.985 + 0.03 * mid;
   // the light pools where the play is; the corners rest a little deeper
   vec2 q = (w - vec2(0.0, 0.5)) / vec2(15.0, 9.0);
-  c *= mix(0.93, 1.02, exp(-dot(q, q)));
+  c *= mix(0.985, 1.025, exp(-dot(q, q)));
 `;
 const FAR = 'c = mix(c, uFar, 1.0 - smoothstep(-21.0, -7.0, vW.z));';
 const GROUND = {
@@ -122,6 +122,7 @@ export function paintPatch(kind, w, d, { base, light, shade, edge, shadow = 0xb9
   const p = new T.Mesh(plane(w + 2, d + 2), m);
   p.receiveShadow = true;
   p.renderOrder = -3;
+  p.userData.noPoke = true;
   return p;
 }
 // A floor or rug drawn from a canvas texture, in its true colours, catching the sun's shadow. scale: texture repeats per unit.
@@ -129,7 +130,7 @@ export function paintedCloth(tex, { scale = 0, shadow = 0xb7a8b8 } = {}) {
   return painted(toonUnique(0xffffff), 'cloth' + (scale > 0), { uTex: { value: tex }, uScale: num(scale), uShadow: col(shadow) },
     `${scale > 0 ? 'c = texture2D(uTex, vW.xz * uScale).rgb;' : 'c = texture2D(uTex, vP).rgb;'}
   vec2 q = (vW.xz - vec2(0.0, 0.5)) / vec2(15.0, 9.0);
-  c *= mix(0.86, 1.02, exp(-dot(q, q)));`, { lit: true });
+  c *= mix(0.97, 1.03, exp(-dot(q, q)));`, { lit: true });
 }
 
 // ---------- hills ----------
@@ -195,13 +196,13 @@ export function paintSea({ shallow, mid, deep, horizon, foam = 0xffffff, glint =
   float px = uSun.x + toCam.x * (vW.z - uSun.y) / max(1.0, toCam.y);
   float wide = mix(3.1, 1.5, far);
   float path = exp(-pow((vW.x - px) / wide, 2.0)) * smoothstep(1.5, 6.0, d);
-  float gl = smoothstep(0.62 - path * 0.16, 0.74, wNoise(vec2(vW.x * mix(0.9, 0.4, far), vW.z * mix(3.0, 1.1, far) - uT * 0.55)));
-  c = mix(c, uGlint, clamp(path * uGlintK * (0.22 + gl * 0.75), 0.0, 1.0));
+  float gl = smoothstep(0.5 - path * 0.12, 0.86, wNoise(vec2(vW.x * mix(0.9, 0.4, far), vW.z * mix(3.0, 1.1, far) - uT * 0.55)));
+  c = mix(c, uGlint, clamp(path * uGlintK * (0.16 + gl * 0.7), 0.0, 1.0));
   c = mix(c, uHaze, smoothstep(15.0, 40.0, d) * 0.75);
   // foam: the leading edge, and a lacier line behind it
-  float lead = smoothstep(0.0, 0.07, e) * (1.0 - smoothstep(0.16, 0.34, e));
-  float lace = (1.0 - smoothstep(0.08, 0.2, abs(e - 1.15 + swash * 0.6))) * smoothstep(0.42, 0.6, wNoise(vec2(vW.x * 0.8 + 3.0, uT * 0.1)));
-  c = mix(c, uFoam, max(lead, lace * 0.6));
+  float lead = smoothstep(0.0, 0.08, e) * (1.0 - smoothstep(0.3, 0.75, e + (wNoise(vec2(vW.x * 3.0, uT * 0.3)) - 0.5) * 0.3));
+  float lace = (1.0 - smoothstep(0.14, 0.34, abs(e - 1.75 + swash * 0.6))) * smoothstep(0.42, 0.6, wNoise(vec2(vW.x * 0.8 + 3.0, uT * 0.1)));
+  c = mix(c, uFoam, max(lead * 0.95, lace * 0.6));
   a = smoothstep(0.0, 0.07, e) * mix(0.72, 1.0, smoothstep(0.1, 1.8, e));
   a = max(a, lead);`, { head: SHORE });
   const sea = new T.Mesh(plane(130, 42), m);
@@ -237,6 +238,7 @@ export function paintPool(w, d, { shallow, deep, bank, shine = 0xffffff, ice = f
   a = smoothstep(-0.07, -0.02, inside);`);
   const p = new T.Mesh(plane(w, d), m);
   p.renderOrder = -2;
+  p.userData.noPoke = true;
   p.userData.tick = (t) => { u.uT.value = t; };
   return p;
 }

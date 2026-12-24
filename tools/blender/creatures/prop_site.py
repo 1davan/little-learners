@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from skit import SProp, rounded
 
 YEL, YEL_D, GREY, GREY_D, GREY_L = 0xffc21a, 0xe39a12, 0x9298a6, 0x6d7382, 0xc3c8d2
-WOOD, WOOD_D, WOOD_L = 0xc98b52, 0xa86c3a, 0xdba56c
+WOOD, WOOD_D, WOOD_L = 0xe6bd8a, 0xd0a06a, 0xe8bf8c
 ORANGE, ORANGE_D, WHITE, DARK, GLASS = 0xff7a26, 0xe05c14, 0xfff8ee, 0x4a4658, 0xbfe6ff
 p = SProp('prop_site', base=WOOD)
 
@@ -32,12 +32,9 @@ def layer(name, base, edge=None, segs=1, **k):
 # ---- timber ----
 p.layers['skin']['edge'] = 0.5
 p.box((0, 0.16, 0), (1.7, 0.16, 0.2), bevel=0.07)
-for x in (-1.3, 1.3):
-    p.cyl((x, 0.31, 0), 0.05, 0.03, seg=10, bevel=0.01)
 p.paint_fn(lambda q, n: abs(math.sin(q.x * 1.3 + 0.4) * 0.05 + 0.2 - q.y) < 0.012 and q.z > 0.1, WOOD_D)
 p.paint_fn(lambda q, n: n.y > 0.7 and abs(q.z - 0.05 - 0.03 * math.sin(q.x * 2.1)) < 0.012, WOOD_D)
 p.paint_fn(lambda q, n: abs(q.x) > 1.64, WOOD_D)
-p.paint_fn(lambda q, n: q.y > 0.325, GREY_D)
 
 # ---- crane ----
 M, TOP = 0.34, 7.0
