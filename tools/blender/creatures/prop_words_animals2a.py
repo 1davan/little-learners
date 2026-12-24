@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'props'))
 import bpy
 from mathutils import Vector, Matrix, Euler
 from kit import Prop, rounded, circle_poly, arc, TAU, G, hexcol
-from words5 import refine_borders
+from words5 import refine_borders, thin_painted
 
 # ---------------- palette (VOCAB.md section 1, rule 4) ----------------
 RED, ORANGE, YELLOW, GREEN, LEAF = 0xff4f4f, 0xff9a2e, 0xffd23a, 0x4cc75a, 0x2f8a3a
@@ -197,16 +197,55 @@ class Fig(Prop):
 
     def _paint(self, skin):
         refine_borders(self, skin)
-        return super()._paint(skin)
+        super()._paint(skin)
+        if self._cur == 'skin' and self.paints:
+            thin_painted(skin, 6800)
 
     def _weights(self, skin, ao, smooth_iters=None):
         b = self.rigid.get(self._cur)
         if not b:
-            return super()._weights(skin, ao, smooth_iters)
+            self.weight_smooth, self.region_fade = 5, 4        # the skins are finer now: soften joints over more rings
+            super()._weights(skin, ao, smooth_iters)
+            if self._cur == 'skin' and any(q[0] == 'head' for q in self.bones):
+                self._solid_head(skin)
+            return
         skin.vertex_groups.new(name=b).add(list(range(len(skin.data.vertices))), 1.0, 'REPLACE')
         mod = skin.modifiers.new('rig', 'ARMATURE')
         mod.object = ao
         skin.parent = ao
+
+    solid = ('head', 'snout', 'muzzle', 'lip')
+
+    def _solid_head(self, skin):
+        """The head shapes (skull, muzzle) follow the head bone fully, so the code face stays on them when the head turns
+        and a flopping ear or a lifted arm never drags the cheek; the weight fades out over a few rings into the neck."""
+        import numpy as np
+        inv = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
+        me = skin.data
+        V = len(me.vertices)
+        names = [g for g in self.groups if g in self.solid]
+        if not names:
+            return
+        own = [self.owner(inv @ v.co) for v in me.vertices]
+        m = np.array([1.0 if o in names else 0.0 for o in own])
+        ear = np.array([str(o).startswith(('ear', 'horn', 'arm', 'leg', 'tail')) for o in own])
+        ed = np.empty(len(me.edges) * 2, dtype=np.int64); me.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
+        soft = m.copy()
+        for _ in range(7):
+            g = np.zeros(V)
+            np.maximum.at(g, ed[:, 0], soft[ed[:, 1]]); np.maximum.at(g, ed[:, 1], soft[ed[:, 0]])
+            soft = np.maximum(soft, g * 0.8 - 0.02)
+        soft[ear] = 0.0
+        vg = skin.vertex_groups
+        hi = vg['head'].index
+        for v in me.vertices:
+            k = float(soft[v.index])
+            if k <= 0.02:
+                continue
+            ws = {g.group: g.weight * (1 - k) for g in v.groups}
+            ws[hi] = ws.get(hi, 0.0) + k
+            for gi, w in ws.items():
+                vg[gi].add([v.index], w, 'REPLACE')
 
     def _hit(self, p, d):
         o = Vector(p) - Vector(d) * 3.0
@@ -330,7 +369,7 @@ def quad_rig(c, H, head_r, body_y=0.84, x0=-0.16, ears=(), tail=None, neck=False
                region=lambda q: q.x > hx - 0.55 and q.y > body_y + 0.12)
         par = 'neck'
     c.bone('head', (hx, hy - head_r * 0.7, hz), (hx, hy + top, hz), parent=par,
-           region=lambda q: (Vector(q) - H.o).length < head_r * 2.4 and q.y > hy - head_r * 1.0 and q.x > hx - head_r * 1.8)
+           region=lambda q: ((Vector(q) - H.o).length < head_r * 2.4 or c.owner(q).startswith('ear')) and q.y > hy - head_r * 1.0 and q.x > hx - head_r * 1.8)
     for n, pts, g in ears:
         c.chain('ear.' + n, [H.p(q) for q in pts], 'head', group=g)
     if tail:
@@ -554,8 +593,8 @@ def pony(kind, coat, tris):
 
 def zebra():
     c, H, ears = pony('prop_word_zebra', WHITE, 8000)
-    c.target_faces = 2700
-    c.refine = (0.075, 1)
+    c.target_faces = 1900
+    c.refine = (0.088, 2)
     MUZ = mix(INK, SLATE, 0.18)
     hoof_paint(c, MUZ)
     c.paint_group('snout', MUZ, only=lambda q: H.local(q).z > 0.12)
@@ -566,11 +605,13 @@ def zebra():
         if p.x > 0.12 and p.y > 1.12:                            # the neck: its own bands, square to it
             t = (Vector(p) - Vector((0.2, 1.05, 0.04))).dot(Vector((0.45, 0.85, 0.2)).normalized())
             return (t / 0.23) % 1 < 0.48
-        x = p.x + (0.4 if p.x < -0.3 else -0.1) * (p.y - 0.9) * (1 if p.x < -0.3 else 1)
-        w = 0.5 * min(1.0, max(0.0, (p.y - 0.58) / 0.42)) ** 0.7
+        if p.x > 0.2:
+            return False                                         # a plain white chest
+        x = p.x + (1.1 * min(0.45, max(0.0, -0.2 - p.x)) - 0.1) * (p.y - 0.9)      # the bands lean back over the rump
+        w = 0.52 * min(1.0, max(0.0, (p.y - 0.62) / 0.3)) ** 0.3       # blunt round ends: a needle tip only frays
         return abs(((x + 0.93) / 0.29) % 1 - 0.5) * 2 < w
     c.paint_fn(body, INK)
-    c.paint_fn(lambda p, n: c.owner(p) in LEGS and any(abs(p.y - y) < 0.043 for y in (0.29, 0.46)), INK)
+    c.paint_fn(lambda p, n: c.owner(p) in LEGS and any(abs(p.y - y) < 0.05 for y in (0.29, 0.49)), INK)
     # face: a fan of brow stripes and two on each cheek
     def head(p, n):
         if c.owner(p) != 'head':
@@ -578,14 +619,14 @@ def zebra():
         q = H.local(p)
         ax = abs(q.x)
         if q.z > -0.1 and q.y > 0.24 and ax < 0.24:
-            return ax < 0.036 or abs(ax - 0.15) < 0.032 * min(1, (q.y - 0.24) / 0.1)
-        return ax > 0.32 and q.z > -0.4 and any(abs(q.y - y - (ax - 0.32) * 0.3) < 0.036 * min(1, (ax - 0.32) / 0.09) for y in (0.12, -0.04, -0.2))
+            return ax < 0.036 or abs(ax - 0.16) < 0.036
+        return ax > 0.32 and q.z > -0.4 and any(abs(q.y - y - (ax - 0.32) * 0.3) < 0.036 for y in (0.08, -0.11))
     c.paint_fn(head, INK)
     for s, n in ((-1, 'L'), (1, 'R')):
         c.paint_group('ear' + n, INK, only=lambda q: H.local(q).y > 0.66)
     c.mirror(lambda s: c.paint(('nost', s), H.p((s * 0.11, -0.15, 0.47)), (0.036, 0.042, 0.08), SLATE, rot=H.rot()))
     # an upright brush of a mane, striped, from the brow down the neck
-    c.lay('mane', WHITE, 900, voxel=0.012)
+    c.lay('mane', WHITE, 620, voxel=0.013)
     a, b = Vector(H.p((0, 0.5, 0.02))), Vector((-0.04, 1.32, 0.0))
     crest = [a, Vector(H.p((-0.04, 0.42, -0.34))), a.lerp(b, 0.62) + Vector((-0.12, 0.05, 0)), b]
     c.curve([tuple(q + Vector((-0.02, 0.07, 0))) for q in crest], [0.12, 0.155, 0.15, 0.08], group='crest', per=8)
@@ -1151,8 +1192,8 @@ def dinosaur():
     arms, thick tail and the row of plates all show in one glance."""
     c = Fig('prop_word_dinosaur', GREEN, 8000, voxel=0.015)
     c.target_faces = 4200
-    B = Frame((0.12, 0, 0), yaw=42)
-    H = Frame(B.p((0, 1.64, 0.2)), yaw=16)
+    B = Frame((0.16, 0, 0), yaw=60)
+    H = Frame(B.p((0, 1.64, 0.2)), yaw=26)
     for s, n in ((-1, 'L'), (1, 'R')):
         c.blob(B.p((s * 0.32, 0.5, -0.04)), (0.25, 0.32, 0.32), rot=B.rot((-10, 0, 0)), group='leg' + n)
         c.capsule(B.p((s * 0.33, 0.36, 0.0)), B.p((s * 0.33, 0.14, 0.04)), 0.17, group='leg' + n)

@@ -38,7 +38,7 @@ class Person(WProp):
         self.refine = (0.045, 1)
 
 
-def person(p, H=2.3, head=(0.62, 0.55, 0.54), hip=0.42, g=1.0, skin=MID, arms='down', legs='stand'):
+def person(p, H=2.3, head=(0.62, 0.55, 0.54), hip=0.42, g=1.0, skin=MID, arms='down', legs='stand', bare=False):
     """Sculpt the shared body (skin layer). Returns K: the key points every garment is built on.
     arms: 'down' (a soft A), 'hug' (open and reaching), 'up' (baby), or ((x, y, z)) for a hand that holds something."""
     p.layers['skin']['base'] = hexcol(skin)
@@ -53,13 +53,14 @@ def person(p, H=2.3, head=(0.62, 0.55, 0.54), hip=0.42, g=1.0, skin=MID, arms='d
         p.blob((s * hx * 0.98, HC - 0.1, -0.03), (0.085, 0.115, 0.07), group='ear' + n)
         p.paint('earin%d' % s, (s * (hx + 0.03), HC - 0.1, 0.03), (0.05, 0.065, 0.05), mix(skin, ROSE_D, 0.45))
     Rf, fcy = hx * 0.86 * 1.2, HC - hy * 0.2
-    p.blob((0, fcy - 0.02, hz * 0.98), (0.062, 0.048, 0.055), group='nose')
-    p.paint_group('nose', mix(skin, 0xe07a68, 0.38))
+    p.blob((0, fcy - 0.02, hz * 0.98), (0.058, 0.045, 0.05), group='nose')
+    p.paint('nose', (0, fcy - 0.02, hz * 0.98 + 0.03), (0.062, 0.05, 0.06), mix(skin, 0xe07a68, 0.3))
     # torso: chest, tummy, hips
     K['torso'] = [((0, SHY - 0.16, -0.01), (0.27 * g, 0.2, 0.22 * g)), ((0, (hip + SHY) / 2 - 0.02, 0.02), (0.345 * g, (SHY - hip) * 0.42, 0.285 * g)),
                   ((0, hip + 0.12, 0.0), (0.36 * g, 0.2, 0.29 * g))]
+    k = 1.0 if bare else 0.78                      # under clothes the body is slimmer, so skin never shows through
     for q, sz in K['torso']:
-        p.blob(q, sz, group='body')
+        p.blob(q, (sz[0] * k, sz[1] * (1.0 if bare else 0.9), sz[2] * k), group='body')
     p.blob((0, SHY - 0.02, 0), (0.16, 0.13, 0.15), group='body')
     # arms and mitten hands
     sx = 0.23 * g + 0.03
@@ -68,9 +69,9 @@ def person(p, H=2.3, head=(0.62, 0.55, 0.54), hip=0.42, g=1.0, skin=MID, arms='d
         if arms == 'down':
             h = Vector((s * (sx + 0.33), SHY - 0.5, 0.12))
         elif arms == 'hug':
-            h = Vector((s * (sx + 0.46), SHY - 0.1, 0.28))
+            h = Vector((s * (sx + 0.46), SHY - 0.34, 0.3))       # open for a cuddle, low enough that a wave (+1.4) clears the head
         elif arms == 'up':
-            h = Vector((s * (sx + 0.48), SHY + 0.28, 0.16))
+            h = Vector((s * (sx + 0.52), SHY - 0.04, 0.2))
         else:
             h = Vector((s * arms[0], arms[1], arms[2]))
         d = (h - a).normalized()
@@ -140,7 +141,11 @@ def top(p, K, colour, trim=None, sleeve=1.0, hem=None, name='top', puff=0.04, fa
     (q1, s1), (q2, s2), _ = K['torso']
     p.blob(q1, tuple(v + puff for v in s1), group='body')
     p.blob((0, (hem + SHY) / 2, 0.02), (s2[0] + puff, (SHY - hem) * 0.52, s2[2] + puff), group='body')
-    p.ring((0, hem, 0.012), 0.335 * g + puff * 0.6, 0.052, scale=(1, 0.83), seg=36, rseg=10)
+    R1 = 0.375 * g + puff                                        # the cloth itself: one smooth barrel from shoulders to hem
+    p.lathe(rounded([(0, hem - 0.05), (R1 - 0.02, hem - 0.05), (R1, (hem + SHY) / 2 - 0.08), (0.3 * g + puff, SHY - 0.14), (0.17, SHY + 0.01), (0, SHY + 0.01)], 0.12, n=4),
+            pos=(0, 0, 0.012), scale=(1, 0.83), seg=44)
+    p.ring((0, hem, 0.012), R1 - 0.02, 0.048, scale=(1, 0.83), seg=40, rseg=10)
+    K['front'] = lambda y: 0.012 + 0.83 * (R1 if y < (hem + SHY) / 2 - 0.08 else R1 + (0.3 * g + puff - R1) * (y - (hem + SHY) / 2 + 0.08) / max(0.01, (SHY - hem) / 2 - 0.06))
     if collar:
         p.ring((0, SHY - 0.0, 0.01), 0.185, 0.05, scale=(1, 0.95), seg=28, rseg=8)
     for s, n in SIDES:
@@ -160,7 +165,7 @@ def top(p, K, colour, trim=None, sleeve=1.0, hem=None, name='top', puff=0.04, fa
     return hem
 
 
-def bottoms(p, K, colour, trim=None, leg=0.86, name='bottoms', faces=1200, flare=1.0):
+def bottoms(p, K, colour, trim=None, leg=0.96, name='bottoms', faces=1200, flare=1.0):
     """trousers / shorts: hips and two legs down to `leg` (fraction hip to ankle) with a turned-up hem"""
     g, hip = K['g'], K['hip']
     p.layer(name, base=colour, voxel=0.014, target_faces=faces)
@@ -228,24 +233,24 @@ def girl():
     shoes(p, K, RED, sock=WHITE)
     # dungaree dress: an A-line skirt with a fat hem, a bib with a pocket heart, two straps
     p.layer('dress', base=PURPLE, voxel=0.014, target_faces=1500)
-    p.lathe(rounded([(0, 0.32), (0.53, 0.32), (0.46, hip + 0.2), (0.38, hip + 0.42), (0, hip + 0.42)], 0.07, n=3), scale=(1, 0.86), seg=44)
+    p.lathe(rounded([(0, 0.32), (0.55, 0.32), (0.49, hip + 0.2), (0.45, hip + 0.42), (0, hip + 0.42)], 0.07, n=3), scale=(1, 0.86), seg=44)
     p.cut_cone((0, 0.0, 0.0), (0, hip + 0.16, 0.0), 0.44, 0.34)
-    p.blob((0, SHY - 0.3, 0.255), (0.215, 0.21, 0.075), rot=(-8, 0, 0), group='bib')
+    p.blob((0, SHY - 0.32, 0.315), (0.23, 0.23, 0.075), rot=(-9, 0, 0), group='bib')
     for s, n in SIDES:
-        p.tube([(s * 0.15, SHY - 0.18, 0.29), (s * 0.19, SHY - 0.03, 0.17), (s * 0.19, SHY, -0.06), (s * 0.14, hip + 0.45, -0.31)], 0.045, rseg=8)
+        p.tube([(s * 0.16, SHY - 0.18, 0.34), (s * 0.2, SHY - 0.05, 0.25), (s * 0.21, SHY + 0.0, 0.05), (s * 0.2, SHY - 0.06, -0.2), (s * 0.14, hip + 0.45, -0.36)], 0.045, rseg=8)
     p.paint_fn(lambda q, n: q.y < 0.385 and n.y < 0.6, PURPLE_L)
     p.inside(PURPLE_D)
     p.layer('bits', base=YELLOW, voxel=0.0065, target_faces=420, quadriflow=False)
     for s, n in SIDES:
-        p.blob((s * 0.145, SHY - 0.19, 0.335), (0.045, 0.045, 0.03), group='b')
-    p.sticker(heart_poly(0.085), (0, SHY - 0.36), onto='dress', thick=0.03, lift=0.012, step=0.02)
+        p.blob((s * 0.16, SHY - 0.18, 0.39), (0.05, 0.05, 0.03), group='b')
+    p.sticker(heart_poly(0.1), (0, SHY - 0.35), onto='dress', thick=0.03, lift=0.012, step=0.02)
     # hair: a parted fringe of soft locks and two big bouncy bunches with red bobbles
     hair_shell(p, K, BROWN, low=0.12)
     HC, hx, hy = K['HC'], K['hx'], K['hy']
     for s, n in SIDES:
         b = Vector((s * (hx + 0.06), HC + 0.2, -0.04))
-        p.curve([tuple(b), tuple(b + Vector((s * 0.2, 0.06, 0))), tuple(b + Vector((s * 0.32, -0.16, 0.02))), tuple(b + Vector((s * 0.29, -0.42, 0.05)))],
-                [0.1, 0.17, 0.175, 0.05], group='bunch' + n, per=7)
+        p.curve([tuple(b), tuple(b + Vector((s * 0.12, 0.03, 0))), tuple(b + Vector((s * 0.31, 0.02, 0))), tuple(b + Vector((s * 0.42, -0.2, 0.02))), tuple(b + Vector((s * 0.38, -0.45, 0.05)))],
+                [0.08, 0.07, 0.165, 0.17, 0.05], group='bunch' + n, per=7)
     p.layer('fringe', base=BROWN, voxel=0.012, target_faces=900)
     lock(p, K, [(6, 0.96), (-14, 0.76), (-40, 0.5), (-62, 0.24)], [0.1, 0.135, 0.115, 0.04], group='f0', lift=0.03)
     lock(p, K, [(6, 0.96), (4, 0.78), (-12, 0.58), (-24, 0.42)], [0.09, 0.12, 0.1, 0.04], group='f1', lift=0.04)
@@ -253,7 +258,7 @@ def girl():
     p.rigid['fringe'] = 'head'
     p.layer('bobbles', base=RED, voxel=0.008, target_faces=360)
     for s, n in SIDES:
-        p.blob((s * (hx + 0.1), HC + 0.24, 0.0), (0.095, 0.095, 0.095), group='bb%d' % s)
+        p.blob((s * (hx + 0.17), HC + 0.225, -0.035), (0.085, 0.17, 0.17), rot=(0, 0, s * 12), group='bb%d' % s)   # a fat red hair tie round the root
     p.rigid['bobbles'] = 'head'
     del p.rigid['hair']
     rig(p, K)
@@ -297,8 +302,8 @@ def boy():
 
 # ======================================================================= BABY
 def baby():
-    p = Person('prop_word_baby', oy=0.05)
-    K = person(p, H=1.66, head=(0.58, 0.52, 0.51), hip=0.2, g=1.05, skin=LIGHT, arms='up', legs='sit')
+    p = Person('prop_word_baby', oy=0.024)
+    K = person(p, H=1.66, head=(0.58, 0.52, 0.51), hip=0.2, g=1.05, skin=LIGHT, arms='up', legs='sit', bare=True)
     hip, HC, hy = K['hip'], K['HC'], K['hy']
     p.layer('skin')
     p.paint('tummybutton', (0, hip + 0.3, 0.33), (0.022, 0.026, 0.05), mix(LIGHT, ROSE_D, 0.6))
@@ -341,11 +346,11 @@ def mummy():
     lock(p, K, [(32, 0.9), (4, 0.8), (-32, 0.56), (-64, 0.18)], [0.1, 0.145, 0.13, 0.045], group='f0', lift=0.035)
     lock(p, K, [(32, 0.9), (48, 0.68), (62, 0.36), (70, 0.06)], [0.095, 0.125, 0.11, 0.045], group='f1', lift=0.035)
     p.rigid['fringe'] = 'head'
-    pts = [(hx * 0.55, HC - hy * 0.62, -0.2), (hx * 0.98, HC - hy * 0.86, -0.02), (hx * 0.86, SHY - 0.1, 0.24), (hx * 0.62, SHY - 0.5, 0.36)]
+    pts = [(hx * 0.6, HC - hy * 0.62, -0.18), (hx * 0.88, HC - hy * 0.88, 0.06), (hx * 0.62, SHY - 0.12, 0.33), (hx * 0.46, SHY - 0.5, 0.4)]
     p.layer('pony', base=BROWN, voxel=0.014, target_faces=800)
-    p.curve(pts, [0.15, 0.17, 0.18, 0.045], group='tail', per=8)
+    p.curve(pts, [0.13, 0.12, 0.125, 0.04], group='tail', per=8)
     p.layer('band', base=YELLOW, voxel=0.009, target_faces=300)
-    p.curve([(hx * 0.98 - 0.03, HC - hy * 0.95, 0.0), (hx * 0.96, HC - hy * 1.02, 0.05)], [0.175, 0.17], group='bd', per=3)
+    p.curve([(hx * 0.87, HC - hy * 0.93, 0.09), (hx * 0.82, HC - hy * 1.02, 0.16)], [0.13, 0.128], group='bd', per=3)
     p.rigid['band'] = 'head'
     rig(p, K)
     p.bone('tail.1', pts[1], pts[2], parent='head', region=lambda q: p._cur == 'pony' and q.y < HC - hy * 0.8)
@@ -369,7 +374,7 @@ def daddy():
     # shirt collar points and a row of buttons
     p.layer('bits', base=WHITE, voxel=0.0075, target_faces=520, quadriflow=False)
     for k in range(3):
-        p.blob((0, SHY - 0.26 - 0.17 * k, 0.315 + 0.012 * k), (0.036, 0.036, 0.026), group='b')
+        p.blob((0, SHY - 0.2 - 0.17 * k, K['front'](SHY - 0.2 - 0.17 * k) + 0.005), (0.042, 0.042, 0.026), group='b')
     # short hair swept up at the front
     hair_shell(p, K, HAIR_INK, drop=0.15, opening=(0.9, 0.8), puff=0.05)
     p.layer('fringe', base=HAIR_INK, voxel=0.013, target_faces=900)
@@ -378,10 +383,10 @@ def daddy():
     p.rigid['fringe'] = 'head'
     # a soft full beard: the jaw a little bigger than the chin, cut away round the smile and cheeks
     p.layer('beard', base=HAIR_INK, voxel=0.013, target_faces=1000)
-    p.blob((0, HC - hy * 0.42, 0.06), (hx * 0.97, hy * 0.64, hz * 0.97), group='beard')
+    p.blob((0, HC - hy * 0.46, 0.05), (hx * 1.0, hy * 0.7, hz * 1.02), group='beard')
     Rf, fcy, ex, ey, my = face_pts(K)
-    p.cut_ell((0, my + 0.13, hz * 0.95), (hx * 0.8, 0.3, 0.62))
-    p.cut_ell((0, HC + 0.34, 0), (1.0, 0.5, 1.0))
+    p.cut_ell((0, my + 0.12, hz * 0.95), (hx * 0.76, 0.27, 0.66))
+    p.cut_ell((0, HC + 0.5, 0), (1.2, 0.52, 1.2))
     p.rigid['beard'] = 'head'
     rig(p, K)
     finish(p, K, 1.7)
@@ -402,7 +407,7 @@ def grandma():
     p.inside(ROSE_D)
     p.layer('bits', base=YELLOW, voxel=0.0075, target_faces=520, quadriflow=False)
     for k in range(3):
-        p.blob((0.125, SHY - 0.24 - 0.17 * k, 0.32 + 0.015 * k), (0.045, 0.045, 0.03), group='b')
+        p.blob((0.135, SHY - 0.22 - 0.16 * k, K['front'](SHY - 0.22 - 0.16 * k) - 0.012), (0.045, 0.045, 0.03), group='b')
     for k in range(9):                                            # a string of pearls
         a = math.radians(-64 + 16 * k)
         p.blob((0.235 * math.sin(a), SHY + 0.02 - 0.075 * math.cos(a), 0.235 * math.cos(a) + 0.03), (0.042, 0.042, 0.042), group='pearl%d' % (k % 2))
@@ -456,12 +461,14 @@ def grandpa():
     p.paint_group(['peak', 'btn'], BROWN_D)
     p.cut_ell((0, HC - 0.06, 0), (hx + 0.02, hy * 0.8, hz + 0.01))
     # red braces clipped to the waistband
-    p.layer('braces', base=RED, voxel=0.009, target_faces=900, quadriflow=False)
+    p.layer('braces', base=RED, voxel=0.011, target_faces=900)
+    F = K['front']
     for s in (-1, 1):
-        dash_line(p, [(s * 0.2, hip + 0.33), (s * 0.19, hip + 0.55), (s * 0.17, SHY - 0.06)], onto='top', w=0.095, dash=0.16, gap=-0.03, thick=0.04, lift=0.014)
+        pts = [(s * 0.21, y, F(y) - 0.012 - 0.1 * x2) for y, x2 in ((hip + 0.33, 0.1), (hip + 0.5, 0.1), ((hip + SHY) / 2 + 0.15, 0.1), (SHY - 0.12, 0.12))]
+        p.curve(pts + [(s * 0.2, SHY + 0.015, 0.08), (s * 0.19, SHY - 0.05, -0.2)], [0.052] * 6, group='br%d' % s, per=7)
     p.layer('clips', base=YELLOW, voxel=0.0075, target_faces=260)
     for s in (-1, 1):
-        p.blob((s * 0.2, hip + 0.31, 0.36), (0.065, 0.05, 0.035), group='c%d' % s)
+        p.blob((s * 0.21, hip + 0.31, F(hip + 0.33) + 0.02), (0.065, 0.055, 0.035), group='c%d' % s)
     p.rigid.update(hair='head', tache='head', cap='head')
     rig(p, K, mouthY=-0.05)
     finish(p, K, 1.6)
@@ -504,7 +511,7 @@ def doctor():
     bc = h + Vector((0.09, -0.4, 0.1))
     p.box(tuple(bc), (0.29, 0.21, 0.14), bevel=0.09)
     p.curve([tuple(bc + Vector(q)) for q in ((-0.11, 0.18, 0), (-0.1, 0.33, 0), (0.0, 0.38, 0), (0.1, 0.33, 0), (0.11, 0.18, 0))], [0.036] * 5, group='hd', per=6)
-    p.paint_group('hd', SLATE)
+    p.paint_fn(lambda q, n: q.y > bc.y + 0.205, SLATE)
     p.layer('cross', base=RED, voxel=0.007, target_faces=260, quadriflow=False)
     a, b = 0.042, 0.125
     cr = [(-a, b), (a, b), (a, a), (b, a), (b, -a), (a, -a), (a, -b), (-a, -b), (-a, -a), (-b, -a), (-b, a), (-a, a)]
@@ -585,5 +592,6 @@ def queen():
 
 MODELS = dict(prop_word_baby=baby, prop_word_girl=girl, prop_word_boy=boy, prop_word_mummy=mummy, prop_word_daddy=daddy,
               prop_word_grandma=grandma, prop_word_grandpa=grandpa, prop_word_doctor=doctor, prop_word_queen=queen)
-BUDGETS = dict(prop_word_baby=6000, prop_word_girl=6500, prop_word_boy=6500, prop_word_mummy=7000, prop_word_daddy=7000, prop_word_grandma=7000, prop_word_grandpa=7000, prop_word_doctor=7000, prop_word_queen=7500)   # VOCAB.md 'tris' column
+# creature budget (11,000) rather than VOCAB.md's older 6,500-7,500: clean hair and hems need it
+BUDGETS = {k: 9000 for k in MODELS}
 run_models(MODELS, BUDGETS, ONLY)

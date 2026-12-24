@@ -76,7 +76,8 @@ def mouse():
         c.blob(H.p((s * 0.47, 0.42, -0.06)), (0.34, 0.34, 0.085), rot=(0, s * -8, 0), group='ear' + n)
         c.blob(H.p((s * 0.46, 0.41, 0.12)), (0.23, 0.23, 0.12), group='ear' + n, negative=True)
         ears.append((n, [H.p((s * 0.25, 0.2, -0.06)), H.p((s * 0.6, 0.62, -0.06))], 'ear' + n))
-    c.mirror(lambda s: c.paint(('in', s), H.p((s * 0.47, 0.42, 0.05)), (0.235, 0.235, 0.12), ROSE))
+    for s, n in ((-1, 'L'), (1, 'R')):
+        c.paint(('in', s), H.p((s * 0.47, 0.42, 0.05)), (0.235, 0.235, 0.12), ROSE, only=lambda q, n=n: c.owner(q) == 'ear' + n and H.local(q).y > 0.16)
     c.decal('tummy', (0, 0.36), (0.25, 0.3, 0.3), CREAM)
     c.paint_group(['footL', 'footR', 'handL', 'handR'], ROSE)
     c.lay('nose', PINK, 260, voxel=0.007)
@@ -92,7 +93,7 @@ def mouse():
     c.layer('skin')
     c.rigid.update(nose='head', whisk='head')
     sit_rig(c, HY, HY + 0.7, ears=ears)
-    c.chain('tail', [tail[0], tail[2], tail[4]], 'body', region=lambda q: c._cur == 'tailL')
+    c.chain('tail', [tail[0], tail[2], tail[3], tail[4]], 'body', region=lambda q: c._cur == 'tailL')
     c.face(center=H.p((0, 0.05, 0)), radius=0.46, faceScale=FACE_S, eyeSize=EYE * 1.05, fit=1, mouthY=-0.09)
     c.build()
 
@@ -145,7 +146,8 @@ def donkey():
     hoof_paint(c, SLATE, 0.16)
     c.blob(H.p((0, 0.06, -0.02)), (0.44, 0.44, 0.42), group='head')
     c.blob(H.p((0, -0.24, 0.26)), (0.33, 0.25, 0.27), group='muzzle')             # big cream muzzle
-    c.paint_group('muzzle', CREAM, only=lambda q: H.local(q).z > 0.0 and H.local(q).y > -0.52)
+    MZ = ell((0, -0.23, 0.28), (0.4, 0.3, 0.33))
+    c.paint_group('muzzle', CREAM, only=lambda q: MZ(H.local(q)))
     ears = []
     for s, n in ((-1, 'L'), (1, 'R')):                                            # ears twice as long as a horse's
         pts = [(s * 0.2, 0.36, -0.08), (s * 0.3, 0.7, -0.08), (s * 0.4, 1.0, -0.06), (s * 0.45, 1.14, -0.05)]
@@ -231,7 +233,7 @@ def turkey():
                 [0.09, W * 0.8, W], group='f%d' % i, per=6, flat=0.4)
     far = lambda q: (Vector((q.x, q.y, 0)) - Vector((FC.x, FC.y, 0))).length
     for nm, idx, z in (('fan', (0, 2, 4, 6), -0.12), ('fan2', (1, 3, 5), 0.02)):
-        c.lay(nm, RED, 1000, voxel=0.012)
+        c.lay(nm, RED, 850, voxel=0.013)
         for i in idx:
             feather(i, 0.98, 0.235, z)
         c.paint_fn(lambda q, n: far(q) > 0.66, ORANGE)

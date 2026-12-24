@@ -29,7 +29,8 @@ SKY_D = 0x63b6ec
 
 def whale():
     c = Fig('prop_word_whale', BLUE, 5500, voxel=0.017, outline=0.028)
-    c.target_faces = 3000
+    c.target_faces = 2800
+    c.refine = (0.06, 1)
     # a big rounded teardrop, the tail stock curving up to a heart-shaped fluke
     c.blob((0.2, 0.68, 0), (0.86, 0.66, 0.64))
     c.blob((0.5, 0.62, 0), (0.6, 0.6, 0.6))
@@ -215,9 +216,9 @@ def octopus():
                         c.blob(tuple(h - under * 0.012), (sz, sz, sz * 0.75), group='s%d%d%d' % (i, k, sgn))
     c.lazy['suckers'] = suckers
     c.layer('skin')
-    c.neck = (1.0, 1.1)
-    c.bone('body', (0, 0.2, 0), (0, 1.0, 0))
-    c.bone('head', (0, 1.0, 0), (0, 2.1, 0), parent='body', region=lambda q: q.y > 0.95)
+    c.neck = (0.62, 0.84)                          # the whole face (its mouth is low on the dome) turns with the head
+    c.bone('body', (0, 0.2, 0), (0, 0.7, 0))
+    c.bone('head', (0, 0.72, 0), (0, 2.1, 0), parent='body', region=lambda q: q.y > 0.6 and math.hypot(q.x, q.z) < 0.72)
     for k, i in enumerate((2, 3, 4, 5)):
         _, pts, d = arms[i]
         c.bone('tailArm' + 'ABCD'[k], tuple(pts[1]), tuple(pts[3]), parent='body',
@@ -442,8 +443,8 @@ def yak():
             dx, dz = math.cos(a), math.sin(a)
             P = lambda y, k: (-0.16 + (0.62 + ex) * k * dx, y, (0.42 + ex) * k * dz)
             c.curve([P(y0, 0.82), P(y1, 1.0), P(y2, 1.03)], [w, w * 1.05, w * 0.28], group='l%d' % (i % 2), per=6)
-    tier('coat1', dark(COAT, 0.26), 12, 0.84, 0.46, 0.12, 0.05, 0.165, 0.5, 1600)
-    tier('coat2', COAT, 12, 1.14, 0.8, 0.42, 0.09, 0.165, 0.0, 1600)
+    tier('coat1', dark(COAT, 0.26), 12, 0.84, 0.46, 0.12, 0.05, 0.165, 0.5, 1350)
+    tier('coat2', COAT, 12, 1.14, 0.8, 0.42, 0.09, 0.165, 0.0, 1350)
     c.layer('skin')
     c.paint_fn(lambda p, n: c.owner(p) == 'main' and p.y > 0.6, COAT)
     H = Frame((0.62, 1.1, 0.3), yaw=24)

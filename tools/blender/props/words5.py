@@ -257,6 +257,34 @@ def refine_borders(c, skin, L=0.036, passes=2, cap=1.12):
     print('REFINE', c._cur, n0, n1, sum(len(f.vertices) - 2 for f in skin.data.polygons))
 
 
+def thin_painted(skin, target, keep=0.45):
+    """After painting: collapse triangles that lie wholly inside one colour (never a border vertex) down towards `target`,
+    keeping at least `keep` of them, so a busy coat stays inside the creature budget with its edges untouched."""
+    me = skin.data
+    n = sum(len(f.vertices) - 2 for f in me.polygons)
+    if n <= target:
+        return
+    col = me.color_attributes.active_color.data
+    seen = {}
+    for f in me.polygons:
+        c = tuple(round(v, 4) for v in col[f.loop_start].color)
+        for v in f.vertices:
+            seen.setdefault(v, set()).add(c)
+    free = {v for v, cs in seen.items() if len(cs) == 1}
+    nf = sum(1 for f in me.polygons if all(v in free for v in f.vertices))
+    g = skin.vertex_groups.new(name='_free')
+    g.add(list(free), 1.0, 'REPLACE')
+    d = skin.modifiers.new('thin2', 'DECIMATE')
+    d.ratio = max(target, n - (1 - keep) * nf) / n
+    d.vertex_group = '_free'
+    bpy.ops.object.select_all(action='DESELECT')
+    skin.select_set(True)
+    bpy.context.view_layer.objects.active = skin
+    bpy.ops.object.modifier_apply(modifier='thin2')
+    skin.vertex_groups.remove(skin.vertex_groups['_free'])
+    print('THIN', n, '->', len(me.polygons))
+
+
 # ---------------- signed distance of the cutter (for the inside paint) ----------------
 def _sd_part(p, part):
     kind = part[0]
@@ -526,12 +554,23 @@ class WProp(SProp):
             ob = self._proj_mesh(pr)
             if ob:
                 objs.append(ob)
+        if self.layers[self._cur].get('precut'):      # carve BEFORE the remesh: soft rounded holes in one even skin
+            bpy.context.view_layer.update()
+            for ob in objs:
+                cut = self._cutter(self.layers[self._cur]['cut'])
+                b = ob.modifiers.new('carve', 'BOOLEAN')
+                b.operation, b.object, b.solver = 'DIFFERENCE', cut, 'EXACT'
+                bpy.ops.object.select_all(action='DESELECT')
+                ob.select_set(True)
+                bpy.context.view_layer.objects.active = ob
+                bpy.ops.object.modifier_apply(modifier='carve')
+                bpy.data.objects.remove(cut)
         return objs
 
     def _skin(self):
         m = super()._skin()
         parts = self.layers[self._cur].get('cut')
-        if parts:
+        if parts and not self.layers[self._cur].get('precut'):
             n0 = sum(len(f.vertices) - 2 for f in m.data.polygons)
             cut = self._cutter(parts)
             bpy.context.view_layer.objects.active = m
