@@ -55,8 +55,9 @@ onFrame((dt) => {
 });
 
 // The halo: soft warm light BEHIND the thing to touch. It is drawn after the scenery but before the target, so the
-// target (and its face) stays perfectly clear and only its edge glows. An empty marker has nothing to stand in front
-// of the light, so it gets a soft open ring instead. The plane is 2.8 units wide: at scale r the light peaks near radius r.
+// target (and its face) stays perfectly clear and only its edge glows. Someone standing (origin at the feet) gets a
+// pool of light on the ground under them. An empty marker has nothing to stand in front of the light, so it gets a
+// soft open ring instead. The plane is 2.8 units wide: at scale r the light peaks near radius r.
 const haloGeo = new T.PlaneGeometry(2.8, 2.8);
 const haloTexs = {};
 function haloTex(open) {
@@ -66,11 +67,10 @@ function haloTex(open) {
   const g = c.getContext('2d'), img = g.createImageData(S, S);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const r = Math.hypot(x - S / 2 + 0.5, y - S / 2 + 0.5) / (S / 2) * 1.4; // 1 = the asked-for radius
-    const out = Math.max(0, Math.min(1, (1.38 - r) / 0.56)), fall = out * out * (3 - 2 * out);
-    const inner = open ? Math.exp(-(((Math.min(r, 0.9) - 0.9) / 0.2) ** 2)) : 1;
+    const out = Math.max(0, Math.min(1, (1.34 - r) / 0.72)), fall = out * out * (3 - 2 * out);
     const warm = Math.max(0, Math.min(1, (r - 0.7) / 0.6)), i = (y * S + x) * 4; // cream at the heart, honey at the rim
-    img.data[i] = 255; img.data[i + 1] = 247 - 45 * warm; img.data[i + 2] = 205 - 135 * warm;
-    img.data[i + 3] = 255 * fall * inner;
+    img.data[i] = 255; img.data[i + 1] = 247 - 45 * warm; img.data[i + 2] = 190 - 120 * warm;
+    img.data[i + 3] = 255 * (open ? 0.85 * Math.exp(-(((r - 0.95) / 0.14) ** 2)) : fall);
   }
   g.putImageData(img, 0, 0);
   const t = haloTexs[open] = new T.CanvasTexture(c);
@@ -126,39 +126,55 @@ export const fx = {
       spawn(pos, v, 1.0 + Math.random() * 0.7);
     }
   },
-  // The finale: a light shower over the whole scene.
+  // The finale: a light shower across the whole picture, whatever the camera is looking at (so the pieces are always
+  // the same small size on screen, never a big flake in front of what she made).
   rain(n = 120) {
-    const p = new T.Vector3(), v = new T.Vector3();
+    const p = new T.Vector3(), v = new T.Vector3(), tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
     for (let i = 0; i < n; i++) {
-      p.set(Math.random() * 24 - 12, 9 + Math.random() * 6, Math.random() * 6 - 1);
-      v.set(Math.random() - 0.5, -1 - Math.random(), 0);
-      spawn(p, v, 3.5 + Math.random() * 2);
+      const d = 15 + Math.random() * 6, h = tan * d;
+      p.set((Math.random() * 2 - 1) * h * camera.aspect, h * (1.03 + Math.random() * 1.1), -d);
+      camera.localToWorld(p);
+      v.set(Math.random() - 0.5, -1.6 - Math.random(), 0);
+      spawn(p, v, 3.2 + Math.random() * 1.6);
     }
   },
+  // Sweep every paper piece away (a screen change: the party stays in the place it belongs to).
+  clearConfetti() { for (const q of parts) q.life = Math.min(q.life, 0); },
 
-  // Soft warm light behind an object, gently breathing around its origin. Returns a stop function.
+  // Soft warm light behind (or under) an object, gently breathing around its origin. Returns a stop function.
   // opts.opacity scales its strength (default 0.7: a gentle glow, not a spotlight).
   halo(obj, r = 1.2, opts = {}) {
-    const strength = Math.min(1, (opts.opacity ?? 0.7) * 1.3);
+    const strength = Math.min(1, (opts.opacity ?? 0.7) * 1.2);
     const lifted = [];
     obj.traverse((o) => { if (o.isMesh && o.renderOrder === 0 && !o.material?.transparent) { o.renderOrder = TARGET_AT; lifted.push(o); } });
-    // (custom blending on a "solid" material keeps it in the same pass as the target, so draw order decides)
-    const m = new T.Mesh(haloGeo, new T.MeshBasicMaterial({ map: haloTex(!lifted.length), transparent: false, blending: T.CustomBlending, opacity: 0, depthWrite: false, fog: false }));
+    // (custom blending on a "solid" material keeps it in the same pass as the target, so draw order decides;
+    // blendSrcAlpha keeps the canvas itself opaque)
+    const m = new T.Mesh(haloGeo, new T.MeshBasicMaterial({ map: haloTex(!lifted.length), transparent: false, blending: T.CustomBlending, blendSrcAlpha: T.OneFactor, opacity: 0, depthWrite: false, fog: false }));
     m.renderOrder = HALO_AT;
     scene.add(m);
-    const wp = new T.Vector3(), eye = new T.Vector3();
-    let age = 0;
+    let standing = false;
+    if (lifted.length) {
+      const box = new T.Box3().setFromObject(obj), h = box.max.y - box.min.y;
+      standing = h > r * 0.8 && obj.getWorldPosition(new T.Vector3()).y - box.min.y < h * 0.12;
+    }
+    const wp = new T.Vector3(), was = obj.getWorldPosition(new T.Vector3()), eye = new T.Vector3();
+    let age = 0, busy = 0;
     const off = onFrame((dt) => {
       age += dt;
       obj.getWorldPosition(wp);
+      // once it is on the move (she has it, or it is flying off) the light has done its job: dim, so it can't wash over others
+      const speed = wp.distanceTo(was) / Math.max(dt, 0.001) / r;
+      busy += ((speed > 0.9 ? 1 : 0) - busy) * Math.min(1, dt * (speed > 0.9 ? 14 : 3));
+      was.copy(wp);
       // nudged toward the camera (same size on screen), so the floor under the target doesn't slice through the light
       eye.copy(camera.position).sub(wp);
-      const d = eye.length() || 1, fwd = Math.min(r * 2, d * 0.45);
+      const d = eye.length() || 1, fwd = Math.min(Math.max(r * 2, d * 0.35), d * 0.45);
       m.position.copy(wp).addScaledVector(eye, fwd / d);
       m.quaternion.copy(camera.quaternion);
       const come = Math.min(1, age / 0.45), e = 1 - (1 - come) ** 3, breath = Math.sin(age * 3.2 - 1.2);
-      m.scale.setScalar(r * (0.78 + 0.22 * e) * (1 + breath * 0.045) * (1 - fwd / d));
-      m.material.opacity = strength * e * (0.84 + breath * 0.16);
+      const k = r * (0.78 + 0.22 * e) * (1 + breath * 0.045) * (1 - fwd / d);
+      m.scale.set(standing ? k * 1.2 : k, standing ? k * 0.5 : k, k);
+      m.material.opacity = strength * e * (0.84 + breath * 0.16) * (1 - 0.92 * busy);
     });
     const stop = () => {
       if (!halos.has(stop)) return;

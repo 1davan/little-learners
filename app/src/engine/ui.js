@@ -6,7 +6,7 @@ import { speech } from './speech.js';
 import { setVolume, getVolume, sfx, getMusicVolume, setMusicVolume } from './audio.js';
 import { LESSON_LIST, WORLDS } from '../lessons/meta.js';
 import { THEMES } from './theme.js';
-import { HAND_SVG } from './fx.js';
+import { fx, HAND_SVG } from './fx.js';
 import { pic, picImg, LOOKS, ARROW, GEAR } from './art.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -48,6 +48,7 @@ export function fadeTo(on) {
     return later(350);
   }
   covered = false;
+  fx.clearConfetti();
   if (washPic.style.display !== 'none') washPic.animate([{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: 'translate(-50%,-54%) scale(1.12)' }], { duration: 360, easing: 'ease-in', fill: 'forwards' });
   fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 360, easing: 'ease-in-out' }).finished.then(() => { if (!covered) fade.classList.remove('on', 'first'); }).catch(() => {});
   return later(320);
@@ -111,8 +112,9 @@ const cap = document.createElement('div');
 cap.id = 'caption';
 cap.innerHTML = `<span class="who">${picImg('pip')}</span><span class="txt"></span>`;
 ui.appendChild(cap);
+const EMOJI = /[\p{Extended_Pictographic}\ufe0f\u200d]/gu; // words only: Pip's picture is the picture
 speech.onCaption((text) => {
-  if (text) { cap.querySelector('.txt').textContent = text; cap.classList.add('on'); }
+  if (text) { cap.querySelector('.txt').textContent = text.replace(EMOJI, '').trim(); cap.classList.add('on'); }
   else cap.classList.remove('on');
 });
 
@@ -222,10 +224,12 @@ export function photoFlash(url) {
     el.className = 'snap';
     el.innerHTML = '<div class="flash"></div><div class="frame"></div>';
     ui.appendChild(el);
+    ui.classList.add('snapping'); // buttons and caption step out of the picture
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('on')));
     setTimeout(() => {
       // the picture itself (4:3) takes the frame's place and shrinks into the home button
       el.classList.add('away');
+      ui.classList.remove('snapping');
       if (!url) { setTimeout(() => { el.remove(); resolve(); }, 350); return; }
       const card = document.createElement('div');
       card.className = 'card';
