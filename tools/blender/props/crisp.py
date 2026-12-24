@@ -171,27 +171,41 @@ def _despeckle(cols, tris, rounds=3):
 
 
 def _tidy(verts, tris, tcol, deg):
-    """merge the triangles the refinement no longer needs: flat neighbours of one colour, and straight border runs"""
+    """merge the triangles the refinement no longer needs: flat neighbours of one colour, and straight border runs.
+    A merge that folds the surface (its area changes) is thrown away and tried again with a stricter angle."""
     ids = {}
     mats = [ids.setdefault(tuple(c), len(ids)) for c in tcol]
-    bm = bmesh.new()
-    vs = [bm.verts.new(v) for v in verts]
-    for t, m in zip(tris, mats):
-        try:
-            f = bm.faces.new([vs[i] for i in t])
-            f.material_index = m
-        except ValueError:
-            pass
-    bm.normal_update()
-    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=1e-5)
-    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(deg), use_dissolve_boundaries=False, verts=bm.verts[:],
-                             edges=bm.edges[:], delimit={'MATERIAL'})
-    bmesh.ops.triangulate(bm, faces=bm.faces[:], quad_method='BEAUTY', ngon_method='BEAUTY')
-    bm.verts.index_update()
     back = list(ids)
-    out = [v.co.copy() for v in bm.verts], [tuple(v.index for v in f.verts) for f in bm.faces], [back[f.material_index] for f in bm.faces]
-    bm.free()
-    return out
+
+    def areas(vs, ts, ms):
+        out = [0.0] * len(back)
+        for t, m in zip(ts, ms):
+            out[m] += (vs[t[1]] - vs[t[0]]).cross(vs[t[2]] - vs[t[0]]).length
+        return out
+    want = areas(verts, tris, mats)
+    for ang in (deg, deg * 0.45, deg * 0.2, 0.15):
+        bm = bmesh.new()
+        vs = [bm.verts.new(v) for v in verts]
+        for t, m in zip(tris, mats):
+            try:
+                f = bm.faces.new([vs[i] for i in t])
+                f.material_index = m
+            except ValueError:
+                pass
+        bm.normal_update()
+        bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=1e-5)
+        bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(ang), use_dissolve_boundaries=False, verts=bm.verts[:],
+                                 edges=bm.edges[:], delimit={'MATERIAL'})
+        bmesh.ops.triangulate(bm, faces=bm.faces[:], quad_method='BEAUTY', ngon_method='EAR_CLIP')
+        bm.verts.index_update()
+        nv = [v.co.copy() for v in bm.verts]
+        nt = [tuple(v.index for v in f.verts) for f in bm.faces]
+        nm = [f.material_index for f in bm.faces]
+        bm.free()
+        got = areas(nv, nt, nm)
+        if all(abs(g - w) < 0.004 * w + 1e-5 for g, w in zip(got, want)):
+            return nv, nt, [back[m] for m in nm]
+    return verts, tris, tcol
 
 
 def _bisect(bm, edges):
@@ -290,7 +304,7 @@ def _paint(self, skin):
         else:
             db = bm.copy()
             for _ in range(24):
-                if len(db.faces) > 60000 or not _split_long(db, list(db.faces), max(min(fine * 0.8, size / 90), size / 130)):
+                if len(db.faces) > 130000 or not _split_long(db, list(db.faces), max(min(fine * 0.8, size / 80), size / 110)):
                     break
             db.verts.index_update()
             sv = [v.co.copy() for v in db.verts]
@@ -364,6 +378,20 @@ def _paint(self, skin):
             return cuts[k]
         # refine where the straight cut through a triangle would miss the painted border by more than eps
         eps = L.get('eps') or whole * 0.0055
+        step, seen = max(fine * 0.45, 0.004), {}
+
+        def hides_border(e):
+            """an edge that changes colour more often than its two ends admit (a long sliver lying across a stripe)"""
+            p, q = e.verts[0].co, e.verts[1].co
+            ln = (q - p).length
+            if ln < fine * 0.6:
+                return False
+            k = tuple(sorted((p.to_tuple(5), q.to_tuple(5))))
+            if k not in seen:
+                m = min(60, int(ln / step) + 1)
+                row = [vc(e.verts[0])] + [vcolour(p.lerp(q, i / m)) for i in range(1, m)] + [vc(e.verts[1])]
+                seen[k] = sum(a != b for a, b in zip(row, row[1:])) > 1
+            return seen[k]
         for _ in range(70 if pts else 0):
             bm.faces.ensure_lookup_table(); bm.verts.index_update()
             bvh = BVHTree.FromBMesh(bm)
@@ -388,7 +416,7 @@ def _paint(self, skin):
                         bad.add(fi); why['off'] = why.get('off', 0) + 1
                 elif len(g) == 0 or m > fine:
                     bad.add(fi); why[len(g)] = why.get(len(g), 0) + 1
-            es = {max(bm.faces[fi].edges, key=lambda q: q.calc_length()) for fi in bad}
+            es = {max(bm.faces[fi].edges, key=lambda q: q.calc_length()) for fi in bad} | {e for e in bm.edges if hides_border(e)}
             if not es:
                 break
             new = _bisect(bm, es)
@@ -439,7 +467,7 @@ def _paint(self, skin):
                     add((ab, b, ac), cols[b]); add((b, c, ac), cols[b])
     bm.free()
     if col_at is not None and len(tris) > 60 and not L.get('flat'):
-        verts, tris, tcol = _tidy(verts, tris, tcol, L.get('tidy', 4.0))
+        verts, tris, tcol = _tidy(verts, tris, tcol, L.get('tidy', 1.6 if soft else 4.0))
     out = bpy.data.meshes.new(me.name + '_c')
     out.from_pydata(verts, [], tris)
     nm = me.name
@@ -477,10 +505,10 @@ def leaf_shape(t):
     return (t ** 0.62) * ((1 - t) ** 0.82) / 0.413
 
 
-def blade(p, base, tip, width, up=(0, 1, 0), bend=0.12, fold=0.22, thick=0.022, nu=10, nv=4, shape=leaf_shape, two=None, curl=0.0):
+def blade(p, base, tip, width, up=(0, 1, 0), bend=0.12, fold=0.22, thick=0.022, nu=10, nv=4, shape=leaf_shape, two=None, curl=0.0, even=True):
     """A real leaf: a thin pointed sheet from base to tip, folded along its midrib and arched toward `up`. Goes into the
     current layer (make it an exact() one). two = colour of the half to the right of the midrib (a crisp two-tone leaf).
-    curl > 0 lets the tip droop."""
+    curl > 0 lets the tip droop. even=False packs the cross-sections toward both ends (round petal tips)."""
     B, T_, U = Vector(base), Vector(tip), Vector(up).normalized()
     d = T_ - B
     ln = d.length
@@ -490,7 +518,7 @@ def blade(p, base, tip, width, up=(0, 1, 0), bend=0.12, fold=0.22, thick=0.022, 
     verts, faces = [], []
     m = 4 * nv
     for i in range(1, nu):
-        t = i / nu
+        t = i / nu if even else 0.5 - 0.5 * math.cos(math.pi * i / nu)
         w = width * shape(t)
         c = B + d * (ln * t) + nrm * (ln * (bend * math.sin(math.pi * t) - curl * t * t))
         for k in range(m):               # over the top from the left edge to the right one, and back underneath

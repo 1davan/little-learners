@@ -37,6 +37,7 @@ import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded, circle_poly, star_poly, rot_m
 import crisp
+from crisp import exact, tiles, ellip, blade, poly_gap
 crisp.install()   # smooth forms, clean paint edges (props/crisp.py)
 from mathutils import Vector
 
@@ -171,29 +172,37 @@ class Glass:
 
 
 def wheels(p, axles, w, hub, treads=5, tread=1.0, tyre='tyres', hubl='hubs', tf=None):
-    """the shared toy wheel. axles: [(x, r, [z centres])]: an INK tyre (radius r, width w) with `treads` chunky
-    bumps, a coloured hub on each outer face with a pale cap."""
-    per = sum(max(110, int(560 * r)) * len(zs) for _, r, zs in axles)
-    p.layer(tyre, base=INK, target_faces=tf or per, voxel=0.011)
+    """the shared toy wheel. axles: [(x, r, [z centres])]: a fat INK tyre (radius r, width w) with evenly cut tread
+    blocks, a coloured dished hub on each outer face with a pale cap. Exact geometry: round, even, light."""
+    exact(p, tyre, INK, flat=True)
+    lugs = 9 if not tf else 8
     for x, r, zs in axles:
-        k = r / 0.3
+        seg = lugs * 4
+        cut_ = r * (0.05 if tread <= 1.0 else 0.09)
+        prof = [(r * 0.5, -0.46), (r * 0.8, -0.5), (r * 0.94, -0.42), (r, -0.22), (r, 0.22), (r * 0.94, 0.42), (r * 0.8, 0.5), (r * 0.5, 0.46)]
         for zc in zs:
-            p.cyl((x, r, zc - w / 2), r * 0.97, w, rot=(90, 0, 0), bevel=w * 0.3, seg=32)
-            for t in range(treads):
-                a = TAU * t / treads + math.pi / 2
-                p.box((x + r * 0.92 * math.cos(a), r + r * 0.92 * math.sin(a), zc),
-                      (0.05 * k * tread, 0.085 * k * tread, w * 0.44), rot=(0, 0, math.degrees(a)), bevel=0.03 * k)
-    p.paint_fn(lambda q, n: abs(n[2]) > 0.75, mix(INK, SLATE, 0.25))
-    p.layer(hubl, base=hub, target_faces=tf and tf // 2 or per // 2, voxel=0.009)
+            verts, faces = [], []
+            for i in range(seg):
+                a = TAU * (i + 0.5) / seg
+                for pr, pz in prof:
+                    rr = pr - (cut_ if pr > r * 0.9 and i % 4 == 3 else 0.0)
+                    verts.append((x + rr * math.cos(a), r + rr * math.sin(a), zc + pz * w))
+            m = len(prof)
+            for i in range(seg):
+                j = (i + 1) % seg
+                faces += [(i * m + k, j * m + k, j * m + k + 1, i * m + k + 1) for k in range(m - 1)]
+            faces += [tuple(i * m for i in range(seg)), tuple(i * m + m - 1 for i in range(seg))]
+            p.mesh(verts, faces)
+    p.paint_fn(lambda q, n: abs(n[2]) > 0.75, mix(INK, SLATE, 0.3))
+    exact(p, hubl, hub, flat=True)
     for x, r, zs in axles:
         for zc in zs:
-            sides = (1, -1) if abs(zc) < 1e-6 else ((1,) if zc > 0 else (-1,))
-            for s in sides:
-                zf = zc + s * w / 2
-                p.cyl((x, r, zf - s * 0.03), r * 0.56, 0.06, rot=(90 * s, 0, 0), bevel=0.025, seg=24)
-                p.blob((x, r, zf + s * 0.04), (r * 0.22, r * 0.22, 0.045), group='cap%.2f%.2f%d' % (x, zc, s))
+            for s in (1, -1) if abs(zc) < 1e-6 else ((1,) if zc > 0 else (-1,)):
+                R_, zf = r * 0.6, zc + s * w * 0.46
+                dish = [(0, -0.02), (R_, -0.02), (R_, 0.025), (R_ * 0.86, 0.04), (R_ * 0.74, 0.022), (R_ * 0.42, 0.03), (R_ * 0.36, 0.06), (0, 0.07)]
+                p.lathe(dish, pos=(x, r, zf), rot=(90 * s, 0, 0), seg=18)
     caps = [(x, r) for x, r, _ in axles]
-    p.paint_fn(lambda q, n: any(math.hypot(q[0] - x, q[1] - r) < r * 0.25 for x, r in caps) and abs(n[2]) > 0.3, lite(hub, 0.55))
+    p.paint_fn(lambda q, n: any(math.hypot(q[0] - x, q[1] - r) < r * 0.6 * 0.4 for x, r in caps), lite(hub, 0.55))
     p.layer('skin')
 
 
@@ -259,7 +268,6 @@ def bus():
     p.layer('bumpers', base=GREY, target_faces=300, voxel=0.012)
     for s in (-1, 1):
         p.box((s * (L + 0.02), 0.34, 0), (0.07, 0.07, Z - 0.04), bevel=0.05)
-    p.paint_fn(lambda q, n: n[1] > 0.6, WHITE)
     lamps(p, [(L - 0.02, 0.56, z) for z in (-0.42, 0.42)], r=0.1)
     wheels(p, AX, 0.25, YELLOW)
     rig(p, Y1, [wheel_bone('wheel.F', 1.02, WM), wheel_bone('wheel.B', -1.02, WM)])
@@ -468,7 +476,6 @@ def fireengine():
     p.layer('bumpers', base=GREY, target_faces=260, voxel=0.012)
     for x in (-1.54, 1.48):
         p.box((x, 0.34, 0), (0.07, 0.07, Z - 0.04), bevel=0.05)
-    p.paint_fn(lambda q, n: n[1] > 0.6, WHITE)
     lamps(p, [(1.46, 0.6, z) for z in (-0.42, 0.42)], r=0.1)
     wheels(p, AX, 0.25, YELLOW)
     rig(p, 1.6, [('ladder', (-1.12, LY, 0), (-1.12, LY + 0.35, 0), 'body', lambda L, q: L == 'ladderrails'),
@@ -505,7 +512,6 @@ def ambulance():
     p.layer('bumpers', base=GREY, target_faces=260, voxel=0.012)
     for x in (-1.39, 1.4):
         p.box((x, 0.34, 0), (0.07, 0.07, Z - 0.06), bevel=0.05)
-    p.paint_fn(lambda q, n: n[1] > 0.6, WHITE)
     lamps(p, [(1.38, 0.66, z) for z in (-0.42, 0.42)], r=0.1)
     wheels(p, AX, 0.25, RED)
     rig(p, 1.7, [wheel_bone('wheel.F', 0.9, WM), wheel_bone('wheel.B', -0.82, WM)])
@@ -575,7 +581,6 @@ def van():
     p.layer('bumpers', base=GREY, target_faces=260, voxel=0.012)
     for x in (-1.37, 1.39):
         p.box((x, 0.34, 0), (0.07, 0.07, Z - 0.08), bevel=0.05)
-    p.paint_fn(lambda q, n: n[1] > 0.6, WHITE)
     lamps(p, [(1.37, 0.66, z) for z in (-0.38, 0.38)], r=0.1)
     wheels(p, AX, 0.25, WHITE)
     rig(p, 1.6, [wheel_bone('wheel.F', 0.92, WM), wheel_bone('wheel.B', -0.86, WM)])
@@ -751,7 +756,7 @@ def bike():
 def scooter():
     p = Prop('prop_word_scooter', base=GREEN, target_faces=1000, voxel=0.012, smooth=3)
     FX, BX = 0.5, -0.66
-    r = 0.14
+    r = 0.17
     p.box((-0.12, 0.29, 0), (0.52, 0.07, 0.23), bevel=0.065)              # the wide deck
     p.box((FX - 0.02, 0.32, 0), (0.15, 0.12, 0.3), bevel=0.09)              # front housing over the twin wheels
     p.tube([(-0.6, 0.3, 0), (BX - 0.04, r + 0.16, 0), (BX - 0.16, r + 0.1, 0)], 0.075, rseg=12)   # rear brake guard
@@ -763,6 +768,20 @@ def scooter():
     for s in (-1, 1):
         p.capsule((0.36, 1.48, s * 0.2), (0.36, 1.48, s * 0.4), 0.085, group='g%d' % s)
     p.paint_fn(lambda q, n: abs(abs(q[2]) - 0.3) < 0.02, dark(ORANGE, 0.2))
+    exact(p, 'dots', 0x8fe39a)               # grippy dots on the deck
+    for i in range(7):
+        for j in range(3):
+            p.cyl((-0.5 + 0.12 * i, 0.352, -0.12 + 0.12 * j), 0.028, 0.018, bevel=0, seg=10)
+    exact(p, 'bands', WHITE)                 # two white rings up the column
+    d = Vector((0.36 - FX + 0.03, 1.06, 0)).normalized()
+    for k in (0.32, 0.42, 1.0):
+        c = Vector((FX - 0.03, 0.4, 0)) + d * k
+        p.cyl(tuple(c), 0.073, 0.05, rot=(0, 0, math.degrees(math.atan2(-d.x, d.y))), bevel=0, seg=20)
+    p.layer('ribbons', base=0xff7fbf, target_faces=600, voxel=0.01)
+    for s in (-1, 1):
+        for k, (dx, dy, dz) in enumerate(((0.05, -0.26, 0.13), (-0.07, -0.24, 0.17), (0.0, -0.31, 0.07))):
+            a = Vector((0.36, 1.48, s * 0.47))
+            p.tube([tuple(a), tuple(a + Vector((dx * 0.7, dy * 0.25, s * dz * 0.8))), tuple(a + Vector((dx, dy, s * dz)))], [0.026, 0.024, 0.012], rseg=8)
     p.layer('skin')
     wheels(p, [(FX, r, [0.24, -0.24]), (BX, r, [0.0])], 0.12, ORANGE, tf=700)
     rig(p, 1.5, [wheel_bone('wheel.F', FX, r, lo=0.2), wheel_bone('wheel.B', BX, r, hi=-0.3)])
@@ -793,7 +812,6 @@ def pushchair():
         p.tube([(FX, r, z), (H[0], H[1], z)], 0.05, rseg=10)
         p.tube([(RX, r, z), (-0.12, 0.84, z)], 0.045, rseg=10)
     p.tube([(H[0] - 0.02, H[1] + 0.02, -ZW - 0.02), (H[0] - 0.02, H[1] + 0.02, ZW + 0.02)], 0.05, rseg=10)
-    p.paint_fn(lambda q, n: n[1] > 0.6 and q[1] < 1.4, WHITE)
     p.layer('grip', base=SLATE, target_faces=200, voxel=0.01)
     p.capsule((H[0] - 0.02, H[1] + 0.02, -0.2), (H[0] - 0.02, H[1] + 0.02, 0.2), 0.075, group='g')
     p.layer('basket', base=SLATE, target_faces=400, voxel=0.01)
@@ -840,8 +858,9 @@ def car():
     p.box((0, 0.6, 0), (L, 0.3, Z), bevel=0.26)                           # lower body y 0.3..0.9
     p.box((-0.12, 1.06, 0), (0.62, 0.32, Z - 0.06), bevel=0.27)           # round cabin y 0.74..1.38
     AX = [(0.66, WM, [0.47, -0.47]), (-0.66, WM, [0.47, -0.47])]
-    p.paint_fn(lambda q, n: n[1] > 0.75, lite(BLUE, 0.2))
     p.paint_fn(lambda q, n: n[1] < -0.5, dark(BLUE, 0.2))
+    p.paint_fn(lambda q, n: q[1] > 1.265, 0xfff3dc)                       # a cream roof
+    p.paint_fn(lambda q, n: abs(n[2]) > 0.5 and 0.6 < q[1] < 0.665, 0xfff3dc)      # and a cream line along the side
     arches(p, AX, dark(BLUE, 0.3))
     p.paint_fn(lambda q, n: abs(n[2]) > 0.6 and abs(q[0] + 0.08) < 0.018 and 0.42 < q[1] < 1.3, dark(BLUE, 0.3))   # door seam
     p.layer('glass', base=SKY, target_faces=520, voxel=0.009)
@@ -857,7 +876,6 @@ def car():
     p.layer('bumpers', base=GREY, target_faces=240, voxel=0.012)
     for x in (-L - 0.02, L + 0.02):
         p.box((x, 0.38, 0), (0.07, 0.07, Z - 0.06), bevel=0.05)
-    p.paint_fn(lambda q, n: n[1] > 0.6, WHITE)
     lamps(p, [(L - 0.01, 0.66, z) for z in (-0.36, 0.36)], r=0.1)
     wheels(p, AX, 0.25, WHITE)
     rig(p, 1.38, [wheel_bone('wheel.F', 0.66, WM), wheel_bone('wheel.B', -0.66, WM)])
@@ -892,7 +910,6 @@ def train():
     p.layer('rods', base=GREY, target_faces=200, voxel=0.01)
     for s in (-1, 1):
         p.box((0.03, 0.3, s * 0.6), (0.6, 0.035, 0.03), bevel=0.02)
-    p.paint_fn(lambda q, n: n[1] > 0.6, WHITE)
     lamps(p, [(1.06, CY + 0.32, 0)], r=0.1)
     wheels(p, [(0.66, 0.28, [0.42, -0.42]), (-0.6, 0.36, [0.42, -0.42])], 0.22, RED)
     rig(p, 1.5, [('chimney', (0.8, CY + 0.3, 0), (0.8, 1.76, 0), 'body', lambda L, q: L == 'chimneystack'),

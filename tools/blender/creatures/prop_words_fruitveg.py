@@ -435,7 +435,7 @@ def lettuce():
             p.layer(name)
         else:
             exact(p, name, col)
-        NU, NV = 7, 12
+        NU, NV = 6, 10
         grid = {}
         for sgn in (1, -1):
             for i in range(NU + 1):
@@ -467,10 +467,10 @@ def lettuce():
             p.layer('ribs' + rib[0])
         else:
             exact(p, 'ribs' + rib[0], rib[1])
-        p.tube([out(i, c) for i in range(NU)], [0.05, 0.046, 0.038, 0.03, 0.022, 0.014, 0.006][:NU], rseg=6)
+        p.tube([out(i, c) for i in range(NU)], [0.05, 0.044, 0.035, 0.026, 0.017, 0.008][:NU], rseg=5)
         for i in (2, 4):
             for s in (-1, 1):
-                p.tube([out(i, c), out(i + 1, c + s * 2), out(min(NU, i + 2), c + s * 4)], [0.018, 0.014, 0.005], rseg=5)
+                p.tube([out(i, c), out(i + 1, c + s * 2), out(min(NU, i + 2), c + s * 4)], [0.018, 0.013, 0.004], rseg=4)
 
     for k in range(3):
         cup('in%d' % k, (0xb8e67e, 0xc4ec8e, 0xb0e074)[k], ('A', 0xecfbd0), math.tau * k / 3 + 0.5, 0.41, 0.5, 25, 150, 0.95, 0.06, 0.02)

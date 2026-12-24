@@ -270,6 +270,16 @@ def book():
     p.layer('hill', base=GREEN, target_faces=200, voxel=0.008, clean=True)
     hill = [(-0.1 - 0.68 * i / 16, 0.1 + 0.36 * math.sin(math.pi * i / 16) ** 0.8) for i in range(17)][::-1]
     prism(p, hill, PB - 0.01, PB + 0.025, bevel=0.008, rot=(0, OPEN, 0), at=(0, 0, ZS))
+    # a cloud, a red house on the hill, and lines of print on the right-hand page
+    LP = lambda poly, z, z2: prism(p, poly, PB + z, PB + z2, bevel=0, rot=(0, OPEN, 0), at=(0, 0, ZS))
+    exact(p, 'cloud', 0x9fd8ff)
+    for x, y, r in ((-0.33, 1.1, 0.075), (-0.24, 1.13, 0.095), (-0.14, 1.1, 0.07)):
+        LP([(x + r * math.cos(TAU * k / 16), y + r * 0.8 * math.sin(TAU * k / 16)) for k in range(16)], -0.01, 0.016 + 0.002 * (r > 0.08))
+    exact(p, 'house', WHITE)
+    LP([(-0.52, 0.42), (-0.32, 0.42), (-0.32, 0.58), (-0.52, 0.58)], 0.0, 0.032)
+    exact(p, 'houseroof', RED)
+    LP([(-0.57, 0.57), (-0.27, 0.57), (-0.42, 0.7)], 0.0, 0.038)
+    LP([(-0.45, 0.42), (-0.39, 0.42), (-0.39, 0.51), (-0.45, 0.51)], 0.0, 0.037)
     # the YELLOW star on the outside of the front (left) cover
     p.layer('star', base=YELLOW, target_faces=200, voxel=0.008, clean=True)
     st = [(-0.45 + x, 0.75 + y) for x, y in star_poly(0.26, inner=0.5)]
@@ -982,7 +992,7 @@ def rocket():
     B0, R = 0.3, 0.4
     prof = rounded([(0, B0 - 0.05), (0.3, B0 - 0.05), (R, B0 + 0.12), (R + 0.03, B0 + 0.7), (R - 0.02, B0 + 1.15), (0.0, B0 + 1.16)], 0.08, n=3)
     p.lathe(prof, seg=40)
-    p.paint_fn(lambda q, n: n.z > 0.3 and -0.3 < q.x < -0.2 and B0 + 0.2 < q.y < B0 + 1.0, 0xe6e6ee)
+    p.paint_fn(lambda q, n: B0 + 0.96 < q.y < B0 + 1.03, YELLOW)             # a yellow ring under the nose
     # RED nose cone
     p.layer('nose', base=RED, target_faces=500, voxel=0.012)
     p.lathe(rounded([(0, B0 + 1.1), (R - 0.01, B0 + 1.1), (R - 0.06, B0 + 1.32), (0.2, B0 + 1.6), (0, B0 + 1.72)], 0.08, n=4), seg=40)
@@ -1102,11 +1112,9 @@ def tent():
         a, b = Vector((s * 0.12, H - 0.16, D2 + 0.04)), Vector((s * (HW - 0.06), 0.08, D2 + 0.04))
         mid = (a + b) / 2 + Vector((s * 0.1, 0.0, 0.03))
         p.tube([tuple(a), tuple(mid), tuple(b)], [0.05, 0.1, 0.06], rseg=10)
-    p.paint_fn(lambda q, n: math.sin(q.y * 14) > 0.3, WHITE)
     p.layer('ties', base=RED, target_faces=300, voxel=0.01)
     for s in (-1, 1):
-        c = Vector((s * 0.52, 0.56, D2 + 0.08))
-        p.ring(tuple(c), 0.105, 0.03, rot=(0, 0, -s * 58), rseg=6)
+        p.ring((s * 0.53, 0.64, D2 + 0.065), 0.1, 0.032, rot=(0, 0, s * 31), rseg=8)
     # ridge pole + flag
     p.layer('pole', base=WOOD, target_faces=400, voxel=0.01)
     p.tube([(0, H - 0.02, D2 + 0.02), (0, H + 0.42, D2 + 0.02)], 0.03, rseg=8)
