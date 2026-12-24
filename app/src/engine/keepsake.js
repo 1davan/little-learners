@@ -22,11 +22,21 @@
 // tray.spot(i)   world position of spot i.          tray.view(margin)  { pos, look } camera framing for the finale
 // tray.group     the tray's Object3D.
 import * as T from '../three.js';
-import { mesh, geo } from './toon.js';
+import { mesh, geo, toon } from './toon.js';
 import { onFrame } from './stage.js';
 import { sfx } from './audio.js';
 
 const _box = new T.Box3(), _sz = new T.Vector3();
+
+// A board w long, d deep and h thick, centred, with round corners and a soft edge all round.
+function plankGeo(w, d, h) {
+  const b = 0.045, r = 0.14, x = w / 2 - b, y = d / 2 - b, p = new T.Shape();
+  p.moveTo(-x + r, -y); p.lineTo(x - r, -y); p.quadraticCurveTo(x, -y, x, -y + r); p.lineTo(x, y - r); p.quadraticCurveTo(x, y, x - r, y);
+  p.lineTo(-x + r, y); p.quadraticCurveTo(-x, y, -x, y - r); p.lineTo(-x, -y + r); p.quadraticCurveTo(-x, -y, -x + r, -y);
+  const g = new T.ExtrudeGeometry(p, { depth: h - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -(h - 2 * b) / 2); g.rotateX(-Math.PI / 2);
+  return g;
+}
 
 export function makeTray(owner, n, pos, opts = {}) {
   const lesson = owner && owner.root && owner.s ? owner : null;
@@ -38,34 +48,48 @@ export function makeTray(owner, n, pos, opts = {}) {
   const g = new T.Group();
   g.name = 'keepsake-tray';
   if (Array.isArray(pos)) g.position.set(pos[0], pos[1] || 0, pos[2]); else if (pos) g.position.copy(pos);
+  const pale = (k) => new T.Color(color).lerp(new T.Color(0xfff6e6), k).getHex(), deep = (k) => new T.Color(color).lerp(new T.Color(0x5a2f2a), k).getHex();
   let topY;
   if (style === 'rug') {
-    const rug = mesh(geo.cyl(1, 1, 0.06, 40), color, { outline: 0.02 });
+    // a woven oval mat: a plump edge, then bands of pale and deep wool round a soft middle
+    const rug = mesh(geo.cyl(0.985, 1, 0.06, 56), color, { outline: 0.02 });
     rug.scale.set(width / 2, 1, 0.9);
     rug.position.y = 0.03;
-    const trim = mesh(geo.torus(1, 0.035, Math.PI * 2, 6, 48), 0xfff3e0, { outline: 0 });
-    trim.rotation.x = Math.PI / 2; trim.scale.set(width / 2 - 0.08, 0.82, 1); trim.position.y = 0.065;
-    g.add(rug, trim);
+    g.add(rug);
+    [[0.9, 0.955, pale(0.8)], [0.74, 0.8, deep(0.16)], [0, 0.74, pale(0.32)]].forEach(([r0, r1, c], i) => {
+      const band = new T.Mesh(r0 ? geo.ring(r0, r1, 72) : geo.circle(r1, 56), toon(c));
+      band.receiveShadow = true;
+      band.rotation.x = -Math.PI / 2; band.scale.set(width / 2, 0.9, 1); band.position.y = 0.0615 + i * 0.0008;
+      g.add(band);
+    });
     topY = 0.07;
   } else {
-    const plank = mesh(geo.box(width, 0.16, 0.95), color, { outline: 0.03 });
+    // a thick rounded plank with two board seams, on stubby turned feet
+    const plank = mesh(plankGeo(width, 0.95, 0.16), color, { outline: 0.03 });
     plank.position.y = 0.36;
     g.add(plank);
-    for (const sx of [-1, 1]) {
-      const leg = mesh(geo.box(0.22, 0.3, 0.7), 0xa86f3c, { outline: 0.02 });
-      leg.position.set(sx * (width / 2 - 0.35), 0.15, 0);
+    for (const z of [-0.16, 0.17]) {
+      const seam = new T.Mesh(geo.box(1, 0.006, 0.018), toon(deep(0.35)));
+      seam.scale.x = width - 0.16; seam.position.set(0, 0.441, z);
+      g.add(seam);
+    }
+    for (const sx of [-1, 1]) for (const sz of [-0.26, 0.26]) {
+      const leg = mesh(geo.cyl(0.13, 0.095, 0.3, 18), deep(0.2), { outline: 0.02 });
+      leg.position.set(sx * (width / 2 - 0.35), 0.15, sz);
       g.add(leg);
     }
     topY = 0.44;
   }
-  // empty spots: soft round dimples, so the child can see how many are still to fill
+  // empty spots: soft round dimples with a pale rim, so the child can see how many are still to fill
   const marks = [];
   const local = [];
   for (let i = 0; i < n; i++) {
     const x = (i - (n - 1) / 2) * spacing;
     local.push(new T.Vector3(x, topY, 0));
-    const m = new T.Mesh(geo.circle(0.32, 24), new T.MeshBasicMaterial({ color: 0x3a2838, transparent: true, opacity: 0.13, depthWrite: false }));
+    const m = new T.Mesh(geo.circle(0.3, 32), new T.MeshBasicMaterial({ color: 0x3a2838, transparent: true, opacity: 0.12, depthWrite: false }));
     m.rotation.x = -Math.PI / 2; m.position.set(x, topY + 0.006, 0);
+    const lip = new T.Mesh(geo.ring(0.3, 0.335, 36), new T.MeshBasicMaterial({ color: 0xfff6e6, transparent: true, opacity: 0.5, depthWrite: false }));
+    m.add(lip);
     g.add(m);
     marks.push(m);
   }
