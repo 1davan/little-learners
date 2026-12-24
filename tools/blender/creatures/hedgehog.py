@@ -40,7 +40,7 @@ for a, n, (b0, b1), L in ROWS:
         lean = lean - nn * (lean @ nn)
         d = nn + lean * 0.95
         SPIKES.append((p - nn * 0.06, p - nn * 0.06 + d / np.linalg.norm(d) * (L + 0.06)))
-CONES = [tube([a, a + (b - a) * 0.45, b], [0.2, 0.135, 0.045], 5) for a, b in SPIKES]
+CONES = [tube([a, a + (b - a) * 0.45, b], [0.2, 0.15, 0.062], 6) for a, b in SPIKES]
 def spikes(P):
     d = np.full(len(P), 9.0)
     for f in CONES:
@@ -56,8 +56,8 @@ def tips(P, N):      # the outer part of every spike, cut square across it
         d = f(P); m = d < best
         best[m] = d[m]
         t[m] = ((P[m] - a) @ (b - a)) / ((b - a) @ (b - a))
-    return np.maximum((0.68 - t) * 0.35, best - 0.03)
-c.part('coat', COAT, bones='body', voxel=0.034, tris=4700, base=SPINE, paints=[(SPINE_TIP, tips)])
+    return np.maximum((0.7 - t) * 0.35, best - 0.03)
+c.part('coat', COAT, bones='body', voxel=0.034, tris=4600, base=SPINE, paints=[(SPINE_TIP, tips)])
 
 # ---------- round ears at the edge of the coat ----------
 EAR = Frame((0.435, 1.12, 0.47), (0.4, 1, -0.1), (0.3, 0.1, 1))
