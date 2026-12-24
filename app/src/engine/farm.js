@@ -1,12 +1,12 @@
 // Farm animals (cow, pig, sheep, horse built on the chibi animal body; hen and chick custom) and farm props.
 import * as T from '../three.js';
-import { mesh, geo, toon, ink, blobShadow, basic } from './toon.js';
-import { makeAnimal, makeFace, C } from './actors.js';
+import { mesh, geo, toon, blobShadow, basic } from './toon.js';
+import { makeAnimal } from './actors.js';
 
 import { makeHen as makeHenCode } from '../models/hen.js';
 import { makeChick as makeChickCode } from '../models/chick.js';
 import { orCreature } from './creature.js';
-import { propModel, propAnchor } from './prop-models.js';
+import { propModel } from './prop-models.js';
 const makeHen = orCreature('hen', makeHenCode);
 export const makeChick = orCreature('chick', makeChickCode);
 export function makeFarmAnimal(kind) {
@@ -21,7 +21,7 @@ export function makePot(col = 0xd9774a) {
   if (pm) { // the flowerpot model stands upright: turn it over (drainage hole on top)
     stillProp(pm);
     pm.userData.model.rotation.x = Math.PI; pm.userData.model.position.y = 1.75;
-    pm.add(blobShadow(1.3)); pm.userData.kind = 'pot'; return pm;
+    pm.userData.kind = 'pot'; return pm;
   }
   const g = new T.Group();
   // upside-down flowerpot: wide rim at the bottom
@@ -83,7 +83,7 @@ export function makeDrum(col = 0xd94f3d, r = 1.2, h = 1.2) {
     stillProp(pm);
     const skin = mesh(geo.cyl(r * 1.0, r * 1.0, 0.08, 24), 0xfff6e6, { outline: 0.02 });
     skin.position.y = h + 0.02;
-    pm.add(skin, blobShadow(r * 1.1));
+    pm.add(skin);
     pm.userData = { skin, shell: pm.userData.model, r, h };
     return pm;
   }
@@ -104,42 +104,4 @@ export function makeDrum(col = 0xd94f3d, r = 1.2, h = 1.2) {
   g.add(shell, skin, blobShadow(r * 1.1));
   g.userData = { skin, shell, r, h };
   return g;
-}
-
-export function makeWateringCan(col = 0x4a90ff) {
-  const pm = propModel('prop_can', { tint: col });
-  if (pm) { stillProp(pm); pm.userData.rose = propAnchor(pm, 'rose'); return pm; }
-  const g = new T.Group();
-  const body = mesh(geo.cyl(0.55, 0.6, 0.9, 18), 0x4a90ff, { outline: 0.03 });
-  body.position.y = 0.45;
-  const spout = mesh(geo.cyl(0.06, 0.1, 1.1, 10), 0x4a90ff, { outline: 0.02 });
-  spout.position.set(0.75, 0.75, 0); spout.rotation.z = -0.9;
-  const rose = mesh(geo.cyl(0.16, 0.08, 0.14, 12), 0x3a78d8, { outline: 0.015 });
-  rose.position.set(1.2, 1.08, 0); rose.rotation.z = -0.9;
-  const handle = mesh(geo.torus(0.35, 0.06, Math.PI, 6, 14), 0x3a78d8, { outline: 0.015 });
-  handle.position.set(-0.1, 0.9, 0);
-  g.add(body, spout, rose, handle);
-  g.userData.rose = rose;
-  return g;
-}
-
-export function makeSeedBag() {
-  const pm = propModel('prop_seedbag');
-  if (pm) return stillProp(pm);
-  const g = new T.Group();
-  const b = mesh(geo.box(0.9, 1.1, 0.3), 0xfff1c9, { hull: 1.06, outline: 0 });
-  b.position.y = 0.55;
-  const pic = new T.Mesh(geo.circle(0.25, 16), toon(0xff5a5a)); pic.position.set(0, 0.65, 0.16);
-  const ctr = new T.Mesh(geo.circle(0.1, 12), toon(0xffd23f)); ctr.position.set(0, 0.65, 0.17);
-  const stem = new T.Mesh(geo.box(0.05, 0.3, 0.01), toon(0x4fb84a)); stem.position.set(0, 0.32, 0.16);
-  g.add(b, pic, ctr, stem);
-  return g;
-}
-
-export function makeSeed() {
-  const pm = propModel('prop_farmseed');
-  if (pm) return stillProp(pm);
-  const s = mesh(geo.sphere(0.16, 10, 8), 0x7a4a26, { outline: 0.015 });
-  s.scale.set(0.8, 1.15, 0.8);
-  return s;
 }

@@ -13,8 +13,8 @@ CHEEK = 0xdf929e
 
 c = Farm('sheep', base=FACE, target_faces=3200)
 c.trim(HOOF, 1900).layer('skin')                       # front legs and hooves
-c.trim(WOOL, 4900, 'fleece', smooth=4, soften=7).layer('skin')   # the body fleece: a cloud of puffs, one piece on the body
-c.trim(WOOL, 2300, 'woolcap', smooth=4, soften=7).layer('skin')  # the woolly cap, on the head
+c.trim(WOOL, 4900, 'fleece', smooth=4, soften=10).layer('skin')   # the body fleece: a cloud of puffs, one piece on the body
+c.trim(WOOL, 2300, 'woolcap', smooth=8, soften=16).layer('skin')  # the woolly cap, on the head
 BY = 0.92
 HY, HZ = 1.8, 0.12
 R = 0.58
@@ -74,6 +74,7 @@ for s in (-1, 1):
     c.paint('inner_ear', (s * 0.74, HY + 0.1, HZ + 0.08), (0.2, 0.085, 0.12), EAR_IN, rot=(0, 0, s * -26), only=lambda p, s=s: c.owner(p) == 'ear%d' % s)
     c.decal('blush', (s * 0.37, HY - 0.06), (0.075, 0.055, 0.15), CHEEK)
 c.fine.append(((0, HY - 0.1, HZ + 0.6), (0.2, 0.11, 0.2)))
+c.fine += [((s * 0.37, HY - 0.06, HZ + 0.4), (0.11, 0.09, 0.2)) for s in (-1, 1)]
 c.decal('nose', (0, HY - 0.08), (0.088, 0.056, 0.14), HOOF)
 c.ao['skin'], c.ao['trim'] = 0.16, 0.14
 

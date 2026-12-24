@@ -35,7 +35,7 @@ for s in (-1, 1):
 # ---- arms and legs ----
 HAND = {}
 for s in (-1, 1):
-    HAND[s] = c.arm(s, [(0.26, 1.03, 0.02), (0.46, 0.99, 0.07), (0.66, 0.86, 0.13), (0.77, 0.69, 0.18)], [0.12, 0.145, 0.13, 0.118], 0.132, PINK)
+    HAND[s] = c.arm(s, [(0.26, 1.03, 0.06), (0.46, 0.99, 0.14), (0.67, 0.86, 0.24), (0.79, 0.7, 0.32)], [0.12, 0.145, 0.13, 0.118], 0.132, PINK)
     c.sweep('leg%d' % s, [(s * 0.27, 0.44, 0.03), (s * 0.3, 0.3, 0.05), (s * 0.31, 0.2, 0.06)], [0.19, 0.175, 0.14], cap=(1, 0.3))
 
 # ---- trim: trotters and a real corkscrew tail ----
@@ -113,7 +113,7 @@ c.neck = (1.0, 1.16)
 c.weight_smooth = 6
 c.bone('body', (0, 0.2, 0), (0, 1.1, 0), group=['main'])
 c.bone('head', (0, HY - 0.5, 0), (0, HY + 0.66, 0), parent='body', group=['main', 'snout', 'ear-1', 'ear1'], region=lambda p: p.y > 0.98)
-SH = (0.4, 1.0, 0.05)
+SH = (0.4, 1.0, 0.11)
 for s in (-1, 1):
     side = 'L' if s < 0 else 'R'
     c.chain('ear.' + side, [(s * 0.46, HY + 0.58, -0.04), (s * 0.6, HY + 0.78, 0.08), (s * 0.73, HY + 0.5, 0.41)], 'head', group='ear%d' % s)
@@ -124,7 +124,7 @@ c.chain('tail', [(0, 0.72, -0.46), (0, 0.76, -0.62), (0, 0.8, -0.76), (0, 0.84, 
 FY = HY + 0.02
 c.face(center=(0, FY, 0), radius=R, fit=True, eyeX=0.38, eyeY=0.26, eyeSize=1.2, mouthY=-0.19, cheeks=0)
 EY = FY + 0.26 * R
-for k, p in dict(nose=(0, SY), eyeL=(-0.38 * R, EY), eyeR=(0.38 * R, EY), mouth=(0, HY - 0.35), tummy=(0, 0.6),
+for k, p in dict(nose=(0, SY), eyeL=(-0.38 * R, EY), eyeR=(0.38 * R, EY), mouth=(0, HY - 0.42, 0.78), tummy=(0, 0.6),
                  handL=HAND[-1], handR=HAND[1], footL=(-0.31, 0.085, 0.28), footR=(0.31, 0.085, 0.28),
                  earL=(-0.66, HY + 0.7, 0.26), earR=(0.66, HY + 0.7, 0.26)).items():
     c.anchor(k, p, 'head' if p[1] > 1.1 else 'body')
