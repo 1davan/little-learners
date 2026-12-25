@@ -1,6 +1,8 @@
 // Cel-shaded materials, inked outlines and cached geometry.
 import * as T from '../three.js';
 
+// Tablets get a lighter finish and a smaller shadow (see stage.js); laptops get the full one.
+export const TABLET = /Android|iPad/.test(navigator.userAgent);
 export const INK = 0x3a2838; // warm dark plum, softer than black
 
 // Light ramp: three tones with SOFT steps. (Four hard steps used to print the triangles of every low-poly
@@ -51,7 +53,7 @@ float pNoise(vec3 x) {
   vec3 H = normalize(normalize((viewMatrix * vec4(0.32, 0.78, 0.54, 0.0)).xyz) + V);
   outgoingLight += vec3(1.0, 0.98, 0.94) * smoothstep(0.90, 1.0, dot(N, H)) * 0.075;
   // hand-painted mottle: large soft clouds + a fine tooth
-  float mott = (pNoise(vPaint * 2.6) - 0.5) * 0.05 + (pNoise(vPaint * 21.0) - 0.5) * 0.022;
+  float mott = (pNoise(vPaint * 2.6) - 0.5) * 0.05${TABLET ? '' : ' + (pNoise(vPaint * 21.0) - 0.5) * 0.022'};
   outgoingLight *= 1.0 + mott;
 }
 #include <opaque_fragment>`);

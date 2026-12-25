@@ -23,6 +23,7 @@ app.whenReady().then(async () => {
   });
   fs.mkdirSync(out, { recursive: true });
   const win = new BrowserWindow({ width: +process.env.W || 1280, height: +process.env.H || 800, show: SHOW, focusable: SHOW, skipTaskbar: true, webPreferences: { backgroundThrottling: false } });
+  if (!SHOW) win.webContents.setAudioMuted(true); // unseen and unheard
   const logs = [];
   win.webContents.on('console-message', (_e, level, msg, line, src) => logs.push(`[${level}] ${msg} (${src}:${line})`));
   await win.loadURL('app://local/index.html');

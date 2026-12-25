@@ -2,6 +2,7 @@
 import * as T from '../three.js';
 import { updateTweens } from './tween.js';
 import { theme } from './theme.js';
+import { TABLET } from './toon.js';
 
 const canvas = document.getElementById('c');
 export const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -60,8 +61,8 @@ const sun = new T.DirectionalLight(0xfff1d6, 2.5);
 const SUN_DIR = new T.Vector3(5, 12, 9);
 sun.position.copy(SUN_DIR);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.radius = 5;
+sun.shadow.mapSize.setScalar(TABLET ? 1024 : 2048);
+sun.shadow.radius = TABLET ? 3 : 5;
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.045;
 sun.shadow.intensity = 0.62;
