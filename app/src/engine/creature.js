@@ -150,6 +150,7 @@ export function makeCreature(kind) {
   u.talk = (sec = 0.6) => { if (u.face) talk(u.face, sec); }; // open the mouth or beak as if calling
   u.kick = (dir, amt = 1) => kick(u.springs, dir, amt);
   enliven(g);
+  CAST.get(kind)?.setup?.(g);
   return g;
 }
 
@@ -383,6 +384,11 @@ const WHO = {
   crab: { gait: 'scuttle', tempo: 1.1, stride: 0.9, acts: ['snip', 'bounce', 'snip'] },
 };
 const GAPE = { pip: 0.55, duck: 0.55, chick: 0.4, hen: 0.35, gull: 0.35 };
+// Casts that live in a file of their own (models/snowpals.js) join here. who = how it carries itself, as in WHO above;
+// gape = how far its beak opens; acts = idle habits of its own; setup(g) runs on each new one; after(g, motion, now)
+// runs last each frame, once the pose is on the bones and before the springs. `now` = { dt, t, w, idle, breath, P }.
+const CAST = new Map(), NOW = { dt: 0, t: 0, w: 0, idle: 0, breath: 0, P: null };
+export function addCast(kind, c) { CAST.set(kind, c); WHO[kind] = c.who; if (c.gape) GAPE[kind] = c.gape; Object.assign(ACTS, c.acts); }
 const ANYONE = { gait: 'walk', tempo: 1, stride: 1.5, acts: ['tilt', 'bounce'] };
 
 // A pose is a set of offsets that add up: tap reactions write one (userData.pose), idle acts another.
@@ -425,7 +431,7 @@ function flick(springs, side) {
 // ---- saving and restoring what the layer touches ----
 const touched = [];
 let frameNo = 0;
-function save(o) {
+export function save(o) {
   const v = o._pose0 || (o._pose0 = { n: -1, p: new T.Vector3(), q: new T.Quaternion(), s: new T.Vector3() });
   if (v.n === frameNo) return v;
   v.n = frameNo; v.p.copy(o.position); v.q.copy(o.quaternion); v.s.copy(o.scale);
@@ -434,7 +440,7 @@ function save(o) {
 }
 const _e = new T.Euler(), _tq = new T.Quaternion();
 // turn a bone about its parent's axes (x = nod, y = turn, z = tilt), whatever way the bone itself points
-function turn(b, x, y, z) { b.quaternion.premultiply(_tq.setFromEuler(_e.set(x, y, z, 'YXZ'))); }
+export function turn(b, x, y, z) { b.quaternion.premultiply(_tq.setFromEuler(_e.set(x, y, z, 'YXZ'))); }
 
 const _wp = new T.Vector3(), _wq = new T.Quaternion(), _inv = new T.Quaternion(), _sc = new T.Vector3(), _lv = new T.Vector3(), _dir = new T.Vector3(), _bq = new T.Quaternion(), _lp = new T.Vector3();
 const angleTo0 = (b) => (b.userData.q0 ? b.quaternion.angleTo(b.userData.q0) : 0);
@@ -514,7 +520,7 @@ function animate(g, dt, t, now) {
   m.yawOff -= eased;
   if (Math.abs(m.yawOff) < 0.002) m.yawOff = 0;
   const turning = m.yawV + eased / dt;
-  const goes = speed > 0.35 && !flying && !u.noWalk;
+  const goes = speed > 0.35 && !flying && !u.noWalk && !u.asleep;
   m.walk += ((goes ? 1 : 0) - m.walk) * Math.min(1, dt * (goes ? 9 : 6));
   m.step += ((!goes && Math.abs(turning) > 0.7 && !flying && !busy && !u.noWalk ? 1 : 0) - m.step) * Math.min(1, dt * 9);
   if (m.walk < 0.004) m.walk = 0;
@@ -726,6 +732,9 @@ function animate(g, dt, t, now) {
 
   // trunk curl
   if (P.trunk && u.trunk) u.trunk.forEach((s, i) => { save(s); s.rotation.x -= P.trunk * (0.35 + i * 0.25); });
+
+  const more = CAST.get(u.kind)?.after;
+  if (more) { NOW.dt = dt; NOW.t = t; NOW.w = w; NOW.idle = idle; NOW.breath = breath; NOW.P = P; more(g, m, NOW); }
 }
 // how far the hips reach to the side (for lying down)
 function halfWidth(b) { const L = b.legL || b.legFL || b.legBL; return L ? Math.min(0.75, Math.abs(L.position.x) + 0.22) : 0.45; }
