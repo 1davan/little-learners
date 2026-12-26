@@ -130,8 +130,8 @@ export default class SnowmanLesson extends Lesson {
   }
   setView(name, dur = 0.9) {
     this.viewName = name;
-    const v = this.viewOf(name), dz = v.pos.z - v.look.z, dy = v.pos.y - v.look.y;
-    this.front = v.pos.z - v.pos.y / Math.tan(Math.atan2(dy, dz) + T.MathUtils.degToRad(camera.fov * 0.41));     // a ball here still shows whole
+    const v = this.viewOf(name), low = Math.atan2(v.pos.y - v.look.y, v.pos.z - v.look.z) + T.MathUtils.degToRad(camera.fov * 0.49);
+    this.edge = { y: v.pos.y, z: v.pos.z, sin: Math.sin(low), cos: Math.cos(low) };     // the bottom edge of the picture (frontOf)
     return this.glideCamera(v.pos, v.look, dur);
   }
 
@@ -288,8 +288,10 @@ export default class SnowmanLesson extends Lesson {
     out.copy(d).multiplyScalar(t).add(o); out.y = h;
     return this.keepIn(b, out);
   }
+  // how near a ball may come and still show whole above the bottom edge of the picture
+  frontOf(b) { const e = this.edge; return e.z - (b.r + (e.y - b.r * SINK) * e.cos) / e.sin; }
   keepIn(b, p) {
-    p.z = clamp(p.z, BACK, this.front - b.r * 0.35);
+    p.z = clamp(p.z, BACK, this.frontOf(b));
     // round the front of whoever stands there
     for (const m of this.men) {
       if (!m.balls[0]) continue;
@@ -527,14 +529,19 @@ export default class SnowmanLesson extends Lesson {
     });
     await this.goHome(b);
   }
-  // over the front and down onto the snow, then rolling to where it lay
+  // down onto the snow, along the lane between the snowmen and the other balls, and forward to where it lay
   async goHome(b) {
-    const from = b.o.position.clone(), to = this.freeHome(b), high = from.y > b.r * 1.3, dur = high ? 0.85 : 0.7, p = V();
-    await this.s.anim(dur, (_, k) => {
-      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-      p.lerpVectors(from, to, e);
-      const f = Math.min(1, k / 0.72);
-      p.y = high ? Math.max(b.r * SINK, from.y + (to.y - from.y) * f * f + Math.sin(Math.min(1, f) * Math.PI) * 0.35) : b.r * SINK;
+    const from = b.o.position.clone(), to = this.freeHome(b), h = b.r * SINK, high = from.y > h + 0.3, p = V(), S = (k) => k * k * (3 - 2 * k);
+    const lane = Math.max(from.z, LINE + 1.3);
+    await this.s.anim(high ? 0.95 : 0.85, (_, k) => {
+      const ex = S(Math.min(1, k / 0.72)), ez = S(clamp((k - 0.4) / 0.6, 0, 1)), z = from.z + (lane - from.z) * S(Math.min(1, k / 0.3)), f = Math.min(1, k / 0.55);
+      p.set(from.x + (to.x - from.x) * ex, high ? Math.max(h, from.y + (h - from.y) * f * f + Math.sin(f * Math.PI) * 0.3) : h, z + (to.z - z) * ez);
+      this.pushOut(b, p); if (p.y < h) p.y = h;
+      for (const o of this.balls) {
+        if (o === b || o.state !== 'rest') continue;
+        const dx = p.x - o.o.position.x, dz = p.z - o.o.position.z, dy = p.y - o.o.position.y, need = Math.sqrt(Math.max(0, (o.r + b.r) ** 2 - dy * dy)), d = Math.hypot(dx, dz);
+        if (d < need && d > 1e-3) { p.x += dx / d * (need - d); p.z += dz / d * (need - d); }
+      }
       b.speed = 3;
       this.moveBall(b, p);
     });
@@ -570,22 +577,24 @@ export default class SnowmanLesson extends Lesson {
     this.sleds.push(S);
     // widths, so that nothing on the deck touches its neighbour
     const wide = { eyeL: 0.36, eyeR: 0.36, nose: 0.75, armL: 0.72, armR: 0.72, scarf: 1.06, hat: 1.24 };
-    const W = list.map((t) => wide[t.key] * (0.25 + 0.75 * t.k)), room = 3.36 * size, sum = W.reduce((a, b) => a + b, 0), gap = Math.min(0.42, (room - sum) / Math.max(1, n - 1));
+    const W = list.map((t) => wide[t.key] * (0.25 + 0.75 * t.k)), room = 3.3 * size, full = W.reduce((a, b) => a + b, 0) + 0.05 * (n - 1), tight = Math.min(1, room / full);
+    for (let j = 0; j < n; j++) W[j] *= tight;
+    const sum = W.reduce((a, b) => a + b, 0), gap = Math.min(0.42, (room - sum) / Math.max(1, n - 1));
     let c = -(sum + gap * (n - 1)) / 2;
     list.forEach((t, j) => {
       const it = this.newItem(t, S);
-      it.lie(c + W[j] / 2, top, W[j]);
+      it.lie(c + W[j] / 2, top, W[j], tight);
       c += W[j] + gap;
     });
     // it glides in along its runners from the left of the picture, front first
-    const x0 = x - this.halfW(SLED_Z, 0) - 2.2 * size, puffs = this.puffs;
+    const x0 = x - this.halfW(SLED_Z, 0) - 1.95 * size, puffs = this.puffs;
     g.position.set(x0, 0, SLED_Z);
-    this.s.anim(0.75, (e, p) => {
+    this.s.anim(0.8, (e, p) => {
       g.position.x = x0 + (x - x0) * e;
       for (const it of S.items) if (it.state === 'rest') it.o.rotation.z = it.rz - 0.1 * Math.sin(p * Math.PI) * (1 - p);
-      if (p > 0.55) for (const it of S.items) it.ready = true;
+      if (p > 0.5) for (const it of S.items) it.ready = true;
       if (p < 0.6 && Math.random() < 0.3) puffs.burst(g.position.x + 1.6 * size, 0.05, SLED_Z + 0.4 * size, 1, { ring: 0.1, size: 0.05, speed: 0.5, up: 0.9 });
-    }, Ease.out).then(() => { for (const it of S.items) { it.ready = true; if (it.state === 'rest') it.o.rotation.z = it.rz; } });
+    }, (k) => 1 - (1 - k) ** 2).then(() => { for (const it of S.items) { it.ready = true; if (it.state === 'rest') it.o.rotation.z = it.rz; } });
     snd.roll(5, 0.6);
     this.items = S.items;
   }
@@ -593,7 +602,7 @@ export default class SnowmanLesson extends Lesson {
   sledAway() {
     for (const S of this.sleds.splice(0)) {
       const x0 = S.g.position.x, far = camera.position.x + this.halfW(SLED_Z, 0) + 3.2 - x0;
-      this.s.anim(0.8, (e) => { S.g.position.x = x0 + far * e; }, Ease.in).then(() => { this.root.remove(S.g); });
+      this.s.anim(0.8, (e) => { S.g.position.x = x0 + far * e; }, (k) => k * k).then(() => { this.root.remove(S.g); });
     }
     this.items = [];
   }
@@ -603,8 +612,8 @@ export default class SnowmanLesson extends Lesson {
       key, o, own, any, state: 'rest', ready: false, pk, rz: 0, S,
       worn: pk * (key.startsWith('eye') ? 1.28 : 1),
       // how it lies on the deck (x = middle of its place there)
-      lie(x, top, w) {
-        const s = pk;
+      lie(x, top, w, tight) {
+        const s = pk * tight;
         if (key.startsWith('eye')) { it.s = s * 2.05; it.p = V(x, top + 0.083 * it.s, 0.2); it.r = [-0.15, 0, 0]; it.size = 0.16; }
         else if (key === 'nose') { it.s = s * 1.42; it.p = V(x - w * 0.36, top + 0.1 * it.s, 0.16); it.r = [0, Math.PI / 2 - 0.35, 0]; it.size = 0.34 * k + 0.1; it.mid = [0, 0, 0.24]; }
         else if (key.startsWith('arm')) { const d = key === 'armL' ? -1 : 1; it.s = s * 0.92; it.p = V(x - d * w * 0.42, top + 0.09, 0.1); it.r = [-0.62, 0, d * 0.34]; it.size = 0.46; it.mid = [d * 0.4, 0.2, 0]; }
@@ -742,7 +751,7 @@ export default class SnowmanLesson extends Lesson {
   }
   partOn(it, m, key) {
     const S = this.step;
-    if (m.hasFace() && !m.alive) { this.payoffP = m.wake(this.s); }
+    if (m.hasFace() && !m.alive) { this.payoffP = Promise.race([m.wake(this.s), this.s.wait(1.15)]); }     // (he goes on laughing while the next things arrive)
     else if (m.alive) { if (key === 'hat') m.feel('joy', this.s, 1); else m.tickle(this.s); }
     if (S.do === 'dress') {
       const more = S.things.some(([k]) => m.wants(k));
