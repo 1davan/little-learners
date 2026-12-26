@@ -13,11 +13,13 @@ import { makeCow } from '../models/cow.js';
 import { makePig } from '../models/pig.js';
 import { makeSheep } from '../models/sheep.js';
 import { makeHorse } from '../models/horse.js';
+import { SNOWPALS } from '../models/snowpals.js';
 import { C, makeFace, setFace } from './faces.js';
 import { orCreature } from './creature.js';
 const makePipAny = orCreature('pip', makePip);
 export { C, makeFace, setFace, makePipAny as makePip };
 const MAKERS = Object.fromEntries(Object.entries({ bear: makeBear, bunny: makeBunny, cat: makeCat, frog: makeFrog, elephant: makeElephant, hedgehog: makeHedgehog, cow: makeCow, pig: makePig, sheep: makeSheep, horse: makeHorse }).map(([k, f]) => [k, orCreature(k, f)]));
+for (const k of SNOWPALS) MAKERS[k] = orCreature(k, makeBear); // penguin, polarbear, seal, fox, owl
 export function makeAnimal(kind = 'bear') { return (MAKERS[kind] || makeBear)(); }
 
 // ---------- reusable animations (all take a tween scope) ----------
