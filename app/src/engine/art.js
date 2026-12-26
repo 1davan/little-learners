@@ -8,7 +8,7 @@ export const picImg = (name, cls = '') => `<img class="${cls}" src="${pic(name)}
 
 export const LOOKS = {
   meadow: ['tulip', 'pumpkin', 'snow'], beach: ['sun', 'sunset', 'moon'], farm: ['sunflower', 'pumpkin', 'rainbow'],
-  dressup: ['sunflower', 'teddy', 'umbrella'], build: ['truck', 'brick', 'torch'], map: ['sun', 'sunset', 'moon'],
+  dressup: ['sunflower', 'teddy', 'umbrella'], build: ['truck', 'brick', 'torch'], dino: ['sunflower', 'sunset', 'moon'], snow: ['snow', 'sunset', 'moon'], map: ['sun', 'sunset', 'moon'],
 };
 
 const INK = '#3a2838';

@@ -156,6 +156,8 @@ window.__auto = setInterval(() => {
   } else if (n === 'BricksLesson') {
     // every tap on any heap brick clicks it into the next slot; two taps a tick keeps the long letters moving
     for (let k = 0; k < 2 && c.placed + k < c.need; k++) { const b = c.bricks[0]; if (b) c.tapBrick(b); }
+  } else if ('DigLesson MusicLesson HatchLesson TracksLesson VolcanoLesson SnowmanLesson MeltLesson ShopLesson WeatherLesson NightLesson'.split(' ').includes(n)) {
+    if (c.autoStep) c.autoStep(wrongFirst); // the Dino and Snow Island games drive themselves
   } else if (n === 'LettersLesson') {
     // one step a tick (open the box, pack each thing, sort, find, choose); the first round
     // of Levels 2 and 3 tries a wrong carriage / friend / thing first

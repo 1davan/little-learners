@@ -175,6 +175,68 @@ export const LESSON_LIST = [
     topics: [{ id: 'mt_frDIaXzWbx', name: 'Knowing all letters' }, { id: 'mt_F978c32kDr', name: 'Single Letter Sounds' }, { id: 'mt_j89i4u2fKr', name: 'Spotting and making alliteration' }, { id: 'mt_NP101Zl-4g', name: 'Using New Vocabulary' }],
     goal: 'Meets a letter friend and its things (apple, ant, ambulance): opens the box and packs them into that letter\'s carriage of the Alphabet Train, hearing each one\'s first sound ("a, a, a... apple!"); later sorts each thing to the letter it starts with, finds a named letter, and picks the thing that starts with a friend\'s sound ("mmm... moon!").',
   },
+  // ---- World 6: Dino Island ----
+  {
+    id: 'dig', world: 'dino', title: 'Dino dig', name: 'Dig, dig, dig!', icon: '🦴', color: '#e09a4a',
+    intro: 'Let\'s dig for bones!',
+    topics: [{ id: 'mt_bKlnc7dyVK', name: 'Fossils & Palaeontologists' }, { id: 'mt_BnabTHkNIp', name: 'Famous Dinosaur Species' }, { id: 'mt_XjwUlmxdCT', name: 'Combining simple shapes' }],
+    goal: 'Rubs the sand away with a finger to find dinosaur bones, then puts each bone where it belongs until the whole skeleton stands up.',
+  },
+  {
+    id: 'music', world: 'dino', title: 'Music corner', name: 'Make music!', icon: '🎸', color: '#ff6f5a',
+    intro: "Let's make music!",
+    topics: [{ id: 'mt_2mb17lUCPD', name: 'Creating and shaping musical sound' }, { id: 'mt_KTSoXcO7OL', name: 'Pitch' }, { id: 'mt_OTFABm2xdf', name: 'Rhythm in rhymes and songs' }],
+    goal: 'Picks one of four real instruments (guitar, piano, drums, xylophone) and plays it with her fingers; what she plays can loop in time to a beat, so she builds a whole song one instrument at a time and keeps it.',
+  },
+  {
+    id: 'hatch', world: 'dino', title: 'One more egg', name: 'One more!', icon: '🥚', color: '#7ccf6a',
+    intro: 'Let\'s hatch some eggs!',
+    topics: [{ id: 'mt_sYpKWbq5ra', name: 'One More Each Time' }, { id: 'mt_t9BICauBSI', name: 'Subitising to 5' }, { id: 'mt_pAcaehday5', name: 'Representing numbers with objects' }],
+    goal: 'Warms and cracks eggs one at a time and sees the group grow by one; later puts the number of eggs a dino mummy asks for in the nest.',
+  },
+  {
+    id: 'tracks', world: 'dino', title: 'Footprints', name: 'Follow the feet!', icon: '🐾', color: '#8a7bff',
+    intro: 'Who made these footprints?',
+    topics: [{ id: 'mt_6msyXavNJf', name: 'Making and controlling marks' }, { id: 'mt_u0TeRwRII_', name: 'Dinosaur Sizes' }, { id: 'mt_XirhnAB6Ye', name: 'Asking scientific questions' }],
+    goal: 'Traces a path of footprints with one finger (straight, wavy, zigzag, loop) to find out who made them; later matches a footprint to its dinosaur.',
+  },
+  {
+    id: 'volcano', world: 'dino', title: 'Sleepy volcano', name: 'Calm volcano!', icon: '🌋', color: '#ff7a4a',
+    intro: 'Shh! Help the volcano calm down.',
+    topics: [{ id: 'mt_Iwg2diBSyW', name: 'Simple Calming Strategies' }, { id: 'mt_tiPyEkm4cU', name: 'How Breathing Works' }, { id: 'mt_ggcamLzXAy', name: 'Feelings Change and Differ' }],
+    goal: 'Helps a grumpy little volcano calm down: slow breaths in and out with a finger, stroking, a cool drink and a lullaby.',
+  },
+  // ---- World 7: Snow Island ----
+  {
+    id: 'snowman', world: 'snow', title: 'Snow friends', name: 'Build a snowman!', icon: '☃️', color: '#5fb6ff',
+    intro: 'Let\'s build a snowman!',
+    topics: [{ id: 'mt_NtJYlJdUe9', name: 'Measurable attributes of objects' }, { id: 'mt_KaF0SQvaiu', name: 'Measuring length and height' }, { id: 'mt_SrmHaJXKrX', name: 'Ice & Snow' }],
+    goal: 'Rolls snowballs that grow as they roll, stacks big, medium and small in order, then gives the snowman a face and clothes.',
+  },
+  {
+    id: 'melt', world: 'snow', title: 'Ice rescue', name: 'Melt the ice!', icon: '🧊', color: '#4fd0e0',
+    intro: 'Someone\'s stuck in the ice!',
+    topics: [{ id: 'mt_1JFUNQDwAJ', name: 'States of Matter Vocabulary' }, { id: 'mt_iGSfQg3g5c', name: 'Sunlight warms things up' }, { id: 'mt_PrWc-HZzDl', name: 'Temperature & Thermometers' }],
+    goal: 'Moves a warm sun over ice and rubs it with a finger to melt it and free a friend or a toy; freezes juice into ice lollies; tells hot from cold.',
+  },
+  {
+    id: 'shop', world: 'snow', title: 'Penguin shop', name: 'Shopping!', icon: '🛒', color: '#ffb020',
+    intro: 'Let\'s go shopping!',
+    topics: [{ id: 'mt_RNRymbz5SO', name: 'Buying Things' }, { id: 'mt_SsS7GptD_o', name: 'What Money Is' }, { id: 'mt_WcfaSfVT33', name: 'One-to-one counting' }, { id: 'mt_AzNSWFgtxC', name: 'Remembering visual forms' }],
+    goal: 'Finds the things on a picture list, beeps each one at the till and pays with one coin for each thing.',
+  },
+  {
+    id: 'weather', world: 'snow', title: 'Weather maker', name: 'What weather?', icon: '🌦️', color: '#7aa8ff',
+    intro: 'Let\'s make the weather!',
+    topics: [{ id: 'mt_jc9k_HJQGd', name: 'Types of Weather' }, { id: 'mt_TlLE4cZgOr', name: 'Rain & Puddles' }, { id: 'mt_j7cj9eWN7w', name: 'What Is Wind?' }],
+    goal: 'Makes sun, rain, wind and snow with her finger and sees what each one does; later gives a friend the right thing for the weather.',
+  },
+  {
+    id: 'night', world: 'snow', title: 'Goodnight animals', name: 'Goodnight!', icon: '🌙', color: '#8f7bff',
+    intro: 'Shh! Who needs a bed?',
+    topics: [{ id: 'mt_oLHXfLujmh', name: 'Animal Homes' }, { id: 'mt_V_wIdRZLsG', name: 'Nocturnal Animals' }, { id: 'mt_7OJjLOl0fz', name: 'Polar Animals' }],
+    goal: 'Shines a torch to find animals in the dark and takes each one to its own home; learns who sleeps at night and who wakes up.',
+  },
 ];
 export const META = Object.fromEntries(LESSON_LIST.map((l) => [l.id, l]));
 
@@ -184,5 +246,7 @@ export const WORLDS = [
   { id: 'farm', icon: '🚜', name: 'Farm', lessons: LESSON_LIST.filter((l) => l.world === 'farm') },
   { id: 'dressup', icon: '🏠', name: 'Home', lessons: LESSON_LIST.filter((l) => l.world === 'dressup') },
   { id: 'build', icon: '🏗️', name: 'Building site', lessons: LESSON_LIST.filter((l) => l.world === 'build') },
+  { id: 'dino', icon: '🦕', name: 'Dino Island', lessons: LESSON_LIST.filter((l) => l.world === 'dino') },
+  { id: 'snow', icon: '🐧', name: 'Snow Island', lessons: LESSON_LIST.filter((l) => l.world === 'snow') },
 ];
 export const worldIndex = (id) => Math.max(0, WORLDS.findIndex((w) => w.id === (META[id]?.world || id)));

@@ -25,12 +25,12 @@ import { setLevelHandler, setUiWorld, renderShelf, renderPages, nextWash } from 
 import { WORLDS } from './lessons/meta.js';
 import { makeBrick } from './lessons/bricks-pieces.js';
 import { makeBeachBall, makeCrab } from './engine/beach.js';
-const ARRIVE = { meadow: 'The meadow!', beach: 'The beach!', farm: 'The farm!', dressup: 'Home!', build: 'The building site!' };
+const ARRIVE = { meadow: 'The meadow!', beach: 'The beach!', farm: 'The farm!', dressup: 'Home!', build: 'The building site!', dino: 'Dino Island!', snow: 'Snow Island!' };
 
 let greeted = false;
 const CAM = { pos: new T.Vector3(0, 14.2, 20.4), look: new T.Vector3(0, 0.6, -1.9) };
 // island centres (x, z) and radius, in play order: a zig-zag path from left to right
-const SPOTS = [[-9.3, 2.2, 3.3], [-4.9, -6.4, 3.2], [0, 1.9, 3.3], [4.9, -6.4, 3.2], [9.3, 2.2, 3.3]];
+const SPOTS = [[-9.3, 2.2, 3.3], [-4.9, -6.4, 3.2], [0, 1.9, 3.3], [4.9, -6.4, 3.2], [9.3, 2.2, 3.3], [-14.6, -6.6, 3.2], [14.6, -6.6, 3.2]]; // the last two are placeholders for Dino and Snow Island
 const HALF_W = 15.7; // half the width that must fit on screen at the middle of the map (the camera backs off on narrow screens)
 const OVAL = 0.86; // the island model is a little oval (z radius = 0.86 x)
 const RISE = 0.85; // island top above the water
@@ -41,11 +41,13 @@ const SEA_R = 46, SEA_Z = 26.5;
 const FRIENDS = {
   meadow: [() => makeAnimal('bunny'), 0.25, 1.35, 0.5, 0.1], beach: [() => makeCrab(), 0.35, 1.3, 0.5, 0], farm: [() => makeAnimal('cow'), 0.95, 1.3, 0.5, -0.15],
   dressup: [() => makeAnimal('cat'), 1.15, 1.2, 0.46, -0.2], build: [() => makeAnimal('bear'), 0.1, 1.25, 0.46, 0.1],
+  dino: [() => makeAnimal('frog'), 0.1, 1.25, 0.46, 0.1], snow: [() => makeAnimal('bunny'), 0.1, 1.25, 0.46, 0.1],
 };
 // island cap colour per world and level
 const TOP = {
   meadow: [0x8fdc6c, 0xe2c062, 0xf4f8ff], beach: [0xf6dc9b, 0xf6d49b, 0xd8c8a8], farm: [0x9bd45a, 0xe0c45e, 0x8fcc5a],
   dressup: [0xa6e07a, 0xa6e07a, 0x8fc86a], build: [0xf3d79a, 0xe8c48e, 0xb8ad9e],
+  dino: [0xa8cf62, 0xe0b765, 0x7fae72], snow: [0xf4f8ff, 0xfbe6ea, 0xcfdcf6],
 };
 // deep water, the shallows round the islands, the far haze, wave marks
 const SEA = [['#3fb4e6', '#8fe3ee', '#9fdcf4', '#e6fbff'], ['#8a8fd6', '#f7b3c0', '#ffc9a8', '#ffe9dc'], ['#22357f', '#3f62b8', '#3a4f9f', '#a9bdf5']];
@@ -104,8 +106,8 @@ function buildLand(g, level) {
     b.position.set(1.15 + x * 1.1, 0.08 + y * 0.6, 0.55 - y * 0.3); g.add(b);
   });
 }
-const WASH = { meadow: '#d9f2c4', beach: '#fdebbd', farm: '#ffd9cc', dressup: '#ffe3d3', build: '#ffe6b0' };
-const LANDS = { meadow: meadowLand, beach: beachLand, farm: farmLand, dressup: homeLand, build: buildLand };
+const WASH = { meadow: '#d9f2c4', beach: '#fdebbd', farm: '#ffd9cc', dressup: '#ffe3d3', build: '#ffe6b0', dino: '#e2efb8', snow: '#e3f1ff' };
+const LANDS = { meadow: meadowLand, beach: beachLand, farm: farmLand, dressup: homeLand, build: buildLand, dino: meadowLand, snow: (g) => meadowLand(g, 2) };
 
 export class WorldMap {
   constructor(router, opts = {}) {

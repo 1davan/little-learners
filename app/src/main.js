@@ -41,11 +41,22 @@ import PuzzlesLesson from './lessons/puzzles.js';
 import LettersLesson from './lessons/letters.js';
 import WordsLesson from './lessons/words.js';
 import PaintLesson from './lessons/paint.js';
+import DigLesson from './lessons/dig.js';
+import MusicLesson from './lessons/music.js';
+import HatchLesson from './lessons/hatch.js';
+import TracksLesson from './lessons/tracks.js';
+import VolcanoLesson from './lessons/volcano.js';
+import SnowmanLesson from './lessons/snowman.js';
+import MeltLesson from './lessons/melt.js';
+import ShopLesson from './lessons/shop.js';
+import WeatherLesson from './lessons/weather.js';
+import NightLesson from './lessons/night.js';
 
 const LESSONS = {
   colours: ColoursLesson, counting: CountingLesson, shapes: ShapesLesson, feelings: FeelingsLesson, sizes: SizesLesson,
   patterns: PatternsLesson, where: WhereLesson, more: MoreLesson, body: BodyLesson, puzzles: PuzzlesLesson,
   moo: MooLesson, share: ShareLesson, band: BandLesson, pots: PotsLesson, story: StoryLesson, dress: DressLesson, myday: MydayLesson, snack: SnackLesson, cook: CookLesson, candy: CandyLesson, bricks: BricksLesson, blocks: BlocksLesson, sink: SinkLesson, balance: BalanceLesson, roll: RollLesson, letters: LettersLesson, words: WordsLesson, paint: PaintLesson,
+  dig: DigLesson, music: MusicLesson, hatch: HatchLesson, tracks: TracksLesson, volcano: VolcanoLesson, snowman: SnowmanLesson, melt: MeltLesson, shop: ShopLesson, weather: WeatherLesson, night: NightLesson,
 };
 
 let current = null;

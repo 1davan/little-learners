@@ -29,6 +29,16 @@ import { TALES as STORY_TALES } from './lessons/story-tales.js';
 import { makeTank as sinkTank, makeItem as sinkItem, TANK as SINK_TANK } from './lessons/sink-items.js';
 import { makeBalanceIcon } from './lessons/balance-props.js';
 import { makeRollIcon } from './lessons/roll-pieces.js';
+import { icon as digIcon } from './lessons/dig-icon.js';
+import { icon as musicIcon } from './lessons/music-icon.js';
+import { icon as hatchIcon } from './lessons/hatch-icon.js';
+import { icon as tracksIcon } from './lessons/tracks-icon.js';
+import { icon as volcanoIcon } from './lessons/volcano-icon.js';
+import { icon as snowmanIcon } from './lessons/snowman-icon.js';
+import { icon as meltIcon } from './lessons/melt-icon.js';
+import { icon as shopIcon } from './lessons/shop-icon.js';
+import { icon as weatherIcon } from './lessons/weather-icon.js';
+import { icon as nightIcon } from './lessons/night-icon.js';
 import { iconPuzzles } from './lessons/puzzles-parts.js';
 import { makeFriend as letterFriend } from './lessons/letters-stage.js';
 import { makeFood as snackFood } from './lessons/snack-foods.js';
@@ -344,7 +354,8 @@ function iconWords() {
 // (exported for tools/ui-icons, which photographs these toys for the stickers and buttons)
 export const ICONS = { colours: iconColours, counting: iconCounting, shapes: iconShapes, feelings: iconFeelings, sizes: iconSizes,
   patterns: iconPatterns, where: iconWhere, more: iconMore, body: iconBody, puzzles: iconPuzzles,
-  moo: iconMoo, share: iconShare, band: iconBand, pots: iconPots, story: iconStory, dress: iconDress, myday: iconMyday, snack: iconSnack, cook: iconCook, candy: iconCandy, bricks: iconBricks, blocks: iconBlocks, sink: iconSink, balance: makeBalanceIcon, roll: makeRollIcon, letters: iconLetters, words: iconWords, paint: iconPaint };
+  moo: iconMoo, share: iconShare, band: iconBand, pots: iconPots, story: iconStory, dress: iconDress, myday: iconMyday, snack: iconSnack, cook: iconCook, candy: iconCandy, bricks: iconBricks, blocks: iconBlocks, sink: iconSink, balance: makeBalanceIcon, roll: makeRollIcon, letters: iconLetters, words: iconWords, paint: iconPaint,
+  dig: digIcon, music: musicIcon, hatch: hatchIcon, tracks: tracksIcon, volcano: volcanoIcon, snowman: snowmanIcon, melt: meltIcon, shop: shopIcon, weather: weatherIcon, night: nightIcon };
 // Where the games stand, by how many a world has: spread across the stage in a gentle arc (the middle one a little
 // further back); a world with fewer games shows them a little bigger. More than five squeeze into the same width.
 const LAYOUTS = {
@@ -360,8 +371,8 @@ function layoutFor(n) {
   return { spots: Array.from({ length: n }, (_, i) => [(i - (n - 1) / 2) * (12.6 / (n - 1)), i % 2 ? -0.7 : 0.3]), big: 0.9 };
 }
 const PED_TOP = 0.22; // icons stand on top of their pedestal
-const GREETING = { meadow: 'The meadow! Tap a game!', beach: 'The beach! Tap a game!', farm: 'The farm! Tap a game!', dressup: 'Home sweet home! Tap a game!', build: 'The building site! Tap a game!' };
-const CENTER_Y = { colours: 1, counting: 1.8, shapes: 1.1, feelings: 1.7, sizes: 1.1, patterns: 0.8, where: 1.0, more: 0.5, body: 1.2, moo: 1.4, share: 1.0, band: 0.6, pots: 0.8, story: 1.0, dress: 1.3, myday: 1.0, snack: 0.5, cook: 0.75, candy: 0.9, bricks: 1.2, blocks: 0.9, sink: 0.7, balance: 0.9, roll: 0.9, puzzles: 0.9, letters: 0.85, words: 0.9, paint: 0.8 };
+const GREETING = { meadow: 'The meadow! Tap a game!', beach: 'The beach! Tap a game!', farm: 'The farm! Tap a game!', dressup: 'Home sweet home! Tap a game!', build: 'The building site! Tap a game!', dino: 'Dino Island! Tap a game!', snow: 'Snow Island! Tap a game!' };
+const CENTER_Y = { colours: 1, counting: 1.8, shapes: 1.1, feelings: 1.7, sizes: 1.1, patterns: 0.8, where: 1.0, more: 0.5, body: 1.2, moo: 1.4, share: 1.0, band: 0.6, pots: 0.8, story: 1.0, dress: 1.3, myday: 1.0, snack: 0.5, cook: 0.75, candy: 0.9, bricks: 1.2, blocks: 0.9, sink: 0.7, balance: 0.9, roll: 0.9, puzzles: 0.9, letters: 0.85, words: 0.9, paint: 0.8, dig: 0.9, music: 0.9, hatch: 0.9, tracks: 0.9, volcano: 0.9, snowman: 0.9, melt: 0.9, shop: 0.9, weather: 0.9, night: 0.9 };
 
 // Gold crown for a game with 3+ stickers: a little prize resting on the front of its pedestal (never on anyone's
 // head, where it hid faces and fought with the season's hats). Band radius ~0.42, base at y 0.
