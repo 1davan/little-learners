@@ -31,6 +31,11 @@ function load() {
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
 
+// Songs she has made (Music corner): the last six per game, as notes (well under 10 KB each), oldest first.
+const SKEY = 'll.songs.v1';
+let songs = (() => { try { return JSON.parse(localStorage.getItem(SKEY) || '{}') || {}; } catch (e) { return {}; } })();
+const saveSongs = () => { try { localStorage.setItem(SKEY, JSON.stringify(songs)); } catch (e) { /* storage full */ } };
+
 const resetHooks = [], parentNoteFns = [];
 export const store = {
   get: () => state,
@@ -49,7 +54,7 @@ export const store = {
     st.sessions = st.sessions.slice(-20);
     save();
   },
-  reset() { const settings = state.settings; state = blank(); state.settings = settings; save(); creations = {}; saveCreations(); for (const f of resetHooks) { try { f(); } catch (e) { /* */ } } },
+  reset() { const settings = state.settings; state = blank(); state.settings = settings; save(); creations = {}; saveCreations(); songs = {}; saveSongs(); for (const f of resetHooks) { try { f(); } catch (e) { /* */ } } },
   // Games with their own saved record (e.g. Word world's word memory) register here so Reset clears it too, and
   // may add one line of their own to the parent panel.
   onReset(fn) { resetHooks.push(fn); },
@@ -64,4 +69,7 @@ export const store = {
     creations[id] = creations[id].slice(-3);
     saveCreations();
   },
+  // ---- her songs ----
+  songs: (id) => (songs[id] || []).slice(),
+  addSong(id, song) { songs[id] = [...(songs[id] || []), song].slice(-6); saveSongs(); },
 };

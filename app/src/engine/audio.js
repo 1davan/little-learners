@@ -27,8 +27,16 @@ export function cueOut() {
   if (!cueOutNode) { cueOutNode = c.createGain(); cueOutNode.gain.value = 1.6; cueOutNode.connect(master); }
   return cueOutNode;
 }
+// A clean way out for real instruments (Music corner): follows the volume, but skips the effects compressor, which
+// would pump a whole song on every drum hit (and holds sound back a few ms).
+let cleanOutNode = null;
+export function cleanOut() {
+  const c = ac();
+  if (!cleanOutNode) { cleanOutNode = c.createGain(); cleanOutNode.gain.value = volume * 0.8; cleanOutNode.connect(c.destination); }
+  return cleanOutNode;
+}
 export function resumeAudio() { try { ac(); } catch (e) { /* no audio */ } }
-export function setVolume(v) { volume = v; if (master) master.gain.value = v * 0.8; }
+export function setVolume(v) { volume = v; if (master) master.gain.value = v * 0.8; if (cleanOutNode) cleanOutNode.gain.value = v * 0.8; }
 export function getVolume() { return volume; }
 
 function env(g, now, vol, attack, dur) {

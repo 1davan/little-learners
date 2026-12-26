@@ -1748,3 +1748,14 @@ Small mushroom!
 BIG melon!
 Small flower!
 Small carrot!
+Play the guitar!
+Play the piano!
+Bang the drums!
+Play the xylophone!
+Tap the red button!
+Now play!
+Now add the guitar!
+Now add the piano!
+Now add the drums!
+Now add the xylophone!
+Tap the star!
