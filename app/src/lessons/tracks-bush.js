@@ -1,0 +1,99 @@
+// The leafy hiding place at the end of a trail: nine big leaves that close into a bud (prop_tracks). The three in front
+// are hers to pull aside: a leaf she holds stays under her finger, and stays where she leaves it.
+import * as T from '../three.js';
+import { scInstances, scMesh } from '../engine/scenery.js';
+import { project } from '../engine/stage.js';
+
+const RING = 0.86, OPEN = 1.36;                 // where the leaves grow, how far one folds down (radians)
+const TIP = [1.05, 1.62, -0.05];                // a point on a leaf's back that she takes hold of (up its length: y, y, z)
+const _v = new T.Vector3(), _q = new T.Quaternion(), _e = new T.Euler();
+
+export class Bush {
+  constructor(x, z, look, i, scale = 1) {
+    this.pos = new T.Vector3(x, 0, z); this.k = scale;
+    const g = this.group = new T.Group();
+    g.position.copy(this.pos); g.scale.setScalar(scale);
+    // 0, ±40: hers. ±80 lean away when the friend comes out; the rest stay up behind it.
+    this.leaves = [0, 40, -40, 80, -80, 120, -120, 160, -160].map((d, j) => ({
+      az: (d * Math.PI) / 180 + Math.sin(j * 4.1 + i) * 0.03, mine: j < 3, max: j < 3 ? OPEN + (j ? 0.04 : -0.05) : j < 5 ? 0.62 : 0.3,
+      open: 0, v: 0, want: 0, sway: 0, sv: 0, held: false, s: (j < 3 ? 1 : 1.04) + 0.03 * Math.sin(j * 2.7 + i), col: look.leaves[(j * 2 + i) % look.leaves.length],
+      item: { x: 0, y: 0.02, z: 0, ry: 0, rx: 0, rz: 0, s: 1 },
+    }));
+    for (const l of this.leaves) this.pose(l);
+    this.im = scInstances('prop_tracks', 'leaf', this.leaves.map((l) => ({ ...l.item, col: l.col })), { ink: 0.024 });
+    this.veins = scInstances('prop_tracks', 'vein', this.leaves.map((l) => l.item), { tint: look.vein, ink: 0 });
+    for (const m of [this.im, this.veins]) if (m) { m.traverse((o) => { if (o.isInstancedMesh) { o.frustumCulled = false; if (m === this.veins) o.castShadow = false; } }); g.add(m); }
+    const collar = scMesh('prop_tracks', 'collar', { tint: look.collar, ink: 0.016 });
+    if (collar) { collar.castShadow = false; g.add(collar); }
+    [[1.28, 0.62], [1.34, -0.95], [1.24, 2.3]].forEach(([r, a], j) => {
+      const f = new T.Group(), b = scMesh('prop_tracks', 'bloom', { tint: look.bloom[(i + j) % look.bloom.length], ink: 0.012 }), y = scMesh('prop_tracks', 'bloomeye', { ink: 0 });
+      if (!b) return;
+      f.add(b, y); f.traverse((o) => { o.castShadow = false; });
+      f.position.set(Math.sin(a) * r, 0.24, Math.cos(a) * r); f.rotation.set(0.35 * Math.cos(a), j * 1.3, -0.35 * Math.sin(a), 'YXZ'); f.scale.setScalar(0.95);
+      g.add(f);
+    });
+    this.rustleT = -1; this.shake = 0;
+  }
+  pose(l) {
+    const it = l.item;
+    it.x = Math.sin(l.az) * RING; it.z = Math.cos(l.az) * RING;
+    it.ry = l.az + l.sway * 0.35; it.rx = l.open; it.rz = -l.sway * 0.55; it.s = l.s;
+  }
+  // where her hold on a leaf is in the world when it is this far open
+  grip(l, open, out, part = 0.72) {
+    _e.set(open, l.az, 0, 'YXZ'); _q.setFromEuler(_e);
+    out.set(0, 1.55 * part + 0.45, 0.24 - 0.35 * part).multiplyScalar(l.s).applyQuaternion(_q);
+    out.x += Math.sin(l.az) * RING; out.z += Math.cos(l.az) * RING; out.y += 0.02;
+    return out.multiplyScalar(this.k).add(this.pos);
+  }
+  get parted() { let n = 0; for (const l of this.leaves) if (l.mine && l.open > l.max * 0.55) n++; return n; }
+  get peek() { let n = 0; for (const l of this.leaves) if (l.mine) n += Math.min(1, l.open / l.max); return n / 3; }
+  // the closed leaf nearest to her finger (screen px), if she is on the bush at all
+  leafAt(x, y, reach) {
+    let best = null, bd = reach;
+    for (const l of this.leaves) {
+      if (!l.mine || l.open > l.max * 0.8) continue;
+      const p = project(this.grip(l, l.open, _v)), d = Math.hypot(p.x - x, (p.y - y) * 0.75);
+      if (d < bd) { bd = d; best = l; }
+    }
+    return best;
+  }
+  // She has moved while holding leaf l: it opens until the place she holds is under her finger. Pulling it sideways
+  // works as well: any way she pulls, it gives.
+  follow(l, h, x, y, px) {
+    let best = l.open, bd = 1e9;
+    for (let k = 0; k <= 26; k++) {
+      const a = (l.max * k) / 26, p = project(this.grip(l, a, _v)), d = Math.hypot(p.x + h.dx - x, p.y + h.dy - y);
+      if (d < bd) { bd = d; best = a; }
+    }
+    const pulled = h.open0 + (h.travel / px) * 0.62;
+    l.open = Math.max(l.open, Math.min(l.max, Math.max(best > l.open + 0.02 ? best : 0, pulled)));
+    l.want = l.open; l.v = 0;
+    l.sway = Math.max(-0.5, Math.min(0.5, l.sway + ((x - h.x) / px) * 0.5));
+  }
+  let_go(l, more = 0) { l.held = false; l.want = Math.min(l.max, l.open > l.max * 0.5 || more > l.max * 0.9 ? l.max : l.open + more); }
+  burst() { for (const l of this.leaves) { l.want = l.max; l.held = false; } }
+  rustle(amt = 1) { this.shake = amt; }
+  update(dt, t) {
+    let ch = false;
+    this.shake = Math.max(0, this.shake - dt * 1.6);
+    for (let j = 0; j < this.leaves.length; j++) {
+      const l = this.leaves[j];
+      if (!l.held && (Math.abs(l.want - l.open) > 0.002 || Math.abs(l.v) > 0.01)) {
+        l.v += ((l.want - l.open) * 62 - l.v * 9.5) * dt; l.open += l.v * dt;
+        if (l.open > l.max + 0.07) { l.open = l.max + 0.07; l.v *= -0.3; }
+        ch = true;
+      }
+      if (!l.held && (Math.abs(l.sway) > 0.002 || Math.abs(l.sv) > 0.01)) { l.sv += (-l.sway * 70 - l.sv * 7) * dt; l.sway += l.sv * dt; ch = true; }
+      if (l.held) ch = true;
+      const breeze = Math.sin(t * 1.3 + j * 1.7) * 0.012 + this.shake * Math.sin(t * 26 + j * 2.1) * 0.055;
+      if (ch || this.shake > 0 || (j + this.tick) % 3 === 0) {
+        this.pose(l); l.item.rx += breeze; l.item.rz += breeze * 0.8;
+        this.im?.userData.place(j, l.item); this.veins?.userData.place(j, l.item);
+      }
+    }
+    this.tick = (this.tick + 1) % 3;
+    this.im?.userData.commit(); this.veins?.userData.commit();
+  }
+  tick = 0;
+}
