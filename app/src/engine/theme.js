@@ -4,6 +4,8 @@
 //   farm:   spring         · harvest       · rainy day with a rainbow
 //   dressup (Home): sunny front garden · bedroom · rainy evening in the cosy room
 //   map:    the world map's sea: sunny · sunset · starry night
+//   dino (Dino Island): bright morning · golden afternoon · blue evening with fireflies
+//   snow (Snow Island): sunny snow · pink sunset · night with northern lights
 //   build:  sunny sandpit site · brick yard at golden hour · night site with work lights
 // stage.js reads the sky/light part, scenery.js the ground/props part, home.js and ui.js the accents.
 export const THEMES = {
@@ -33,6 +35,18 @@ export const THEMES = {
     { name: 'Sandpit site', emoji: '🚧', sky: ['#66b8ea', '#c2e6f7', '#fdf1d6'], fog: 0xe4eee0, hemi: [0xfffaf0, 0xe2cc9c, 1.35], sun: [0xfff3de, 2.3], rim: [0xd6e8fb, 1.05] },
     { name: 'Brick yard', emoji: '🧱', sky: ['#9cbdea', '#f6dfdc', '#ffe6bc'], fog: 0xf7dcc2, hemi: [0xfff2e2, 0xd6aa80, 1.35], sun: [0xffdfb8, 2.35], rim: [0xffd0b8, 1.1], tint: [0xff9a4a, 0.12] },
     { name: 'Night site', emoji: '🔦', sky: ['#1d2962', '#3b4e98', '#6b7ac2'], fog: 0x4a5a9c, hemi: [0xe4e3ff, 0x82769e, 1.5], sun: [0xfff2dc, 2.1], rim: [0xa9bfff, 1.4], tint: [0xa8b8ff, 0.08], night: true },
+  ],
+  // Dino Island: warm and leafy. The evening is a clear blue dusk, never dark: five games are played under it.
+  dino: [
+    { name: 'Dino morning', emoji: '🦕', sky: ['#5fbde6', '#c2ebee', '#fdf3cf'], fog: 0xdff0dc, hemi: [0xfffaee, 0xb2d08c, 1.35], sun: [0xfff2d8, 2.3], rim: [0xd6e8fb, 1.05] },
+    { name: 'Golden afternoon', emoji: '🌋', sky: ['#8fc3dc', '#f3e7c4', '#ffd68e'], fog: 0xf8dfae, hemi: [0xfff1da, 0xd3b26c, 1.35], sun: [0xffdca4, 2.4], rim: [0xffd4a8, 1.1], tint: [0xffa63c, 0.13] },
+    { name: 'Firefly evening', emoji: '✨', sky: ['#24407f', '#3f74a6', '#7fb4bd'], fog: 0x4f7ea2, hemi: [0xdceaff, 0x6f97a0, 1.5], sun: [0xf2f4ff, 2.05], rim: [0xa9d2ff, 1.4], tint: [0x9fc8ff, 0.09], night: true },
+  ],
+  // Snow Island: the snow is always shaded blue and violet, and lamplight is the warm note
+  snow: [
+    { name: 'Sunny snow', emoji: '❄️', sky: ['#5da9e6', '#b9dcf7', '#eef3fd'], fog: 0xdbe6fa, hemi: [0xf7f9ff, 0xc3cdf0, 1.25], sun: [0xfff4e4, 2.1], rim: [0xcfdcfd, 1.15], tint: [0xd4e4ff, 0.12] },
+    { name: 'Pink sunset', emoji: '🌅', sky: ['#8f8fdc', '#f3b6d2', '#ffd9b4'], fog: 0xf3cbd8, hemi: [0xffedf0, 0xcdb2dc, 1.3], sun: [0xffd6bc, 2.15], rim: [0xffb4d6, 1.25], tint: [0xffa6c2, 0.12] },
+    { name: 'Northern lights', emoji: '🌌', sky: ['#1b2a6b', '#34509e', '#6f8fd0'], fog: 0x5470b8, hemi: [0xdfe4ff, 0x7c86c4, 1.45], sun: [0xf0f3ff, 2.0], rim: [0xa6f0dc, 1.3], tint: [0xa8c0ff, 0.09], night: true },
   ],
 };
 // The world map (home overview): a sunny sea · a golden sunset · a starry night.

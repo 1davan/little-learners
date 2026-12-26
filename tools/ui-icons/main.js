@@ -1,6 +1,7 @@
 // Renders the UI's pictures (stickers, world and level buttons, Pip's face) from the game's own models, so every
 // button looks the same on every computer (no emoji). Writes app/assets/ui/*.webp. Re-run after a model changes.
 // usage: UD=$(mktemp -d) tools/slot.sh ./node_modules/.bin/electron tools/ui-icons/main.js [name ...]
+//   name: a picture (w-snow, l-fern, toy-dig) or just a game's id (dig). 'missing' = every picture with no file yet.
 const { app, BrowserWindow, protocol, net } = require('electron');
 // Runs unseen, like tools/snap.js: no window, no Dock icon, and a crash prints and quits.
 const die = (e) => { console.error('ICONS FAILED:', e && e.stack || e); app.exit(1); };
@@ -22,8 +23,9 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', (_e, lvl, msg) => { if (lvl >= 2) console.log(msg); });
   await win.loadURL('app://local/index.html');
   await win.webContents.executeJavaScript("new Promise((r) => { const i = setInterval(() => { if (window.__ll?.current && !document.getElementById('boot')) { clearInterval(i); r(1); } }, 100); })");
+  const have = fs.existsSync(OUT) ? fs.readdirSync(OUT).map((f) => f.replace(/\.webp$/, '')) : [];
   const src = fs.readFileSync(path.join(__dirname, 'page.js'), 'utf8');
-  const pics = await win.webContents.executeJavaScript(`(async () => { ${src}\n return render(${JSON.stringify(only)}); })()`);
+  const pics = await win.webContents.executeJavaScript(`(async () => { ${src}\n return render(${JSON.stringify(only)}, ${JSON.stringify(have)}); })()`);
   fs.mkdirSync(OUT, { recursive: true });
   let total = 0;
   for (const [name, url] of Object.entries(pics)) {

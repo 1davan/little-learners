@@ -115,7 +115,7 @@ app/index.html, style.css
 app/vendor/three.module.js   Three.js r170, stored locally
 app/src/engine/        stage, toon shading and outlines, touch input, synthesized audio, speech, tweens, effects, lesson base class, storage, UI
 app/src/lessons/       the games and meta.js (worlds and the taxonomy mapping)
-app/src/worldmap.js    the world map the app opens on (five islands; tap one to fly into that world)
+app/src/worldmap.js    the world map the app opens on (seven islands; tap one to fly into that world)
 app/src/home.js        each world's page (its 3–5 games; swipe between worlds, 🗺️ back to the map)
 app/src/engine/beach.js  beach props: crab, bucket, ball, shell, sponge, gull, body-part anchors
 tools/snap.js          dev tool: drives the app and saves screenshots

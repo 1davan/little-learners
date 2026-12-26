@@ -38,7 +38,8 @@ export function staticProp(kind, { tint = null, layerTint = {}, unlit = [] } = {
 }
 
 // Which hat Pip wears: [level 1, level 2, level 3] per world (matching the world's look: sunny beach, sunset, night...).
-const PIP_HAT = { meadow: [null, 'leaves', 'beanie'], beach: ['sun', 'flower', 'nightcap'], farm: ['straw', 'straw', 'rainhat'] };
+const PIP_HAT = { meadow: [null, 'leaves', 'beanie'], beach: ['sun', 'flower', 'nightcap'], farm: ['straw', 'straw', 'rainhat'],
+  dino: [null, 'fern', 'nightcap'], snow: ['beanie', 'beanie', 'nightcap'] };
 // Fit on the head bone: pos, rot (x tips the front up when negative, z rolls), scale (number or [x, y, z]),
 // tuck: fold the sprout tuft away, tint: colour for tintable hats.
 const FIT = {
@@ -48,6 +49,7 @@ const FIT = {
   nightcap: { model: 'prop_icon_hat_nightcap', pos: [0, 0.3, -0.03], rot: [-0.12, 0, 0.05], scale: [1.86, 1.4, 1.7], tuck: true, tint: 0x7b9bff },
   rainhat: { model: 'prop_pip_rainhat', pos: [0, 0.35, -0.03], rot: [-0.26, 0, 0.06], scale: 1, tuck: true },
   leaves: { model: 'prop_icon_hat_leaves', pos: [0, 0.4, -0.02], rot: [-0.1, 0, 0.05], scale: [1.64, 1.5, 1.46], tuck: false },
+  fern: { model: 'prop_icon_hat_fern', pos: [0, 0.4, -0.02], rot: [-0.1, 0, 0.05], scale: [1.64, 1.5, 1.46], tuck: false },
   flower: { model: 'prop_icon_hat_flower', pos: [0.4, 0.55, 0.22], rot: [0.1, 0.35, -0.55], scale: 1.0, tuck: false },
 };
 

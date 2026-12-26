@@ -212,7 +212,7 @@ body[data-mode="lesson"] .page-arrow, body[data-mode="lesson"] #page-dots, body[
 #map-labels { position: fixed; inset: 0; pointer-events: none !important; z-index: 4; transition: opacity .25s; }
 #map-labels.gone { opacity: 0; }
 .map-label { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; background: var(--panel); color: var(--panel-ink);
-  border: .5vmin solid var(--ink); border-radius: 4vmin; padding: .55vmin 2.2vmin .7vmin; font-size: 3.4vmin; font-weight: 900; line-height: 1.1;
+  border: .5vmin solid var(--ink); border-radius: 4vmin; padding: .55vmin 2.2vmin .7vmin; font-size: min(3.4vmin, 2.35vw); font-weight: 900; line-height: 1.1;
   box-shadow: 0 .6vmin 0 var(--ink); white-space: nowrap; will-change: transform; }
 body[data-theme="map-1"] { --accent: #ff8fb0; --panel: #fff0f2; }
 body[data-theme="map-2"] { --accent: #ffe27a; --panel: #2f3f8f; --panel-ink: #fff8ec; --btn: #4a5ab0; }
@@ -274,6 +274,14 @@ body[data-theme="beach-2"] #levels, body[data-theme="beach-2"] .page-arrow { box
 body[data-theme="dressup-0"] { --accent: #ffc93a; --panel: #fffbea; }
 body[data-theme="dressup-1"] { --accent: #c58bff; --panel: #f7efff; }
 body[data-theme="dressup-2"] { --accent: #ffb86a; --panel: #fff4e6; }
+/* Dino Island: morning · golden afternoon · firefly evening */
+body[data-theme="dino-0"] { --accent: #ffc04a; --panel: #fbfbe6; }
+body[data-theme="dino-1"] { --accent: #ff9d45; --panel: #fff3da; }
+body[data-theme="dino-2"] { --accent: #ffe27a; --panel: #24507c; --panel-ink: #fff8ec; --btn: #3f74a6; }
+/* Snow Island: sunny snow · pink sunset · northern lights */
+body[data-theme="snow-0"] { --accent: #8fd0ff; --panel: #f3f7ff; }
+body[data-theme="snow-1"] { --accent: #ff9fc0; --panel: #fff0f5; }
+body[data-theme="snow-2"] { --accent: #8ff0c8; --panel: #2c4390; --panel-ink: #fff8ec; --btn: #4a62b4; }
 
 /* ---- finale photo (E3): a white frame closes in around the view, then the picture shrinks into the home button ---- */
 .snap { position: fixed; inset: 0; z-index: 16; pointer-events: none; }

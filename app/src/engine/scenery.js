@@ -6,6 +6,7 @@
 //            · cosy room on a rainy evening (coat pegs, wellies, armchair, lamp)
 //   build:  sunny sandpit site (crane, digger, sand heaps) · brick yard at golden hour (pallets, cement mixer)
 //            · night site (stars, moon, tall work lights, blinking lamps)
+//   dino, snow: the two islands live in scenery-dino.js and scenery-snow.js and are built from the helpers here
 // Play areas (x -6..6, z -2..4) are kept clear; animated extras are instanced / Points so they stay cheap.
 // Grounds, hills, water and paths are painted by scenery-paint.js; everything standing on them is a Blender model.
 // Depth: colours soften toward the sky and ink lines melt into the paint with distance, so the characters at the
@@ -18,6 +19,8 @@ import { stillProp } from './farm.js';
 import { paintGround, paintPatch, paintHills, paintSea, paintPool, paintedCloth } from './scenery-paint.js';
 import { garmentProp, hasCreature, makeCreature } from './creature.js';
 import { propModel } from './prop-models.js';
+import { dinoLook } from './scenery-dino.js';
+import { snowLook } from './scenery-snow.js';
 
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -1236,9 +1239,11 @@ function settle(g) {
 const BLOB = blobShadow(1).geometry;
 
 export function makeScenery(theme = 'meadow', level = 0) {
-  seed = 7 + level * 101 + (theme === 'beach' ? 13 : theme === 'farm' ? 29 : theme === 'dressup' ? 41 : theme === 'build' ? 53 : 0);
+  seed = 7 + level * 101 + (theme === 'beach' ? 13 : theme === 'farm' ? 29 : theme === 'dressup' ? 41 : theme === 'build' ? 53 : theme === 'dino' ? 67 : theme === 'snow' ? 79 : 0);
   let g;
   if (theme === 'build') g = buildSite(level);
+  else if (theme === 'dino') g = dinoLook(level);
+  else if (theme === 'snow') g = snowLook(level);
   else g = (WORLD[theme] || WORLD.meadow)[level]();
   settle(g);
   g.userData.theme = theme; g.userData.level = level;
@@ -1400,3 +1405,6 @@ function buildSite(level) {
   }
   return finishWorld(g);
 }
+
+// for the island files
+export { world, place, bob, rr, natPart, addHills, addCopse, addGrass, addFlowers, addClouds, addFireflies, addSnowfall, addFallingLeaves, makeButterfly, finishWorld };
