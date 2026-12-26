@@ -12,11 +12,12 @@ import { fx } from '../engine/fx.js';
 import { physics } from '../engine/physics.js';
 import { Ease } from '../engine/tween.js';
 import { makeTube, makeItem } from './colours-items.js';
-import { frame, calmBackdrop, trueLights, makeMat, isTree } from './view-tools.js';
+import { frame, calmBackdrop, trueLights, isTree } from './view-tools.js';
+import { playMat } from './play-mat.js';
 import { blobShadow } from '../engine/toon.js';
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-const LAYOUT = { 2: [-2.8, 2.8], 3: [-4, 0, 4], 4: [-4.2, -1.4, 1.4, 4.2] };
+const LAYOUT = { 2: [-2.8, 2.8], 3: [-4, 0, 4], 4: [-4.2, -1.4, 1.4, 4.2], bucket: [-4.5, -1.5, 1.5, 4.5] }; // (four buckets: room for their handles)
 const SPAWN = new T.Vector3(0, 0.85, 5.3);
 // the throwing friend stands at the front, right of the item's spot and below every container in the picture
 // (in front of the mat, its head stays under the containers' feet), so it never hides a container
@@ -71,6 +72,7 @@ function moveCup(parts, x, z) { for (const c of parts || []) physics.moveStatic(
 
 export default class ColoursLesson extends Lesson {
   get totalRounds() { return 6; }
+  layout(n) { return LAYOUT[n === 4 && this.P.style === 'bucket' ? 'bucket' : n]; }
 
   build() {
     this.P = PLANS[this.level] || PLANS[0];
@@ -79,15 +81,15 @@ export default class ColoursLesson extends Lesson {
     // big, true colours: a closer camera, white light (the autumn theme tints everything orange), a calm cream mat
     // under the play area, and no coloured trees / flowers / leaf litter right behind or around the containers.
     // The short baskets get a lower, closer camera so they fill the frame (the tubes and buckets are taller).
-    this.cam = this.P.style === 'basket' ? [0, 2.6, 10.3, 0, 1.0, 0] : [0, 3.2, 12.6, 0, 1.9, 0];
+    this.cam = this.P.style === 'basket' ? [0, 2.8, 11.6, 0, 1.2, 0] : [0, 3.2, 12.6, 0, 1.9, 0];
     frame(...this.cam);
     trueLights();
     // also nothing cut by the left frame edge or crowding Pip (the snowman, pumpkins and mushrooms at x < -8.5)
     calmBackdrop(this.meadow, { box: { x0: -10, x1: 10, z0: -6, z1: 9 }, hide: (o) => (isTree(o) && Math.abs(o.position.x) < 11) || (o.userData.flower && o.position.z > -8) || (Math.abs(o.position.x) > 8.5 && o.position.z > -9) });
-    const mat = makeMat(13, 7.6);
+    const mat = playMat(13, 7.6); // oatmeal wool: no colour of its own, so the red, blue, yellow and green things lead
     mat.position.set(0, 0, 2.1);
     this.root.add(mat);
-    this.pip.position.set(this.P.style === 'basket' ? -7.35 : -7.9, 0, -3.6); // clear of the left container with 3 or 4 of them
+    this.pip.position.set(this.P.style === 'basket' ? -7.8 : this.P.style === 'bucket' ? -8.3 : -7.9, 0, -3.6); // clear of the left container with 3 or 4 of them
     // where a throwing friend stands (closer camera for the baskets: a bit further in and smaller)
     this.friendAt = this.P.style === 'basket' ? new T.Vector3(2.4, 0.07, 4.6) : FRIEND_AT.clone();
     this.tubes = [];
@@ -135,7 +137,7 @@ export default class ColoursLesson extends Lesson {
     while (!this.dead && moving() && performance.now() - t0 < maxT * 1000) await this.wait(0.05);
   }
   async placeTubes(animate = true) {
-    const xs = LAYOUT[this.tubes.length];
+    const xs = this.layout(this.tubes.length);
     if (!animate) { this.tubes.forEach((t, i) => (t.position.x = xs[i])); this.unfreeze(); return; }
     await this.landedSoon();
     await this.waitRest(0.5);
@@ -146,7 +148,7 @@ export default class ColoursLesson extends Lesson {
   // Level 3's shuffle: every bucket steps one place to the right and the right-most one walks round the BACK to the
   // left end, so no two buckets ever pass through each other (they used to cross in one line).
   async shuffleTubes() {
-    const n = this.tubes.length, xs = LAYOUT[n];
+    const n = this.tubes.length, xs = this.layout(n);
     await this.landedSoon();
     await this.waitRest(0.5);
     this.freeze();
@@ -172,7 +174,7 @@ export default class ColoursLesson extends Lesson {
     if (!this.tubes.find((t) => t.userData.color === R.color)) {
       jobs.push((async () => {
         // the others slide apart to make room, then the new one pops up in the free place at the right end
-        const xs = LAYOUT[this.tubes.length + 1];
+        const xs = this.layout(this.tubes.length + 1);
         const t = this.addTube(R.color, true, xs[xs.length - 1]);
         await this.placeTubes();
         await popIn(this.s, t, 1, 0.4);
@@ -459,12 +461,13 @@ export default class ColoursLesson extends Lesson {
   payoff(tube) {
     const u = tube.userData, s = this.s, b = u.body, f = u.face;
     if (this.oldFriend) hop(s, this.oldFriend, 0.4, 0.5);
+    const y0 = u.dims.faceY - 0.42; // it goes down from just under the smile, so the face is never covered
     u.bulge.visible = true;
     return s.anim(0.7, (_, q) => {
       const k = Math.sin(q * Math.PI) * (1 - q * 0.4);
       b.scale.set(1 + k * 0.07, 1 - k * 0.08, 1 + k * 0.07);
       f.scale.set(1 / (1 + k * 0.07), 1 / (1 - k * 0.08), 1); // the face does not squash
-      u.bulge.position.y = u.mouthY - 0.15 - q * (u.mouthY - 0.6);
+      u.bulge.position.y = y0 + (0.3 - y0) * q;
       { const r = u.wallR(u.bulge.position.y); u.bulge.scale.set(r, r, 1); }
     }).then(() => { b.scale.set(1, 1, 1); f.scale.set(1, 1, 1); u.bulge.visible = false; if (u.forceOpen === 0) u.forceOpen = null; });
   }
