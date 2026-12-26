@@ -1758,3 +1758,17 @@ Level 3! Firefly evening!
 Level 1! Sunny snow!
 Level 2! Pink sunset!
 Level 3! Northern lights!
+Let's hatch some eggs!
+One more!
+Rub the egg!
+Tap the egg!
+Rub the eggs!
+Tap the eggs!
+Put in two eggs!
+Put in three eggs!
+Put in four eggs!
+Tap the nest with one!
+Tap the nest with two!
+Tap the nest with three!
+Tap the nest with four!
+Tap the nest with five!
