@@ -68,23 +68,24 @@ def pond():
 
 
 def steps():
-    c = start('steps', SNOW, (-1.4, -0.3, -2.4), (1.4, 2.8, 0.5))
+    c = start('steps', SNOW, (-1.6, -0.3, -2.4), (1.6, 2.6, 0.6))
     c.shade = under(0.6, SHADE, top=0.6, low=-0.4)
-    n, H, D = 6, 2.1, 1.5
-    logs, treads = [], []
-    for i in range(n):
-        y, z = H * (i + 0.5) / n, -D * i / (n - 1)
-        w = 0.78 + 0.05 * math.sin(i * 2.3)
-        logs.append(tube([(-w, y, z), (0, y + 0.015 * math.sin(i * 1.7), z + 0.02), (w, y, z)], [0.15, 0.158, 0.15], 6))
-        treads.append(ell((0, y - 0.02, z - 0.26), (0.84, 0.2, 0.34)))
-    # snow piled softly at both sides, running out into the drifts
-    bank = [ell((x, y, z), r) for x, y, z, r in ((-1.0, 0.1, -0.35, (0.42, 0.3, 0.5)), (1.02, 0.12, -0.4, (0.46, 0.36, 0.5)), (-1.02, 0.6, -0.95, (0.42, 0.62, 0.55)), (1.05, 0.7, -1.0, (0.42, 0.6, 0.55)), (-1.05, 1.45, -1.5, (0.42, 0.66, 0.5)), (1.0, 1.4, -1.5, (0.4, 0.66, 0.5)))]
-    fill = lambda P: np.maximum(np.maximum(np.abs(P[:, 0]) - 0.9, (P[:, 1] - H * (-P[:, 2] + 0.0) / D - 0.05) * 0.58), np.maximum(P[:, 1] - 2.02, np.maximum(P[:, 2] - 0.12, -P[:, 2] - 2.0)))
-    c.part('snow', ground(U(0.16, fill, *treads, *bank)), bones='body', voxel=0.045, tris=1500)
-    end = lambda P, N: 0.86 - np.abs(N[:, 0])
-    rings = lambda P, N: np.maximum(end(P, N), np.abs(np.min([np.hypot(P[:, 1] - H * (i + 0.5) / n, P[:, 2] + D * i / (n - 1)) for i in range(n)], axis=0) - 0.075) - 0.018)
-    snowtop = lambda P, N: 0.5 + 0.25 * np.sin(P[:, 0] * 9 + P[:, 2] * 7) - N[:, 1] * (np.abs(P[:, 0]) > 0.42 + 0.1 * np.sin(P[:, 2] * 9)) * 1.0
-    c.part('logs', U(0.0, *logs), bones='body', voxel=0.036, tris=1500, base=0x9a6a4c, paints=[(0xe3b881, end), (0xb98459, rings), (SNOW, snowtop, 0.06)])
+    n, H, D = 5, 1.86, 1.4
+    at = [(H * (i + 0.45) / n, -D * i / (n - 1)) for i in range(n)]
+    logs = [tube([(-0.80 - 0.05 * math.sin(i * 2.3), y, z), (0, y + 0.02 * math.sin(i * 1.7), z + 0.015), (0.80 + 0.05 * math.sin(i * 3.1), y, z)], [0.165, 0.172, 0.16], 6) for i, (y, z) in enumerate(at)]
+    # behind every log its tread of trodden snow, packed level with the top of it and banked out at the sides
+    def snow(P):
+        d = np.full(len(P), 9.0)
+        for i, (y, z) in enumerate(at):
+            side = np.abs(P[:, 0]) - 1.0 - 0.10 * np.sin(z * 5 + 2 * np.sign(P[:, 0])) + 0.22 * (P[:, 1] - y)
+            q = np.stack([side, P[:, 1] - y - 0.07, P[:, 2] - z + 0.03], 1) + 0.07
+            d = np.minimum(d, np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(1), 0) - 0.07)
+        return np.maximum(d, -2.1 - P[:, 2])
+    foot = [ell((s * 1.0, 0.02, 0.05), (0.42, 0.2, 0.4)) for s in (-1, 1)]
+    c.part('snow', ground(U(0.10, snow, *foot)), bones='body', voxel=0.045, tris=1700)
+    end = lambda P, N: 0.8 - np.abs(N[:, 0])
+    ring = lambda P, N: np.maximum(end(P, N), np.abs(np.min([np.hypot(P[:, 1] - y, P[:, 2] - z) for y, z in at], axis=0) - 0.085) - 0.02)
+    c.part('logs', U(0.0, *logs), bones='body', voxel=0.036, tris=1300, base=0xa8744f, paints=[(0xe3b881, end), (0xb98459, ring)])
     finish(c)
 
 

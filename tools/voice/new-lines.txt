@@ -1748,3 +1748,20 @@ Small mushroom!
 BIG melon!
 Small flower!
 Small carrot!
+Shine the light!
+Find the eyes!
+Put the fox to bed!
+Put the seal to bed!
+Put the penguin to bed!
+Put the bunny to bed!
+Put the bear to bed!
+Find the bunny's home!
+Find the penguin's home!
+Find the seal's home!
+Find the bear's home!
+Find the owl's home!
+The owl's awake! Tap it!
+The fox's awake! Tap it!
+The hedgehog's awake! Tap it!
+Not here! Try another!
+Tap the houses! Shh!

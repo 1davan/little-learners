@@ -1,8 +1,15 @@
-// The toy that stands for this game on the home page: about 1.8 wide, up to 2 tall, standing on y = 0, facing +z.
+// The toy that stands for this game on the home page: a fox asleep in its den, the lamp lit over the door.
 import * as T from '../three.js';
-import { mesh, geo } from '../engine/toon.js';
+import { makeAnimal } from '../engine/actors.js';
+import { snowHome } from '../models/snowhomes.js';
 export function icon(_world, _level) {
-  const g = new T.Group();
-  const m = mesh(geo.sphere(0.6, 24, 18), 0x8f7bff, { outline: 0.02 }); m.position.y = 0.6; g.add(m);
+  const g = new T.Group(), h = snowHome('fox');
+  if (!h) return g;
+  h.scale.setScalar(0.55); g.add(h);
+  h.userData.lamp(1);
+  const f = makeAnimal('fox'), u = f.userData;
+  f.scale.setScalar(0.6); u.baseScale = 0.6; u.noAir = true; u.noLook = true;
+  f.position.copy(h.userData.inside); h.add(f);
+  u.sleep(true, true);
   return g;
 }

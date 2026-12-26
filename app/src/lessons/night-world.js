@@ -39,7 +39,7 @@ function height(x, z) {
   return y;
 }
 
-const C = { snow: new T.Color(0xdfe7ff), high: new T.Color(0xf6f8ff), low: new T.Color(0xaab8ee), path: new T.Color(0xb9c5f2) };
+const C = { snow: new T.Color(0xdfe7ff), high: new T.Color(0xf6f8ff), low: new T.Color(0xaab8ee), path: new T.Color(0xb9c5f2), band: new T.Color(0x86a4ee) };
 function terrain() {
   const xs = [], zs = [];
   for (let x = -15; x <= 15.001;) { xs.push(x); x += Math.abs(x) < 7 ? 0.16 : 0.5; }
@@ -54,6 +54,9 @@ function terrain() {
     // painted snow: bluer where it hollows and on the faces, brighter on the crests; trodden paths to every door
     const lap = height(x + 0.35, z) + height(x - 0.35, z) + height(x, z + 0.35) + height(x, z - 0.35) - 4 * y;
     c.copy(C.snow).lerp(C.high, st(0.0, -0.35, lap)).lerp(C.low, 0.75 * st(0.0, 0.5, lap) + 0.35 * st(0.75, 0.3, n.y));
+    // the cut face of the bank shows its winters: wavy bands of older, bluer snow
+    const face = st(0.85, 0.55, n.y) * st(0.15, 0.5, y) * (1 - st(2.0, 2.3, y)), wav = y + 0.09 * Math.sin(x * 1.7) + 0.05 * Math.sin(x * 4.3 + 1);
+    c.lerp(C.band, face * (0.75 * Math.exp(-(((wav - 0.62) / 0.13) ** 2)) + 0.6 * Math.exp(-(((wav - 1.32) / 0.09) ** 2))));
     let path = 0;
     for (const [hx, hy, hz] of PLACES) {
       if (Math.abs(y - hy) > 0.5) continue;
@@ -76,9 +79,9 @@ function terrain() {
 
 // The three nights: a violet dusk, deep blue, and the northern lights
 const NIGHT = [
-  { sky: ['#1d2460', '#4a4a9c', '#a184c0', '#d8a6bc'], fog: 0x4a4790, hemi: [0x8f98ff, 0x4a4aa8, 0.40], sun: [0xb9c4ff, 0.42], rim: [0xffb0d8, 0.45] },
-  { sky: ['#0e1a4e', '#22378a', '#4560b8', '#7590d6'], fog: 0x283a80, hemi: [0x809cff, 0x3a48a4, 0.37], sun: [0xaec8ff, 0.42], rim: [0x9dbcff, 0.5] },
-  { sky: ['#0b1645', '#17317a', '#2b5a9c', '#57a0b4'], fog: 0x213b7a, hemi: [0x7ca8ff, 0x34509c, 0.36], sun: [0xa8d4ff, 0.40], rim: [0x8df0d8, 0.6] },
+  { sky: ['#1d2460', '#4a4a9c', '#a184c0', '#d8a6bc'], fog: 0x4a4790, hemi: [0x8490ff, 0x4448a8, 0.33], sun: [0xb9c4ff, 0.42], rim: [0xffb0d8, 0.45] },
+  { sky: ['#0e1a4e', '#22378a', '#4560b8', '#7590d6'], fog: 0x283a80, hemi: [0x809cff, 0x3a48a4, 0.32], sun: [0xaec8ff, 0.42], rim: [0x9dbcff, 0.5] },
+  { sky: ['#0b1645', '#17317a', '#2b5a9c', '#57a0b4'], fog: 0x213b7a, hemi: [0x7ca8ff, 0x34509c, 0.31], sun: [0xa8d4ff, 0.40], rim: [0x8df0d8, 0.6] },
 ];
 function sky(level) {
   const c = document.createElement('canvas'); c.width = 4; c.height = 256;
@@ -121,10 +124,10 @@ export function makeWorld(root, level) {
   addStars(g, 110, { x: 60, y: [5, 34], z: [-62, -52] });
   // pines along the hill, none behind a doorway
   const pines = [[-9.6, -1.2, 1.25], [-7.6, -4.4, 1.0], [-10.8, -4.6, 1.5], [-6.1, -7.0, 0.95], [-8.4, -8.2, 1.35], [-2.1, -8.2, 0.9], [2.4, -8.6, 1.1], [6.4, -6.9, 1.0], [8.7, -8.1, 1.4], [7.8, -4.3, 1.05], [10.6, -4.4, 1.5], [9.9, -1.0, 1.2], [-12.4, 0.6, 1.5], [12.6, 0.8, 1.5]]
-    .map(([x, z, s], i) => ({ x, z, s, y: height(x, z) - 0.06, ry: i * 1.9 }));
+    .map(([x, z, s], i) => ({ x, z, s, y: height(x, z) - 0.3 * s, ry: i * 1.9 }));
   for (const [layer, tint] of [['prop_scene_pine', 0x9fc0d8], ['snow', 0xf2f5ff]]) { const p = scInstances('prop_scene_pine', layer, pines, { tint, ink: layer === 'snow' ? 0 : 0.03 }); if (p) g.add(p); }
   const steps = propModel('prop_night_steps');
-  if (steps) { steps.position.set(0, 0, edge(0) + 0.55); night(steps); g.add(steps); }
+  if (steps) { steps.position.set(0, 0, edge(0) + 0.72); night(steps); g.add(steps); }
   const moon = makeMoon(level === 1 ? -17 : 17, 14.5, -50, 0.62); g.add(moon);
   let aur = null; if (level === 2) { aur = aurora(); g.add(aur); }
   // a few slow flakes; they brighten as they cross the beam (the shaft is drawn over them)

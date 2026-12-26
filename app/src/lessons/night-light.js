@@ -1,5 +1,5 @@
 // Goodnight animals: the light. Everything in the game is drawn with a "night" twin of its own toon material, which adds
-// a torch beam (a cone from the child's eye through her finger, so the pool is always exactly under it) and a few small
+// the torch (a cone from the child's eye through her finger, so the pool is always exactly under it) and a few small
 // pools (one lamp per home, one for each animal she has found). It is a handful of shader lines per material and no real
 // lights, so it costs a tablet almost nothing.
 //   night(root)                     give everything under root its night twin (call again after adding things)
@@ -15,7 +15,7 @@ const POOLS = 8;
 const U = {
   uTorch: { value: new T.Vector4(0, 0, 0.12, 0) },     // where on the picture (tangents of the view angles), radius, strength
   uTorchB: { value: new T.Vector4(0, 0, 0.12, 0) },    // the pool she just left, melting
-  uTorchC: { value: new T.Color(1.12, 0.82, 0.47) },
+  uTorchC: { value: new T.Color(0.98, 0.70, 0.30) },
   uPool: { value: Array.from({ length: POOLS }, () => new T.Vector4(0, 0, 0, 1)) },   // view space, radius
   uPoolC: { value: Array.from({ length: POOLS }, () => new T.Vector3()) },
   uNow: { value: 0 },
@@ -68,21 +68,14 @@ export function night(root) {
   return root;
 }
 
-// The light itself, in the air: a soft shaft from below the picture to the pool, and a bloom around it. One quad.
-function shaft() {
+// The light in the air: a soft bloom around the pool, so it also answers against the sky. One cheap quad.
+function bloom() {
   const m = new T.ShaderMaterial({
-    uniforms: { uTorch: U.uTorch, uTorchB: U.uTorchB, uTan: { value: new T.Vector2(1, 1) }, uNow: U.uNow },
+    uniforms: { uTorch: U.uTorch, uTorchB: U.uTorchB, uTan: { value: new T.Vector2(1, 1) } },
     vertexShader: 'uniform vec2 uTan; varying vec2 q; void main() { q = position.xy * uTan; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `varying vec2 q; uniform vec4 uTorch, uTorchB; uniform vec2 uTan;
-float glow(vec4 b) {
-  float d = length(q - b.xy) / b.z;
-  float bloom = 0.13 * exp(-d * d * 0.9);
-  vec2 o = vec2(b.x * 0.35, -uTan.y * 1.25), ax = b.xy - o; float L = length(ax); ax /= L;
-  float t = dot(q - o, ax) / L, w = abs(dot(q - o, vec2(-ax.y, ax.x))) / (b.z * (0.12 + 0.80 * t));
-  float cone = (1.0 - smoothstep(0.25, 1.0, w)) * smoothstep(0.0, 0.5, t) * (1.0 - smoothstep(0.75, 1.0, t)) * 0.085;
-  return (bloom + cone) * b.w;
-}
-void main() { float a = max(glow(uTorch), glow(uTorchB)); gl_FragColor = vec4(vec3(1.0, 0.82, 0.52) * a, 1.0); }`,
+    fragmentShader: `varying vec2 q; uniform vec4 uTorch, uTorchB;
+float glow(vec4 b) { float d = length(q - b.xy) / b.z; return 0.10 * exp(-d * d * 0.8) * b.w; }
+void main() { gl_FragColor = vec4(vec3(1.0, 0.74, 0.40) * max(glow(uTorch), glow(uTorchB)), 1.0); }`,
     blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor,
     transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
   });
@@ -93,7 +86,7 @@ void main() { float a = max(glow(uTorch), glow(uTorchB)); gl_FragColor = vec4(ve
 }
 
 export function makeLight(root) {
-  const beam = shaft(); root.add(beam);
+  const beam = bloom(); root.add(beam);
   const list = [], v = new T.Vector3();
   const torch = {
     x: innerWidth / 2, y: innerHeight / 2, on: 0, want: 0, open: 1, size: 0.40,
