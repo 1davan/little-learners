@@ -1,0 +1,254 @@
+// Everything around the sleepy volcano: smoke and hearts, the flowers her breaths grow, rain, the things she can give him
+// (rain cloud, sun, drink, friend, leaf blanket), the thought cloud, the seven lullaby stars and the soft dusk.
+import * as T from '../three.js';
+import { toonUnique, inkOutline } from '../engine/toon.js';
+import { makeCreature, hasCreature } from '../engine/creature.js';
+import { setFace } from '../engine/faces.js';
+import { makeDinoBaby } from '../models/dinos.js';
+import { scMesh, scInstances, scProp, glow } from '../engine/scenery.js';
+import { camera } from '../engine/stage.js';
+
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const M = new T.Matrix4(), Q = new T.Quaternion(), P = new T.Vector3(), S = new T.Vector3(), E = new T.Euler(), HIDE = new T.Matrix4().makeScale(0, 0, 0);
+
+// ---------- smoke: soft round puffs, all in one draw ----------
+export function makePuffs(n = 44) {
+  const m = new T.InstancedMesh(new T.SphereGeometry(1, 16, 12), toonUnique(0xffffff, { transparent: true, opacity: 0.86 }), n);
+  m.frustumCulled = false; m.castShadow = false; m.renderOrder = 40;
+  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), v: new T.Vector3(), t: 0, life: 1, r: 0.1, sq: 1 }));
+  const C = new T.Color(); let next = 0;
+  for (let i = 0; i < n; i++) { m.setMatrixAt(i, HIDE); m.setColorAt(i, C.set(0xffffff)); }
+  return {
+    g: m,
+    // from: where, vel: how it leaves, r: its full size, life in seconds
+    add(from, vx, vy, vz, r, life, color = 0xffffff) {
+      const i = next = (next + 1) % n, q = list[i]; q.on = true; q.p.copy(from); q.v.set(vx, vy, vz); q.r = r; q.life = life; q.t = 0; q.sq = rnd(0.85, 1);
+      m.setColorAt(i, C.set(color)); m.instanceColor.needsUpdate = true;
+    },
+    update(dt) {
+      for (let i = 0; i < n; i++) {
+        const q = list[i]; if (!q.on) continue;
+        q.t += dt; const k = q.t / q.life;
+        if (k >= 1) { q.on = false; m.setMatrixAt(i, HIDE); continue; }
+        q.v.multiplyScalar(Math.max(0, 1 - dt * 1.3)); q.v.y += dt * 0.35; q.p.addScaledVector(q.v, dt);
+        const s = q.r * smooth(0, 0.3, k) * (1 - smooth(0.55, 1, k));
+        m.setMatrixAt(i, M.compose(q.p, Q.identity(), S.set(s, s * q.sq, s)));
+      }
+      m.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// ---------- smoke hearts: they float up out of his crater and she can pop them ----------
+export const HEART = [0xffc2d1, 0xffd3bd, 0xf7c5ec, 0xffb3c0, 0xffe0c9];
+export function makeHearts(n = 10) {
+  const g = scInstances('prop_volcano_heart', 'prop_volcano_heart', Array.from({ length: n }, (_, i) => ({ s: 0, col: HEART[i % HEART.length] })), { ink: 0.02 });
+  g.traverse((o) => { o.frustumCulled = false; o.renderOrder = 41; });
+  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), t: 0, s: 0.4, x0: 0, ph: 0, pop: -1, top: 4 })), it = { x: 0, y: 0, z: 0, s: 1, rz: 0, ry: 0 };
+  let next = 0;
+  const h = {
+    g, list,
+    add(from, s = 0.42, { top = 4.3, dx = 0 } = {}) { const q = list[next = (next + 1) % n]; q.on = true; q.p.copy(from); q.x0 = from.x + dx; q.t = 0; q.s = s; q.ph = rnd(0, 6); q.pop = -1; q.top = top; return q; },
+    count() { let c = 0; for (const q of list) if (q.on && q.pop < 0) c++; return c; },
+    update(dt) {
+      for (let i = 0; i < n; i++) {
+        const q = list[i]; let s = 0;
+        if (q.on) {
+          q.t += dt;
+          if (q.pop >= 0) { q.pop += dt / 0.16; s = q.s * (1 + 0.35 * q.pop); if (q.pop >= 1) { q.on = false; s = 0; } }
+          else {
+            // (rises, then hangs swaying where she can reach it before it thins away)
+            q.p.y += dt * 0.75 * (1 - smooth(q.top - 0.8, q.top, q.p.y)) + dt * 0.03; q.p.x += (q.x0 + Math.sin(q.t * 1.1 + q.ph) * 0.24 - q.p.x) * Math.min(1, dt * 1.6);
+            s = q.s * smooth(0, 0.7, q.t) * (1 - smooth(9, 10.5, q.t)); if (q.t > 10.5) q.on = false;
+          }
+        }
+        it.x = q.p.x; it.z = q.p.z; it.s = s; it.y = q.p.y - 0.6 * s; it.rz = Math.sin(q.t * 1.4 + q.ph) * 0.16; it.ry = Math.sin(q.t * 0.9 + q.ph) * 0.35;
+        g.userData.place(i, it);
+      }
+      g.userData.commit();
+    },
+  };
+  return h;
+}
+
+// ---------- the flowers her breaths grow round him; they stay ----------
+const SPOTS = [[-3.35, 2.0], [0.35, 2.55], [-2.35, 2.75], [-3.95, 1.05], [-0.55, 3.0], [-1.5, 3.05], [1.05, -1.0], [-4.0, 2.55], [2.1, -1.25], [-4.35, -0.35], [-3.0, 2.95], [3.1, -1.1], [0.45, 3.3], [-4.75, 1.75], [1.6, -1.9], [-3.5, -1.3], [4.1, -0.9], [-2.0, 3.45], [2.7, -2.1], [-4.6, 3.1]];
+const PETAL = [0xff9fb8, 0xffd66b, 0xffffff, 0xc9a5f2, 0xffb48a, 0x9fd8f5];
+export function makeBlooms() {
+  const n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
+  const plain = items.map(({ x, y, z, s, ry }) => ({ x, y, z, s, ry }));
+  const g = new T.Group(), K = 'prop_volcano_bloom', parts = [scInstances(K, K, items, { ink: 0.014 }), scInstances(K, 'eye', plain, { ink: 0 }), scInstances(K, 'stem', plain, { ink: 0.012 })].filter(Boolean);
+  for (const p of parts) { p.traverse((o) => { o.frustumCulled = false; }); g.add(p); }
+  const st = items.map(() => ({ big: 0, s: 0, v: 0, nod: 0 })); let count = 0;
+  return {
+    g, get count() { return count; }, spots: SPOTS,
+    // the next flower opens, its size is the size of her breath (0..1). Returns its number, or -1 when the ring is full
+    grow(k) { if (count >= n) { const i = Math.floor(rnd(0, n)); st[i].nod = 1; return -1; } st[count].big = 0.8 + 0.75 * k; st[count].v = 1.5; return count++; },
+    poke(x, y, project) { let hit = -1, bd = 46; for (let i = 0; i < count; i++) { const q = project(P.set(SPOTS[i][0], 0.36 * st[i].big, SPOTS[i][1])), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; hit = i; } } if (hit >= 0) st[hit].nod = 1; return hit; },
+    update(dt, t) {
+      const h = Math.min(dt, 1 / 30);
+      for (let i = 0; i < count; i++) {
+        const q = st[i], a = items[i];
+        q.v += ((q.big - q.s) * 70 - q.v * 9) * h; q.s = Math.max(0, q.s + q.v * h); q.nod = Math.max(0, q.nod - dt * 1.4);
+        a.s = q.s; a.rz = Math.sin(t * 1.3 + i * 1.7) * 0.05 + Math.sin(q.nod * 14) * 0.3 * q.nod; a.rx = Math.sin(t * 0.9 + i) * 0.03;
+        for (const p of parts) p.userData.place(i, a);
+      }
+      for (const p of parts) p.userData.commit();
+    },
+  };
+}
+
+// ---------- rain under her cloud ----------
+export function makeRain(n = 46) {
+  const geo = new T.SphereGeometry(0.055, 8, 6); geo.scale(0.72, 1.7, 0.72);
+  const m = new T.InstancedMesh(geo, new T.MeshBasicMaterial({ color: 0x8fd0f5 }), n); m.frustumCulled = false;
+  const list = Array.from({ length: n }, () => ({ on: false, x: 0, y: 0, z: 0, v: 0, end: 0 })); let acc = 0, next = 0;
+  for (let i = 0; i < n; i++) m.setMatrixAt(i, HIDE);
+  return {
+    g: m, drops: 0,
+    // on: raining from `from`, w wide; stop(x) says how low a drop falls there
+    update(dt, on, from, w, stop, land) {
+      if (on) for (acc += dt * 34; acc >= 1; acc--) { const q = list[next = (next + 1) % n]; q.on = true; q.x = from.x + rnd(-w, w); q.y = from.y; q.z = from.z + rnd(-0.25, 0.25); q.v = 2.4; q.end = stop(q.x); }
+      for (let i = 0; i < n; i++) {
+        const q = list[i]; if (!q.on) continue;
+        q.v += dt * 7; q.y -= q.v * dt;
+        if (q.y <= q.end) { q.on = false; m.setMatrixAt(i, HIDE); land(q); continue; }
+        m.setMatrixAt(i, M.makeTranslation(q.x, q.y, q.z));
+      }
+      m.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// ---------- the things she can give him: a holder whose origin is the middle of the thing ----------
+const still = (kind, layers) => scProp(kind, layers) || new T.Group();
+const MAKE = {
+  rain: () => { const g = scMesh('prop_cloud', 'prop_cloud', { tint: 0xc9def5 }) ? still('prop_cloud') : new T.Group(); g.traverse((o) => { if (o.isMesh && !o.userData.outline) o.material = RAINY(); }); return g; },
+  smog: () => still('prop_word_cloud'),
+  sun: () => { const g = hasCreature('prop_word_sun') ? makeCreature('prop_word_sun') : new T.Group(); if (g.userData.face) setFace(g.userData.face, 'happy'); return g; },
+  drink: () => still('prop_volcano_cup', { drink: { ink: 0 } }),
+  friend: () => { const g = makeDinoBaby(0xffc95e); g.userData.wear?.('shellhat', false); return g; },
+  blanket: () => still('prop_volcano_roll'),
+  ball: () => (hasCreature('prop_word_ball') ? makeCreature('prop_word_ball') : new T.Group()),
+};
+let rainy = null; const RAINY = () => rainy || (rainy = Object.assign(toonUnique(0xd3e6ff, { vertexColors: true }), { userData: { shared: true } }));
+const WIDE = { rain: 1.45, smog: 1.5, sun: 1.3, drink: 0.8, friend: 1.0, blanket: 1.2, ball: 0.95 };
+export function makeThing(kind, k = 1) {
+  const g = new T.Group(), m = MAKE[kind](); g.add(m); m.updateMatrixWorld(true);
+  const b = new T.Box3(); m.traverse((o) => { if (o.isMesh && !o.userData.outline && o.visible) { if (o.isSkinnedMesh) o.computeBoundingBox?.(); b.expandByObject(o); } });
+  const size = b.getSize(new T.Vector3()), mid = b.getCenter(new T.Vector3()), s = (WIDE[kind] / Math.max(size.x, 0.1)) * k;
+  m.scale.setScalar(s); m.position.set(-mid.x * s, -mid.y * s, -mid.z * s);
+  g.userData.thing = kind; g.userData.model = m;
+  const lift = size.y * s / 2, floats = kind === 'rain' || kind === 'sun';
+  return { kind, g, m, s, lift, half: size.x * s / 2, floats, home: new T.Vector3(), scale: 1, bob: rnd(0, 6), busy: false, gone: false, offset: new T.Vector3(-mid.x * s, -mid.y * s, -mid.z * s) };
+}
+
+// ---------- the leaf blanket: it unrolls up over him, following her finger ----------
+// How far out his body, paws and moss reach at height y in direction a: marched once from the same shapes Blender used.
+const ell = (cx, cy, cz, rx, ry, rz) => (x, y, z) => { const a = (x - cx) / rx, b = (y - cy) / ry, c = (z - cz) / rz, k0 = Math.hypot(a, b, c), k1 = Math.hypot(a / rx, b / ry, c / rz); return k0 < 1e-6 ? -Math.min(rx, ry, rz) : k0 * (k0 - 1) / k1; };
+const cap = (a, b, r) => (x, y, z) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz)); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - r; };
+const SHAPE = [ell(0, 0.55, 0, 1.55, 1.02, 1.4), ell(0, 1.32, 0, 1.3, 1.0, 1.18), cap([1.2, 1.02, 0.55], [1.3, 0.8, 0.98], 0.21), cap([1.3, 0.8, 0.98], [0.82, 0.73, 1.3], 0.21), cap([-1.2, 1.02, 0.55], [-1.3, 0.8, 0.98], 0.21), cap([-1.3, 0.8, 0.98], [-0.82, 0.73, 1.3], 0.21),
+  (x, y, z) => { const r = Math.hypot(x / 1.5, z / 1.33), d = Math.hypot((r - 1) * 1.42, (y - 0.1) * 1.05); return d - 0.5; }];
+const union = (x, y, z, k = 0.2) => { let d = 9; for (const f of SHAPE) { const e = f(x, y, z), h = Math.max(k - Math.abs(d - e), 0) / k; d = Math.min(d, e) - h * h * k * 0.25; } return d; };
+const Y0 = 0.1, Y1 = 1.0, NU = 56, NV = 30, NR = 12, WIDTH = 1.95;
+let table = null;
+function reach(a, y) {
+  const TA = 40, TY = 24;
+  if (!table) {
+    table = new Float32Array((TA + 1) * (TY + 1));
+    for (let i = 0; i <= TA; i++) for (let j = 0; j <= TY; j++) { const q = (i / TA) * 2.1, yy = Y0 + (j / TY) * (Y1 + 0.3 - Y0); let r = 2.8; for (let s = 0; s < 40; s++) { const d = union(Math.sin(q) * r, yy, Math.cos(q) * r); if (d < 0.004) break; r -= d * 0.85; } table[i * (TY + 1) + j] = r; }
+  }
+  const u = clamp(Math.abs(a) / 2.1) * TA, v = clamp((y - Y0) / (Y1 + 0.3 - Y0)) * TY, i = Math.min(TA - 1, u | 0), j = Math.min(TY - 1, v | 0), p = u - i, q = v - j, W = TY + 1;
+  return (table[i * W + j] * (1 - p) + table[(i + 1) * W + j] * p) * (1 - q) + (table[i * W + j + 1] * (1 - p) + table[(i + 1) * W + j + 1] * p) * q;
+}
+let leafTex = null;
+function leaf() {
+  if (leafTex) return leafTex;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d');
+  const gr = x.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#8ed06e'); gr.addColorStop(1, '#6cbb5c'); x.fillStyle = gr; x.fillRect(0, 0, 512, 256);
+  x.lineCap = 'round';
+  for (let s = -1; s <= 1; s += 2) for (let i = 0; i < 9; i++) { const x0 = 256 + s * (14 + i * 30), g = x.createLinearGradient(x0, 256, x0 + s * 90, 0); g.addColorStop(0, 'rgba(79,160,78,.0)'); g.addColorStop(1, 'rgba(79,160,78,.28)'); x.strokeStyle = g; x.lineWidth = 26; x.beginPath(); x.moveTo(x0, 256); x.quadraticCurveTo(x0 + s * 30, 120, x0 + s * 90, 0); x.stroke(); x.strokeStyle = '#a9e08a'; x.lineWidth = 4.5; x.beginPath(); x.moveTo(x0 - s * 14, 256); x.quadraticCurveTo(x0 + s * 16, 120, x0 + s * 76, 0); x.stroke(); }
+  x.strokeStyle = '#c0ea9c'; x.lineWidth = 10; x.beginPath(); x.moveTo(256, 256); x.lineTo(256, 0); x.stroke();
+  leafTex = new T.CanvasTexture(c); leafTex.colorSpace = T.SRGBColorSpace; leafTex.anisotropy = 4; leafTex.userData.shared = true;
+  return leafTex;
+}
+export function makeBlanket(guy) {
+  const rows = NV + NR + 1, n = (NU + 1) * (rows + 1), geo = new T.BufferGeometry(), pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), idx = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + NU + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(idx);
+  const mesh = new T.Mesh(geo, toonUnique(0xffffff, { map: leaf(), side: T.DoubleSide })), ink = new T.Mesh(geo, inkOutline(0.02)); ink.userData.outline = true;
+  mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = ink.frustumCulled = false; mesh.add(ink);
+  // it rides on his body, so it rises and falls with every breath
+  const B = guy.g.userData.bones.body; guy.g.updateMatrixWorld(true);
+  mesh.matrix.copy(B.matrixWorld).invert().multiply(guy.g.matrixWorld); mesh.matrixAutoUpdate = false; B.add(mesh);
+  const b = {
+    mesh, p: 0, off: 0, grow: 1, top: Y1,
+    edge(out) { return out.set(0, Y0 + (Y1 - Y0) * b.p, reach(0, Y0 + (Y1 - Y0) * b.p) + 0.1).applyMatrix4(guy.g.matrixWorld); },
+    set(p) {
+      b.p = p; const yt = Y0 + 0.03 + (Y1 - Y0 - 0.03) * p, rho = (0.06 + 0.17 * Math.sqrt(1 - p)) * b.grow;
+      for (let j = 0; j <= rows; j++) for (let i = 0; i <= NU; i++) {
+        const u = i / NU * 2 - 1, a = u * WIDTH, k = (j * (NU + 1) + i), end = 1 - Math.pow(Math.abs(u), 10) * 0.5; let y, r, v;
+        const top = yt - 0.12 * Math.abs(u) ** 3 * p;     // (it hangs a little lower round his sides, like a real cover)
+        if (j <= NV) { y = Y0 + (top - Y0) * (j / NV); r = reach(a, y) + 0.055; v = ((y - Y0) / (Y1 - Y0)); }
+        else { const f = Math.PI * (1 - 2.05 * (j - NV) / (NR + 1)), R = rho * end; y = top + Math.sin(f) * R; r = reach(a, top) + 0.055 + R + Math.cos(f) * R; v = (top - Y0) / (Y1 - Y0) + (j - NV) * 0.02; }
+        pos[k * 3] = Math.sin(a) * r; pos[k * 3 + 1] = y; pos[k * 3 + 2] = Math.cos(a) * r; uv[k * 2] = i / NU; uv[k * 2 + 1] = v;
+      }
+      geo.attributes.position.needsUpdate = geo.attributes.uv.needsUpdate = true; geo.computeVertexNormals();
+    },
+  };
+  b.set(0);
+  return b;
+}
+
+// ---------- the thought cloud: what he is wishing for ----------
+export function makeThought(kind) {
+  const g = new T.Group(), c = still('prop_volcano_think', { dot1: {}, dot2: {} }); g.add(c); c.position.y = -1.2;
+  const th = makeThing(kind, 1); th.g.scale.setScalar(0.95 / Math.max(th.half, th.lift) * 0.5); th.g.position.set(0, 0, 0.42); g.add(th.g);
+  g.userData.icon = th.g;
+  return g;
+}
+
+// ---------- the seven stars of the lullaby ----------
+const SKY = [[-4.0, 2.55], [-3.75, 3.65], [-2.75, 4.2], [0.35, 4.2], [1.45, 3.45], [2.75, 3.95], [3.55, 2.85]];
+export function makeStars() {
+  const g = new T.Group(), DIM = new T.Color(0x8f97c4), LIT = new T.Color(0xffd45c);
+  const list = SKY.map(([x, y], i) => {
+    const h = new T.Group(); h.position.set(x, y, -0.6);
+    const m = scMesh('prop_volcano_star', 'prop_volcano_star', { ink: 0.024 }) || new T.Mesh(new T.SphereGeometry(0.4, 12, 8));
+    m.material = toonUnique(DIM.getHex(), { vertexColors: true, emissive: 0xffb020, emissiveIntensity: 0 }); m.position.y -= 0.6; h.add(m);
+    const gl = glow(0xffdf90, 2.6, 0); gl.renderOrder = 62; gl.position.z = 0.25; h.add(gl);
+    g.add(h);
+    return { h, m, gl, i, on: false, k: 0, ring: 0, in: 0, wait: i * 0.09, x, y };
+  });
+  return {
+    g, list,
+    hit(x, y, project, r) { let best = null, bd = r; for (const s of list) { if (s.in < 0.3) continue; const q = project(s.h.position), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; best = s; } } return best; },
+    update(dt, t) {
+      for (const s of list) {
+        if (s.wait > 0) s.wait -= dt; else s.in += (1 - s.in) * Math.min(1, dt * 7);
+        s.k += ((s.on ? 1 : 0) - s.k) * Math.min(1, dt * 12); s.ring = Math.max(0, s.ring - dt * 1.7);
+        const tw = s.on ? 0.5 + 0.5 * Math.sin(t * 2.2 + s.i * 1.9) : 0;
+        s.m.material.color.copy(DIM).lerp(LIT, s.k); s.m.material.emissiveIntensity = s.k * (0.45 + 0.12 * tw + 0.5 * s.ring);
+        s.gl.material.opacity = s.k * (0.42 + 0.14 * tw + 0.4 * s.ring);
+        const z = 0.92 * s.in * (1 + 0.22 * Math.sin(s.ring * Math.PI)); s.h.scale.setScalar(Math.max(0.001, z));
+        s.h.rotation.z = Math.sin(t * 0.8 + s.i) * 0.07 + Math.sin(s.ring * 12) * 0.22 * s.ring;
+        s.h.position.y = s.y + (1 - s.in) * 0.8 + Math.sin(t * 0.7 + s.i * 1.3) * 0.05;
+      }
+    },
+  };
+}
+
+// ---------- dusk: a veil of colour over the whole picture (the bubble, stars' glow and hearts shine through) ----------
+export function makeDusk() {
+  const mat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, fog: false, blending: T.MultiplyBlending, premultipliedAlpha: true, toneMapped: false });
+  const m = new T.Mesh(new T.PlaneGeometry(1, 1), mat); m.renderOrder = 55; m.frustumCulled = false;
+  const DAY = new T.Color(1, 1, 1), NIGHT = new T.Color(0.42, 0.42, 0.72), d = { m, k: 0, to: 0 };
+  d.update = (dt) => {
+    d.k += (d.to - d.k) * Math.min(1, dt * 0.9); mat.color.copy(DAY).lerp(NIGHT, d.k); m.visible = d.k > 0.004;
+    const z = 0.6, h = 2 * z * Math.tan((camera.fov * Math.PI) / 360) * 1.05; m.scale.set(h * camera.aspect, h, 1);
+    m.position.set(0, 0, -z).applyMatrix4(camera.matrixWorld); m.quaternion.copy(camera.quaternion);
+  };
+  return d;
+}
