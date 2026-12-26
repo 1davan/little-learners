@@ -13,7 +13,8 @@ import { voiceBusy } from './speech.js';
 import { scene, onFrame, onBeforeRender, onAfterRender, camera } from './stage.js';
 
 const templates = new Map();
-const SPRING_RE = /^(ear|tail|trunk|antenna|mane|comb|wattle|tuft|forelock|cheek|wing|bell)/;
+const SPRING_RE = /^(ear|tail|trunk|antenna|mane|comb|wattle|tuft|forelock|cheek|wing|bell|hat|plate)/;
+const HIDDEN = /^(cloth|crack|print_|shell_)/; // layers that wait to be shown (clothes, cracks in an egg, footprints)
 
 export async function loadCreatures() {
   let list = [];
@@ -103,7 +104,7 @@ export function makeCreature(kind) {
     if (m !== skin) {
       const name = m.name.replace(/\.\d+$/, '');
       layers[name] = { mesh: m, outline: ol };
-      if (/^cloth/.test(name)) { m.visible = false; ol.visible = false; }
+      if (HIDDEN.test(name)) { m.visible = false; ol.visible = false; }
     }
   }
   g.updateMatrixWorld(true);
@@ -156,7 +157,7 @@ export function makeCreature(kind) {
 
 // The front surface of a model's head, as a height map in face space, so the eyes, mouth and cheeks lie on the head
 // whatever shape it was sculpted. Trunks, ears, arms and hair are left out: the face goes on the skin under them.
-const NOT_FACE = /^(trunk|ear|arm|leg|wing|claw|tail|tuft|mane|forelock|comb|wattle|beak)/;
+const NOT_FACE = /^(trunk|ear|arm|leg|wing|claw|tail|tuft|mane|forelock|comb|wattle|beak|hat|horn|frill|plate)/;
 function faceField(tpl, R, scale) {
   const N = 48, W = 1.05 * R, z = new Float32Array(N * N).fill(-1);
   let node = null;
@@ -229,9 +230,10 @@ function makeSprings(bones) {
     const len = child ? child.position.length() : 0.35;
     const depth = (name.match(/(\d)$/) || [0, 1])[1] | 0;
     const part = /^trunk/.test(name) ? 'trunk' : /^tail/.test(name) ? 'tail' : /^ear/.test(name) ? 'ear' : '';
-    const stiff = part === 'trunk' ? 1.7 : part === 'tail' ? 0.9 : 1;
+    const stiff = part === 'trunk' ? 1.7 : part === 'tail' ? 0.9 : /^hat/.test(name) ? 3 : 1;
     // ears swing less (about 30°), so long bunny ears never flop into the face
-    const max = part === 'ear' ? 0.55 : MAX_SWING;
+    // (a shell worn as a hat only shuffles)
+    const hat = /^hat/.test(name), max = part === 'ear' ? 0.55 : hat ? 0.16 : MAX_SWING;
     // no two springs are quite alike, so a pair of ears never moves as one
     const own = 0.92 + Math.random() * 0.16;
     list.push({ b, max, len: Math.max(0.1, len), tip: null, vel: new T.Vector3(), k: (90 - depth * 18) * stiff * own, damp: part === 'trunk' ? 10 : 7.5, grav: 1.2, part, depth });
@@ -382,6 +384,11 @@ const WHO = {
   duck: { gait: 'waddle', tempo: 0.95, stride: 1.2, swish: 0.14, acts: ['swish', 'wings', 'preen', 'shake'] },
   gull: { gait: 'waddle', tempo: 1.15, stride: 1.0, acts: ['nod', 'preen', 'wings', 'tilt'] },
   crab: { gait: 'scuttle', tempo: 1.1, stride: 0.9, acts: ['snip', 'bounce', 'snip'] },
+  rex: { gait: 'waddle', tempo: 0.85, stride: 0.86, swish: 0.13, acts: ['clap', 'roar', 'swish', 'tilt', 'lookUp'] },
+  trike: { gait: 'walk', tempo: 0.75, stride: 1.12, swish: 0.16, acts: ['toss', 'frill', 'toeTap', 'sniff', 'frill'] },
+  stego: { gait: 'stomp', tempo: 0.7, stride: 1.15, swish: 0.17, acts: ['ripple', 'swish', 'sniff', 'ripple', 'rock'] },
+  longneck: { gait: 'stomp', tempo: 0.55, stride: 1.12, swish: 0.15, neck: 1, acts: ['graze', 'reach', 'swish', 'graze', 'tilt'] },
+  dinobaby: { gait: 'waddle', tempo: 1.4, stride: 0.26, quick: 1, swish: 0.2, acts: ['peep', 'hatTip', 'tilt', 'shake', 'peep', 'lookUp'] },
 };
 const GAPE = { pip: 0.55, duck: 0.55, chick: 0.4, hen: 0.35, gull: 0.35 };
 // Casts that live in a file of their own (models/snowpals.js) join here. who = how it carries itself, as in WHO above;
@@ -395,12 +402,14 @@ const ANYONE = { gait: 'walk', tempo: 1, stride: 1.5, acts: ['tilt', 'bounce'] }
 //   x y z: move the whole character; k: stretch (+) or squash (-), keeping its volume; rx ry rz: turn it about its feet
 //   by bx byaw bz bk: lift, bow, twist, lean and swell the body over planted feet; hx hy hz: nod, turn and tilt the head
 //   up upL upR: raise both / one arm, wing or claw outward; fwd: arms forward; leg: lift the right foot; trunk: curl it; beak: open it (0..1)
-export function newPose() { return { x: 0, y: 0, z: 0, k: 0, rx: 0, ry: 0, rz: 0, by: 0, bx: 0, byaw: 0, bz: 0, bk: 0, hx: 0, hy: 0, hz: 0, up: 0, upL: 0, upR: 0, fwd: 0, leg: 0, trunk: 0, beak: 0 }; }
+//   neck: bow a long neck (radians, shared by its joints; the head stays level); frill: tip a frill forward
+export function newPose() { return { x: 0, y: 0, z: 0, k: 0, rx: 0, ry: 0, rz: 0, by: 0, bx: 0, byaw: 0, bz: 0, bk: 0, hx: 0, hy: 0, hz: 0, up: 0, upL: 0, upR: 0, fwd: 0, leg: 0, trunk: 0, beak: 0, neck: 0, frill: 0 }; }
 const ZERO = newPose(), KEYS = Object.keys(ZERO), P = newPose(), A = newPose();
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const hold = (p, i, o) => smooth(0, i, p) * (1 - smooth(1 - o, 1, p)); // ease in, hold, ease out
+const NECKS = ['neck1', 'neck2', 'neck3'];
 const TAU = Math.PI * 2, wave = (p, n) => Math.sin(p * TAU * n);
 
 // [seconds, (p 0..1, pose, side ±1, motion state, userData)]
@@ -422,6 +431,16 @@ const ACTS = {
   trunkUp: [2.4, (p, o) => { const e = hold(p, 0.3, 0.3); o.trunk += 0.55 * e; o.hx -= 0.08 * e; }],
   earFlick: [0.6, (p, o, s, m, u) => { if (!m.flicked) { m.flicked = 1; flick(u.springs, s); } o.hz += 0.04 * s * Math.sin(p * Math.PI); }],
   swish: [2.2, (p, o, s, m) => { m.swish = 1 + 1.6 * hold(p, 0.2, 0.3); }],
+  // dinosaurs
+  clap: [1.7, (p, o) => { const e = hold(p, 0.22, 0.25), c = Math.abs(wave(p, 2.5)); o.fwd += 0.55 * e; o.up += (0.15 - 0.45 * c) * e; o.bk -= 0.015 * c * e; o.hx += 0.06 * e; }],
+  roar: [1.7, (p, o, s, m, u) => { const e = hold(p, 0.28, 0.35); if (p > 0.2 && !m.flicked) { m.flicked = 1; talk(u.face, 0.45); } o.bx -= 0.09 * e; o.hx -= 0.26 * e; o.up += 0.7 * e; o.bk += 0.035 * e; }],
+  toss: [1.5, (p, o, s) => { const e = Math.sin(p * Math.PI); o.hx += (0.3 * smooth(0, 0.3, p) - 0.52 * smooth(0.3, 0.55, p) + 0.22 * smooth(0.65, 1, p)); o.hz += 0.09 * s * e; o.frill -= 0.12 * wave(p - 0.1, 1.5) * e; o.bx += 0.03 * e; }],
+  frill: [1.4, (p, o, s) => { const e = hold(p, 0.2, 0.4); o.frill += 0.13 * wave(p, 3) * e; o.hz += 0.06 * s * e; }],
+  ripple: [1.5, (p, o, s, m, u) => { const n = Math.floor(p / 0.16); if (n > m.flicked && n < 4) { m.flicked = n; for (const q of u.springs) if (q.b.name === 'plate' + 'ABC'[n - 1] && q.tip) q.vel.x += 2.4 * s; } o.byaw += 0.05 * wave(p, 2) * hold(p, 0.2, 0.5); o.hz -= 0.05 * s * hold(p, 0.3, 0.4); }],
+  graze: [4.2, (p, o, s) => { const e = hold(p, 0.34, 0.34); o.neck += 1.05 * e; o.hy += 0.4 * s * e * Math.sin(p * 5.5); o.hx += 0.05 * wave(p, 5) * smooth(0.8, 1, e); }],
+  reach: [3.0, (p, o, s) => { const e = hold(p, 0.35, 0.35); o.neck -= 0.24 * e; o.hx -= 0.12 * e; o.hy += 0.3 * s * e; }],
+  peep: [0.8, (p, o, s, m, u) => { if (!m.flicked) { m.flicked = 1; talk(u.face, 0.35); } const e = Math.max(0, wave(p, 1)); o.by += 0.05 * e; o.bk += 0.05 * wave(p, 1.5) * (1 - p); o.up += 0.6 * e; o.hx -= 0.12 * e; }],
+  hatTip: [1.5, (p, o, s) => { const e = hold(p, 0.12, 0.3); o.hz += 0.24 * s * e; o.hx += 0.07 * wave(p, 2) * e; o[s > 0 ? 'upL' : 'upR'] += 0.8 * e; }],
 };
 function flick(springs, side) {
   const n = side < 0 ? 'L' : 'R';
@@ -552,7 +571,7 @@ function animate(g, dt, t, now) {
 
   // ---- where we are in the stride ----
   const hop = gait === 'hop' && w > 0;
-  const rate = clamp(speed / who.stride, gait === 'stomp' ? 0.7 : 0.95, gait === 'scuttle' ? 3.2 : gait === 'stomp' ? 1.5 : hop ? 2.1 : 2.3);
+  const rate = clamp(speed / who.stride, gait === 'stomp' ? 0.7 : 0.95, gait === 'scuttle' || who.quick ? 3.2 : gait === 'stomp' ? 1.5 : hop ? 2.1 : 2.3);
   if (w > 0.03) m.phase += dt * TAU * rate;
   else if (m.step > 0.03) m.phase += dt * TAU * 1.7;
   else m.phase = Math.round(m.phase / Math.PI) * Math.PI; // rest on a planted foot
@@ -680,6 +699,19 @@ function animate(g, dt, t, now) {
       head.position.y += breath * 0.004 * calm - hopK * 0.05 * w;
     }
   }
+
+  // a long neck: every joint takes a share of the look and answers a beat after the one below it
+  if (who.neck && b.neck1) {
+    for (let i = 0; i < 3; i++) {
+      const n = b[NECKS[i]], lag = i * 0.6;
+      if (!n) break;
+      save(n);
+      turn(n, P.neck * (0.5 - i * 0.17) + lookX * 0.14 + P.hx * 0.22 + m.sad * 0.13 - rx * 0.2 + Math.sin(T0 * 1.3 - lag) * 0.014 * calm + Math.sin(m.phase * 2 - 0.9 - lag) * 0.028 * w,
+        lookY * 0.16 + P.hy * 0.2 - clamp(turning * 0.02, -0.08, 0.08), P.hz * 0.22 - rz * 0.25 + Math.sin(T0 * 0.8 - lag) * 0.026 * calm + Math.sin(m.phase - 0.5 - lag) * 0.03 * w);
+    }
+    if (head) turn(head, -P.neck * 0.8 - m.sad * 0.12, 0, 0);
+  }
+  if (P.frill && b.frill) { save(b.frill); turn(b.frill, P.frill, 0, 0); }
 
   // arms, wings, claws: swing against the legs a beat late, hang easy at rest. Arms a game has posed are its own.
   const limbs = u.arms || u.wings || u.claws;
