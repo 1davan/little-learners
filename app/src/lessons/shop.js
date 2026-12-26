@@ -53,12 +53,12 @@ export default class ShopLesson extends Lesson {
     const pg = (this.penguin = makeAnimal('penguin'));
     pg.position.copy(S.PENGUIN); pg.rotation.y = -0.22; pg.userData.noWalk = true; pg.scale.setScalar(1); pg.userData.baseScale = 1;
     this.root.add(pg);
-    const stool = bake('prop_shopk_stool'); stool.position.set(S.PENGUIN.x, 0, S.PENGUIN.z); this.root.add(stool);
+    const stool = bake('prop_shopk_stool'); stool.position.set(S.PENGUIN.x, 0, S.PENGUIN.z); stool.scale.y = S.PENGUIN.y / 1.62; this.root.add(stool);
     const cap = bake('prop_shopk_cap', { ink: 0.018 });
-    cap.position.set(0.02, 2.67, -0.02); cap.rotation.set(-0.1, 0, -0.07); cap.scale.setScalar(1.12);
+    cap.position.set(0.02, 2.13, -0.04); cap.rotation.set(-0.1, 0, -0.07); cap.scale.setScalar(1.12);
     pg.add(cap); pg.updateMatrixWorld(true); pg.userData.head.attach(cap);
     // Pip has the best seat in the cosy corner
-    this.pip.position.set(S.CORNER_X + 3.9, 0, -0.5); this.pip.rotation.y = -0.42;
+    this.pip.position.set(S.CORNER_X - 3.75, 0, 0.35); this.pip.rotation.y = 0.4;
     this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72; this.pip.userData.noWalk = true;
     this.finaleRain = false;
 
@@ -94,9 +94,8 @@ export default class ShopLesson extends Lesson {
     };
     this.view = {
       shop: fit(-5.05, 4.35, -0.42, 5.75, 0.1),
-      pay: fit(-3.1, 4.4, -0.42, 4.6),
       give: fit(-5.6, -1.3, -0.5, 3.0),
-      corner: fit(S.CORNER_X - 4.6, S.CORNER_X + 4.6, -0.3, 3.7, 0.1),
+      corner: fit(S.CORNER_X - 4.9, S.CORNER_X + 4.2, -0.35, 3.8, 0.1),
     };
   }
   look(name, dur = 0.75) { this.camAt = name; const v = this.view[name]; return this.glideCamera(v.pos, v.look, dur); }
@@ -304,8 +303,12 @@ export default class ShopLesson extends Lesson {
       let bottom = Math.max(p.y - hh, GLASS), X = clamp(p.x, -3.0 + hw * 0.5, 4.3);
       bottom = Math.min(bottom, 5.35 - hh * 2);
       const overBag = CT + BAG_H + 0.36, overTill = CT + 1.86;
-      if (X - hw < BAG_R && bottom < overBag) { if (bottom > overBag - 0.55 || h.last.y - hh >= overBag - 0.01) bottom = overBag; else X = BAG_R + hw; }
-      if (X + hw > TILL_L && bottom < overTill) { if (bottom > overTill - 0.45 || h.last.y - hh >= overTill - 0.01) bottom = overTill; else X = TILL_L - hw; }
+      // still between the shelves, level with the bag or the till: it stays back there until it is clear of them, so
+      // it neither jumps aside nor goes through them
+      h.behind = o.position.z < -0.7 && ((X - hw < BAG_R && bottom < overBag) || (X + hw > TILL_L && bottom < overTill));
+      if (h.behind) { bottom = Math.max(bottom, S.SHELF_Y[0] + 0.01); X = clamp(X, -2.3 + hw, 2.3 - hw); }
+      else if (X - hw < BAG_R && bottom < overBag) { if (bottom > overBag - 0.55 || h.last.y - hh >= overBag - 0.01) bottom = overBag; else X = BAG_R + hw; }
+      if (!h.behind && X + hw > TILL_L && bottom < overTill) { if (bottom > overTill - 0.45 || h.last.y - hh >= overTill - 0.01) bottom = overTill; else X = TILL_L - hw; }
       o.position.x = X; o.position.y = bottom + hh;
       this.beam(h);
       if (this.held === h && o.beeped && Math.abs(X - BAG.x) < 0.62 && bottom < overBag + 0.18 && h.last.y >= o.position.y - 0.001 && h.t > 0.25) this.letGo(false);
@@ -476,7 +479,6 @@ export default class ShopLesson extends Lesson {
     const R = this.R, lv = this.level;
     this.board.setPrice(R.pay, { number: lv > 0, ids: lv === 1 ? R.list : null });
     this.turnBoard(true);
-    this.wait(0.12).then(() => this.look('pay', 0.8));
     // the coins come from the friend, roll along the rail and stop by the till: exactly as many as she needs in
     // Levels 1 and 2, always five in Level 3
     const n = lv === 2 ? 5 : R.pay, f = this.friend;
@@ -522,7 +524,7 @@ export default class ShopLesson extends Lesson {
     }).then(() => { c.visible = false; });
     const last = this.paid >= need;
     this.wait(0.3).then(() => {
-      const r = this.board.rings[i]; if (r) { const k = r.coin; k.visible = true; const s = 0.255 / COIN_R; this.s.anim(0.3, (_, p) => k.scale.setScalar(s * Math.max(0.01, p < 0.6 ? Ease.out(p / 0.6) * 1.15 : 1.15 - 0.15 * ((p - 0.6) / 0.4)))); }
+      const r = this.board.rings[i]; if (r) { const k = r.coin; k.visible = true; const s = r.group.userData.k; this.s.anim(0.3, (_, p) => k.scale.setScalar(s * Math.max(0.01, p < 0.6 ? Ease.out(p / 0.6) * 1.15 : 1.15 - 0.15 * ((p - 0.6) / 0.4)))); }
       if (need > 1) this.say(COUNT[i], { voice: false });
       this.nod(this.penguin);
       this.s.anim(0.22, (_, p) => { const q = Math.sin(p * Math.PI) * 0.03; this.F.till.scale.set(1 + q * 0.5, 1 - q, 1 + q * 0.5); }).then(() => this.F.till.scale.setScalar(1));
@@ -540,11 +542,10 @@ export default class ShopLesson extends Lesson {
     setFace(this.penguin.userData.face, 'joy');
     this.wait(1.6).then(() => setFace(this.penguin.userData.face, 'happy'));
     await this.wait(0.36);
-    if (this.phase === 'give') this.look('give', 0.75);
     if (this.phase === 'give') this.cue();
     this.wait(0.7).then(() => this.s.anim(0.4, (e) => { d.position.z = z + 0.46 * (1 - e); }, Ease.inOut));
     // coins that were not needed roll back to the friend
-    this.coins.filter((c) => c.state === 'spare').reverse().forEach((c, i) => this.wait(i * 0.09).then(() => this.rollCoin(c, -1.7, 0.5)).then(() => { const a = c.position.clone(), b = this.friend.at(0.55, 1.0, 0.95); return this.move(c, 0.3, (_, p) => { c.position.lerpVectors(a, b, p); c.position.y += Math.sin(p * Math.PI) * 0.5; c.scale.setScalar(Math.max(0.01, 1 - Math.max(0, p - 0.7) / 0.3)); }); }).then(() => { c.visible = false; }));
+    this.coins.filter((c) => c.state === 'spare').reverse().forEach((c, i) => this.wait(i * 0.17).then(() => this.rollCoin(c, -1.7, 0.45)).then(() => { const a = c.position.clone(), b = this.friend.at(0.55, 1.0, 0.95); return this.move(c, 0.3, (_, p) => { c.position.lerpVectors(a, b, p); c.position.y += Math.sin(p * Math.PI) * 0.5; c.scale.setScalar(Math.max(0.01, 1 - Math.max(0, p - 0.7) / 0.3)); }); }).then(() => { c.visible = false; }));
   }
   bagReady() { const b = this.bag; if (b) b.userData.free = !this.goods.some((g) => g.state === 'bagging'); }
 
@@ -594,7 +595,7 @@ export default class ShopLesson extends Lesson {
     const h = this.held;
     if (h) {
       this.idle = 0; h.t += dt; h.k = Ease.out(Math.min(1, h.t / 0.15));
-      const zt = h.kind === 'good' ? HAND_Z : h.kind === 'coin' ? RAIL_Z : 1.4, o = h.o;
+      const zt = h.kind === 'good' ? (h.behind ? -0.62 - Math.max(0.4, h.o.userData.hd) : HAND_Z) : h.kind === 'coin' ? RAIL_Z : 1.4, o = h.o;
       o.position.z += (zt - o.position.z) * (1 - Math.exp(-dt * (h.kind === 'bag' ? 12 : 26)));
       if (h.moved || h.k < 1 || Math.abs(zt - o.position.z) > 0.004 || this.camAt) this.follow(h);
       // a little swing from the wrist, on top of the exact position

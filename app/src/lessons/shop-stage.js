@@ -21,11 +21,11 @@ export const SLOT = new T.Vector3(TILL.x - 0.46, CT + 1.2, TILL.z - 0.12);   // 
 export const RAIL_Y = CT + 0.05, RAIL_Z = 0.62, COIN_R = 0.33;
 export const BOARD = new T.Vector3(0, 0.8, 0.95);
 export const CUSTOMER = new T.Vector3(-4.12, 0, 0.2);
-export const PENGUIN = new T.Vector3(3.5, 1.62, -1.78);
+export const PENGUIN = new T.Vector3(3.5, 2.12, -1.78);
 export const WALL_Z = -3.6;
 export const CORNER_X = -11.4;               // the cosy corner's middle
 // where happy customers settle, in the order they come (farthest first, so nobody has to squeeze past)
-export const SEATS = [[-13.7, -1.5], [-11.4, -2.0], [-9.1, -1.5], [-12.6, 0.35], [-10.2, 0.35]];
+export const SEATS = [[-14.0, -1.9], [-11.3, -2.1], [-8.6, -1.9], [-12.65, 0.45], [-9.95, 0.45]];
 
 const LOOKS = [
   { wall: ['#fff1da', '#ffe7c6'], dot: '#ffffff', sky: ['#6db9ee', '#dff1ff'], hill: ['#ffffff', '#dfeaff', '#c3d6f8'], pine: '#4f9a7c', sun: '#fff0a8', floor: ['#dca468', '#d2975a', '#e3ae74', '#c98c50'],
@@ -290,14 +290,14 @@ export class Board {
   // the price: a big number (Levels 2 and 3) and one empty place for each coin
   setPrice(n, { number = true, ids = null } = {}) {
     this.clear(this.back); this.rings = [];
-    const r = 0.27, gap = n > 4 ? 0.53 : 0.6, w = (n - 1) * gap, x0 = number ? (n > 4 ? 0.36 : 0.42) : 0;
-    if (number) { const d = pic(digit(n), 1.0); d.position.set(-1.18, 0.0, 0.05); this.back.add(d); }
+    const r = n > 4 ? 0.235 : 0.27, gap = n > 4 ? 0.49 : 0.6, w = (n - 1) * gap, x0 = number ? 0.42 : 0;
+    if (number) { const d = pic(digit(n), 1.0); d.position.set(n > 4 ? -1.27 : -1.18, 0.0, 0.05); this.back.add(d); }
     for (let i = 0; i < n; i++) {
       const g = new T.Group(); g.position.set(x0 + i * gap - w / 2, 0, 0.034);
       const h = new T.Mesh(geo.circle(r, 32), basic(0xeedcb8, { fog: false })); h.position.z = 0.004; g.add(h);
       const e = new T.Mesh(geo.ring(r - 0.028, r, 36), basic(0xd0a868, { fog: false })); e.position.z = 0.008; g.add(e);
       if (ids && ids[i]) { const p = pic(photoOf(ids[i]), 0.42); p.material.opacity = 0.55; p.position.z = 0.012; g.add(p); }
-      const c = makeCoin(); c.scale.setScalar(0.255 / COIN_R); c.position.z = 0.03; c.visible = false; g.add(c);
+      const c = makeCoin(); g.userData.k = (r - 0.015) / COIN_R; c.scale.setScalar(g.userData.k); c.position.z = 0.03; c.visible = false; g.add(c);
       this.back.add(g); this.rings.push({ group: g, coin: c });
     }
   }

@@ -24,7 +24,7 @@ function join(meshes) {
     for (let i = 0; i < p.count; i++) {
       _v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).toArray(P, (v0 + i) * 3);
       _v.fromBufferAttribute(n, i).applyMatrix3(_n).normalize().toArray(N, (v0 + i) * 3);
-      if (c) { C[(v0 + i) * 3] = c.getX(i); C[(v0 + i) * 3 + 1] = c.getY(i); C[(v0 + i) * 3 + 2] = c.getZ(i); } else q.toArray(C, (v0 + i) * 3);
+      if (c) { C[(v0 + i) * 3] = c.getX(i) * q.r; C[(v0 + i) * 3 + 1] = c.getY(i) * q.g; C[(v0 + i) * 3 + 2] = c.getZ(i) * q.b; } else q.toArray(C, (v0 + i) * 3);
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) I[i0++] = g.index.getX(i) + v0;
     else for (let i = 0; i < p.count; i++) I[i0++] = i + v0;

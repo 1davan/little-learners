@@ -101,8 +101,8 @@ export class Friend {
     const k = Math.min(0.68, 0.42 / u.hw, 0.4 / u.hh);
     this.k = k;
     g.add(o); o.visible = true; o.rotation.set(0, 0, 0); u.turn.rotation.set(0, 0, 0); u.turn.scale.setScalar(1);
-    const from = V(BAG_AT.x, 0.5, BAG_AT.z), over = V(BAG_AT.x * 0.9, 1.75, BAG_AT.z + 0.05);
-    const small = Math.min(k, 0.6 / (2 * u.hd), 0.8 / (2 * u.hw)) / K;
+    const small = Math.min(k, 0.4 / (2 * u.hd), 0.64 / (2 * u.hw)) / K;            // it fits through the bag's mouth
+    const from = V(BAG_AT.x, 0.12 + u.hh * small, BAG_AT.z), over = V(BAG_AT.x, 1.18 + u.hh * small, BAG_AT.z);
     o.scale.setScalar(small);
     const kind = u.good.use, hold = this.holdAtK(o, k);
     const face = g.userData.face;
