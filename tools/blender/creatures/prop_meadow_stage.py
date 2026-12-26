@@ -1,6 +1,4 @@
-"""Feelings stages and big set dressing (each stands on y = 0, flat top at y = 3.0 where Pip and the props stand).
-  prop_m_hill       L1 picnic hill: a smooth grassy mound (top radius ~3.3, foot ~4.6) with a red-and-white checked
-                  blanket on top (layer 'blanket', its top at y 3.0) that drapes over the front edge like real cloth.
+"""Feelings stages and big set dressing (each stands on y = 0, flat top at y = 3.0 where Pip and the props stand). (The L1 picnic hill is grown in game: app/src/lessons/feelings-hill.js.)
   prop_m_playtable  L2 wooden play table 7.4 x 2.8 top at 3.0 (plank top), red apron with a row of bunting pennants
                   (layers 'band', 'bunting'), chunky coloured legs on yellow feet ('legs', 'feet').
   prop_m_rug        a round striped play rug (radius 6.2, scale it flat in z in game) with a soft coral rim.
@@ -8,114 +6,16 @@
                   roots, round moss cushions (layer 'moss').
   prop_m_rings      stacking-rings toy (~1.1 tall).
 Uses MProp and the clean-paint helpers from prop_meadow_shapes.py (raw geometry, plane cuts, face paint).
-ONLY=prop_m_hill tools/blender/build.sh prop_meadow_stage"""
+ONLY=prop_m_stump tools/blender/build.sh prop_meadow_stage"""
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'props'))
 from kit import Prop, rounded
-from prop_meadow_shapes import (MProp, soft_slab, lathe_at, insert_y, insert_r, fillet, rrect, circle_poly, dense)
+from prop_meadow_shapes import (MProp, soft_slab, lathe_at, insert_r, fillet, rrect, circle_poly, dense)
 
 ONLY = [s for s in os.environ.get('ONLY', '').split(',') if s]
 TOP = 3.0
 TAU = math.tau
-GRASS, GRASS_D, GRASS_L = 0x7cc95c, 0x62b04a, 0x96dc72
-
-
-# ---------------- picnic hill ----------------
-HILL_TOP = TOP - 0.05      # the grass top; the blanket (0.05 thick) brings the stage to TOP
-
-
-def hill_profile():
-    prof = [(0, 0), (4.55, 0), (4.3, 0.6), (3.85, 1.8), (3.45, 2.6), (3.3, HILL_TOP), (0, HILL_TOP)]
-    return [q[:2] for q in rounded(prof, 0.35, n=5)]
-
-
-def hill_path(step=0.02):
-    """the hill's surface from the top centre outward and down: [(s, r, y, nr, ny)], s = arc length"""
-    prof = hill_profile()[::-1]          # (0, top) ... (4.55, 0) ... (0, 0)
-    pts = []
-    for (r0, y0), (r1, y1) in zip(prof, prof[1:]):
-        if r1 < r0 and y1 < 0.01:
-            break                          # stop at the foot (the bottom disc isn't part of the surface)
-        L = math.hypot(r1 - r0, y1 - y0)
-        k = max(1, int(L / step))
-        for j in range(k):
-            t = j / k
-            pts.append((r0 + (r1 - r0) * t, y0 + (y1 - y0) * t))
-    out, s = [], 0.0
-    for i, (r, y) in enumerate(pts):
-        if i:
-            s += math.hypot(r - pts[i - 1][0], y - pts[i - 1][1])
-        a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
-        tr, ty = b[0] - a[0], b[1] - a[1]
-        l = math.hypot(tr, ty) or 1
-        out.append((s, r, y, -ty / l, tr / l))     # outward normal = tangent turned +90 degrees
-    return out
-
-
-def hill():
-    p = MProp('prop_m_hill', base=GRASS).raw().facepaint()
-    prof = insert_y(hill_profile(), [0.5])
-    lathe_at(p, prof, [TAU * i / 72 for i in range(72)])
-    p.paint_fn(lambda q, n: q.y > HILL_TOP - 0.3 and n.y > 0.8, GRASS_L)
-    p.paint_fn(lambda q, n: q.y < 0.5, GRASS_D)
-    # the blanket: a checked square laid on the top and wrapped over the rounded edge by arc length, so the front
-    # and the corners hang down the slope like cloth (grid lines on the checks: perfectly clean squares)
-    p.layer('blanket', base=0xffffff).raw().facepaint()
-    path = hill_path()
-    S = [q[0] for q in path]
-
-    def at(s):
-        import bisect
-        i = min(max(1, bisect.bisect_left(S, s)), len(S) - 1)
-        a, b = path[i - 1], path[i]
-        t = 0.0 if b[0] == a[0] else max(0.0, min(1.0, (s - a[0]) / (b[0] - a[0])))
-        return [a[k] + (b[k] - a[k]) * t for k in range(5)]
-
-    def place(u, v, off):
-        rho = math.hypot(u, v)
-        dx, dz = (u / rho, v / rho) if rho > 1e-6 else (0.0, 1.0)
-        _, r, y, nr, ny = at(rho)
-        rr = r + off * nr
-        return (dx * rr, y + off * ny, dz * rr)
-
-    CELL, W, Z0, Z1, SUB = 0.6, 2.4, -1.0, 3.8, 3
-    nu, nv = int(round(2 * W / CELL)) * SUB, int(round((Z1 - Z0) / CELL)) * SUB
-    us = [-W + 2 * W * i / nu for i in range(nu + 1)]
-    vs = [Z0 + (Z1 - Z0) * j / nv for j in range(nv + 1)]
-    verts, faces = [], []
-    T = {}
-    B = {}
-    for i, u in enumerate(us):
-        for j, v in enumerate(vs):
-            T[i, j] = len(verts); verts.append(place(u, v, 0.05))
-            B[i, j] = len(verts); verts.append(place(u, v, 0.006))
-    for i in range(nu):
-        for j in range(nv):
-            faces.append((T[i, j], T[i + 1, j], T[i + 1, j + 1], T[i, j + 1]))
-            faces.append((B[i, j], B[i, j + 1], B[i + 1, j + 1], B[i + 1, j]))
-    ring = [(i, 0) for i in range(nu)] + [(nu, j) for j in range(nv)] + [(i, nv) for i in range(nu, 0, -1)] + [(0, j) for j in range(nv, 0, -1)]
-    for k in range(len(ring)):
-        a, b = ring[k], ring[(k + 1) % len(ring)]
-        faces.append((T[a], B[a], B[b], T[b]))
-    p.mesh(verts, faces)
-    mid = [(s, r + 0.028 * nr, y + 0.028 * ny) for s, r, y, nr, ny in path]
-
-    def uv(q):
-        rq = math.hypot(q.x, q.z)
-        if q.y > HILL_TOP - 0.02 and rq < 2.8:
-            return q.x, q.z
-        s = min(mid, key=lambda m: (m[1] - rq) ** 2 + (m[2] - q.y) ** 2)[0]
-        return (q.x / rq * s, q.z / rq * s) if rq > 1e-6 else (0.0, 0.0)
-
-    def check(q, n):
-        u, v = uv(q)
-        return (math.floor(u / CELL + 1e-6) + math.floor((v - 0.2) / CELL + 1e-6)) % 2 == 0
-    p.paint_fn(check, 0xff5a5a)
-    p.layer('skin')
-    p.bone('body', (0, 0, 0), (0, TOP, 0))
-    p.extras['outline'] = 0.035
-    p.build()
 
 
 # ---------------- play table ----------------
@@ -276,7 +176,7 @@ def rings():
     p.build()
 
 
-MODELS = dict(prop_m_hill=hill, prop_m_playtable=playtable, prop_m_rug=rug, prop_m_stump=stump, prop_m_rings=rings)
+MODELS = dict(prop_m_playtable=playtable, prop_m_rug=rug, prop_m_stump=stump, prop_m_rings=rings)
 for name, fn in MODELS.items():
     if not ONLY or name in ONLY:
         fn()

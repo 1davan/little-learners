@@ -221,7 +221,7 @@ export const STORIES = {
   // sad: Pip's ball rolls off the table and bounces away
   ballRoll: async (ctx, P) => {
     const ball = makeBall(0.45, [C.blue, C.yellow, C.red]);
-    ball.position.set(P.x + 1.2, TOP + 0.45, P.z + 0.7);
+    ball.position.set(P.x + 1.6, TOP + 0.45, P.z + 0.7);
     ctx.props.add(ball);
     await popIn(ctx.s, ball, 1, 0.3, { sound: false });
     await ctx.wait(0.1);
@@ -233,7 +233,7 @@ export const STORIES = {
     ctx.s.tween(ctx.pip.rotation, { y: 0 }, 0.6, Ease.inOut);
     // fix: the ball comes bouncing back up onto the table
     return async () => {
-      await physics.toss(ball, V(P.x + 1.4, TOP + 0.5, P.z + 0.7), { arc: 2, time: 0.8, maxT: 1.1 });
+      await physics.toss(ball, V(P.x + 1.6, TOP + 0.5, P.z + 0.7), { arc: 2, time: 0.8, maxT: 1.1 });
     };
   },
 
@@ -321,7 +321,7 @@ export const STORIES = {
   // angry: a cheeky frog hops in and grabs Pip's ball
   frogTakes: async (ctx, P) => {
     const ball = makeBall(0.4, [C.orange, C.yellow]);
-    ball.position.set(P.x + 1.4, TOP + 0.4, P.z + 0.8);
+    ball.position.set(P.x + 1.55, TOP + 0.4, P.z + 0.8);
     ctx.props.add(ball);
     await popIn(ctx.s, ball, 1, 0.25, { sound: false });
     ctx.dyn(ball, { shape: 'ball', r: 0.4, bounce: 0.5 });
@@ -351,7 +351,7 @@ export const STORIES = {
       sfx.ribbit();
       await hopTo(frog.position.x, P.x + 3.2, 1.6);
       ctx.props.attach(ball);
-      physics.toss(ball, V(P.x + 1.2, TOP + 0.4, P.z + 0.8), { arc: 1.6, time: 0.65, maxT: 0.9, r: 0.4, shape: 'ball' });
+      physics.toss(ball, V(P.x + 1.55, TOP + 0.4, P.z + 0.8), { arc: 1.6, time: 0.65, maxT: 0.9, r: 0.4, shape: 'ball' });
       await hop(ctx.s, frog, 0.5, 0.5);
     };
   },

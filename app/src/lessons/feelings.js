@@ -17,7 +17,7 @@ import { Ease } from '../engine/tween.js';
 import { physics } from '../engine/physics.js';
 import { project, screenRadius } from '../engine/stage.js';
 import { STORIES } from './feelings-stories.js';
-import { TOP, makeStage, stagePhysics, makeBasket } from './feelings-props.js';
+import { TOP, makeStage, stagePhysics, makeBasket, groundY } from './feelings-props.js';
 import { frame, calmBackdrop } from './view-tools.js';
 
 // Per level: the stage Pip stands on, the friends who visit, and one round per row:
@@ -72,12 +72,15 @@ const HEAD_S = 1.22; // bigger heads → bigger, easier-to-read faces
 // where the chosen friend stands on the stage (Pip's left; the story props are on his right), and where it steps up
 // from (the stage's front foot)
 const ON_STAGE = { picnic: [-2.4, 1.0], toytable: [-1.9, 0.2], stump: [-2.2, 0.5] }; // (picnic: clear of the basket)
-const FOOT_Z = { picnic: 2.0, toytable: -0.6, stump: 0.9 };
-// the friends who stayed gather on the grass at the stage's left (the side they hop down), two rows of three
-const SLOTS = [[-6.4, -4.6], [-8.0, -4.6], [-7.2, -6.2], [-9.6, -4.6], [-8.8, -6.2], [-10.4, -6.2]]; // 1.6 apart
-// the finale: they all walk into one row in front of the stage, at least 1.7 apart, facing the child
-const ROW_Z = 2.4, ROW_DX = 1.7, ROW_CX = -3.0;
-const rowSpot = (i, n) => new T.Vector3(ROW_CX + (i - (n - 1) / 2) * ROW_DX, 0, ROW_Z);
+const FOOT_Z = { picnic: 2.5, toytable: -0.6, stump: 0.9 };
+// where a friend lands when it hops down (x; past the stage's side)
+const DOWN_X = { picnic: -6.6, toytable: -5.0, stump: -5.0 };
+// The friends who stayed gather either side of the stage, a place each, left and right in turn: on the picnic hill's two
+// grassy shoulders, on the flat levels staggered on the ground so no one stands behind another.
+const SEATS = { picnic: [[6.3, -4.2], [7.95, -4.8], [5.1, -6.7]], flat: [[7.2, -4.4], [5.7, -7.0], [8.9, -7.6]] };
+// the finale: they all walk into one row in front of the stage, facing the child
+const ROW_Z = 2.6, ROW_DX = 1.75;
+const rowSpot = (i, n) => new T.Vector3((i - (n - 1) / 2) * ROW_DX, 0, ROW_Z);
 const CAM_WIDE = [[0, 4.7, 13.2], [0, 2.6, 0]];
 const CAM_STORY = [[0, 4.3, 9.6], [0, 3.1, -1.5]]; // Pip and the story big while it plays and while she comforts
 
@@ -90,7 +93,7 @@ export default class FeelingsLesson extends Lesson {
     this.root.add(stage);
     stagePhysics(this.lv.stage, STAGE_C);
     // Pip's body is solid for the story props: rain, a flying lid or a ball bounce off him, never pass through
-    physics.box(new T.Vector3(PIP_POS.x, TOP + 1.2, PIP_POS.z), new T.Vector3(1.4, 2.4, 1.1));
+    physics.box(new T.Vector3(PIP_POS.x, TOP + 1.2, PIP_POS.z), new T.Vector3(2.05, 2.4, 1.1));
     if (this.lv.stage === 'stump') {
       // a basket on the grass (a real physics container: acorns can be thrown in)
       const b = makeBasket(0xd9a066, 0.75, 0.6);
@@ -135,6 +138,19 @@ export default class FeelingsLesson extends Lesson {
       if (h) y = Math.max(y, h.point.y);
     }
     return y;
+  }
+  groundY(x, z) { return groundY(this.lv.stage, STAGE_C, x, z); }
+  // An unhurried walk along a smooth curve through the given [x, z] points, feet on the grass, looking where it goes.
+  async stroll(a, pts, speed = 3) {
+    const curve = new T.CatmullRomCurve3([a.position.clone().setY(0), ...pts.map(([x, z]) => new T.Vector3(x, 0, z))], false, 'centripetal');
+    const len = curve.getLength(), p = new T.Vector3(), d = new T.Vector3(), yaw0 = a.rotation.y;
+    await this.s.anim(Math.max(0.5, len / speed), (e, q) => {
+      curve.getPointAt(e, p); curve.getTangentAt(Math.min(0.999, e), d);
+      a.position.set(p.x, this.groundY(p.x, p.z), p.z);
+      const to = Math.atan2(d.x, d.z), k = Math.min(1, (q * len) / speed / 0.3);
+      a.rotation.y = k < 1 ? yaw0 + Math.atan2(Math.sin(to - yaw0), Math.cos(to - yaw0)) * k : to;
+    }, Ease.inOut);
+    a.rotation.y = Math.atan2(Math.sin(a.rotation.y), Math.cos(a.rotation.y));
   }
   // stuck child: the friend who feels the same as Pip hops
   nudgeTarget() { return this.busy ? null : this.friends.find((f) => f.userData.feeling === this.emo) || null; }
@@ -182,10 +198,7 @@ export default class FeelingsLesson extends Lesson {
     // the friends who were not chosen walk off at the sides (the chosen one already sits by the stage)
     for (const f of this.friends) {
       if (f.userData.tap) input.remove(f.userData.tap);
-      if (f.userData.col) { physics.removeStatic(f.userData.col); f.userData.col = null; }
-      if (this.stayed.includes(f)) continue;
-      const out = new T.Vector3(f.position.x < 0 ? -11 : 11, 0, f.position.z);
-      this.walkTo(f, out, { speed: 3, faceCamera: false }).then(() => this.root.remove(f));
+      if (!this.stayed.includes(f)) this.walkOff(f);
     }
     this.friends = [];
     this.glideCamera(...CAM_WIDE, 0.6);
@@ -219,7 +232,7 @@ export default class FeelingsLesson extends Lesson {
     const two = feelings.length === 2;
     // two friends stand either side of Pip's stage; with three, the middle one stands further forward and smaller,
     // so (seen from the raised camera) its head stays below the stage top and never covers Pip
-    const xs = two ? [-3.9, 3.9] : [-4.0, 0, 4.0];
+    const xs = two ? [-3.7, 3.7] : [-3.9, 0, 3.9];
     const zs = two ? [2.3, 2.3] : [2.2, 3.3, 2.2];
     const ss = two ? [1.05, 1.05] : [1.0, 0.75, 1.0];
     feelings.forEach((f, i) => {
@@ -267,6 +280,15 @@ export default class FeelingsLesson extends Lesson {
 
   promptText() { return `Find ${A(this.emo)} ${SAY_FEEL[this.emo]} friend!`; }
 
+  // a friend who is not needed any more walks off at its side: started once only (two walks at a time tugged it back and forth)
+  walkOff(o) {
+    if (o.userData.off) return;
+    o.userData.off = true;
+    if (o.userData.tap) o.userData.tap.enabled = false;
+    if (o.userData.col) { physics.removeStatic(o.userData.col); o.userData.col = null; }
+    this.walkTo(o, new T.Vector3(o.position.x < 0 ? -11 : 11, 0, o.position.z), { speed: 3, faceCamera: false }).then(() => { if (this.dead) return; this.root.remove(o); this.friends = this.friends.filter((x) => x !== o); });
+  }
+
   async tapFriend(a) {
     if (this.busy || !this.friends.includes(a)) return;
     const f = a.userData.feeling;
@@ -281,10 +303,8 @@ export default class FeelingsLesson extends Lesson {
     if (a.userData.col) { physics.removeStatic(a.userData.col); a.userData.col = null; }
     // the others wave bye and walk off at the sides (so the close-up of the comforting has nobody in front)
     for (const o of this.friends) if (o !== a) {
-      if (o.userData.col) { physics.removeStatic(o.userData.col); o.userData.col = null; }
       setFace(o.userData.face, 'happy');
-      const out = new T.Vector3(o.position.x < 0 ? -11 : 11, 0, o.position.z);
-      this.walkTo(o, out, { speed: 3, faceCamera: false }).then(() => { this.root.remove(o); this.friends = this.friends.filter((x) => x !== o); });
+      this.walkOff(o);
     }
     this.chosen = a;
     // it walks to the foot of the stage and hops up beside Pip (on his left: the story props are on his right)
@@ -292,10 +312,11 @@ export default class FeelingsLesson extends Lesson {
     const [ox, oz] = ON_STAGE[st];
     const to = new T.Vector3(PIP_POS.x + ox, TOP, PIP_POS.z + oz);
     to.y = this.standY(to.x, to.z); // on the stage's real top (the stump's rings stand a little proud of TOP)
-    const foot = new T.Vector3(to.x, 0, FOOT_Z[st]);
+    const foot = new T.Vector3(to.x, this.groundY(to.x, FOOT_Z[st]), FOOT_Z[st]);
     const go = (async () => {
       await this.walkTo(a, foot, { speed: 3.0, faceCamera: false });
       if (this.dead) return;
+      a.position.y = this.groundY(a.position.x, a.position.z);
       const from = a.position.clone(), s0 = a.scale.x;
       sfx.land();
       // up first, then over (it clears the stage's front slope instead of hopping through it)
@@ -471,32 +492,42 @@ export default class FeelingsLesson extends Lesson {
     (this.arriveP || Promise.resolve()).then(() => this.toSlot(a));
   }
 
-  // the friend hops down off the stage's left side and walks (round the back, for the right-hand slots) to its place
+  // the friend hops down off the stage's left side and walks to its place (round the back to the right-hand ones)
   async toSlot(a) {
-    const i = this.stayed.indexOf(a);
-    const [sx, sz] = SLOTS[i % SLOTS.length];
+    const i = this.stayed.indexOf(a), side = i % 2 ? 1 : -1, st = this.lv.stage;
+    const [dx, sz] = (SEATS[st] || SEATS.flat)[Math.floor(i / 2) % 3], sx = dx * side;
     const from = a.position.clone(), s0 = a.scale.x, S = 0.8;
-    const down = new T.Vector3(-5.0, 0, PIP_POS.z - 0.2);
+    const down = new T.Vector3(DOWN_X[st], 0, PIP_POS.z - 0.2);
+    down.y = this.groundY(down.x, down.z);
     sfx.land();
     // over first, then down (clear of the stage's side slope)
-    await this.s.anim(0.85, (_, p) => { const over = Ease.out(p), dn = Ease.in(p); a.position.set(from.x + (down.x - from.x) * over, from.y * (1 - dn) + Math.sin(p * Math.PI) * 0.25, from.z + (down.z - from.z) * over); a.scale.setScalar(s0 + (S - s0) * p); });
+    await this.s.anim(1.05, (_, p) => {
+      const over = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) ** 2, dn = Math.max(0, (p - 0.3) / 0.7) ** 2;
+      a.position.set(from.x + (down.x - from.x) * over, from.y + (down.y - from.y) * dn + Math.sin(p * Math.PI) * 0.4, from.z + (down.z - from.z) * over);
+      a.scale.setScalar(s0 + (S - s0) * p);
+    });
     a.position.copy(down);
     a.userData.baseScale = S;
     if (this.dead) return;
     if (this.finaleNow) return this.toRow(a); // (the level ended meanwhile: straight into the finale row)
-    await this.walkTo(a, new T.Vector3(sx, 0, sz), { speed: 2.4, faceCamera: false });
+    const back = st === 'picnic' ? -10.6 : -7.6;
+    await this.stroll(a, side < 0 ? [[sx, sz]] : [[-5.4, back + 1.6], [0, back], [5.4, back + 1.2], [sx, sz]], 3.2);
+    if (this.dead) return;
     if (this.finaleNow) return this.toRow(a);
-    await this.s.tween(a.rotation, { y: 0.45 }, 0.4, Ease.inOut);
+    await this.s.tween(a.rotation, { y: -side * 0.4 }, 0.5, Ease.inOut);
     a.userData.seated = true;
+    if (this.finaleNow) this.toRow(a);
   }
-  // the finale row in front of the stage (via a point clear of the stage's left side and the flowers)
+  // the finale row in front of the stage: each side comes round its own corner, the front ones first
   async toRow(a) {
-    const n = this.stayed.length, i = a.userData.rowI ?? this.stayed.indexOf(a), spot = rowSpot(i, n);
+    if (a.userData.inRow) return;
+    a.userData.inRow = true;
+    const spot = rowSpot(a.userData.rowI ?? this.stayed.indexOf(a), this.stayed.length);
     if (a.userData.rowDelay) await this.wait(a.userData.rowDelay); // (one after another: a little queue, never a clump)
     if (this.dead) return;
-    if (a.position.z < 1.5) await this.walkTo(a, new T.Vector3(-6.4, 0, 2.6), { speed: 3.6, faceCamera: false });
-    if (this.dead) return;
-    await this.walkTo(a, spot, { speed: 3.6, faceCamera: true });
+    const side = a.position.x < 0 ? -1 : 1;
+    await this.stroll(a, [[side * 6.6, 0.6], [spot.x + side * 1.2, ROW_Z - 0.1], [spot.x, spot.z]], 3.8);
+    if (!this.dead) await this.s.tween(a.rotation, { y: 0 }, 0.35, Ease.inOut);
   }
 
   update(dt, t) {
@@ -543,12 +574,9 @@ export default class FeelingsLesson extends Lesson {
   // ---- the ending: Pip on his stage with every friend who stayed; a poke makes a friend giggle ----
   // framed from the row of friends plus Pip on his stage, so it fills about 60% of the height and fits the 4:3 photo
   creationView() {
-    const n = Math.max(1, this.stayed.length);
-    const half = Math.max(3.4, ((n - 1) * ROW_DX) / 2 + 1.0);
-    const cx = Math.min(0, ROW_CX + 0.4);
-    const look = new T.Vector3(cx * 0.6, 2.5, -0.6);
-    const dist = Math.max(12.0, (half + Math.abs(cx * 0.4) + 0.6) / 0.484);
-    return { pos: [look.x, look.y + dist * 0.22, look.z + dist], look: [look.x, look.y, look.z] };
+    const half = Math.max(4.2, ((Math.max(1, this.stayed.length) - 1) * ROW_DX) / 2 + 1.2);
+    const look = new T.Vector3(0, 2.5, -0.6), dist = Math.max(12.0, half / 0.484);
+    return { pos: [0, look.y + dist * 0.22, look.z + dist], look: [look.x, look.y, look.z] };
   }
   creationObjects() { return this.stayed.slice(); }
   onAdmirePoke(obj) { setFace(obj.userData.face, 'joy'); poke(this.s, obj); this.s.wait(0.8).then(() => { if (obj.userData.face) setFace(obj.userData.face, 'happy'); }); }
@@ -556,12 +584,13 @@ export default class FeelingsLesson extends Lesson {
     setFace(this.pip.userData.face, 'happy');
     this.finaleNow = true;
     this.admireTime = 5;
-    for (const a of this.friends) if (!this.stayed.includes(a)) this.walkTo(a, new T.Vector3(a.position.x < 0 ? -11 : 11, 0, a.position.z), { speed: 3, faceCamera: false });
-    // everyone who stayed walks into one row in front of the stage and turns to the child: the one nearest the
-    // stage goes first, to the far (right) end, the others follow in a queue
-    const order = this.stayed.slice().sort((p, q) => q.position.x - p.position.x);
-    const n = order.length;
-    order.forEach((a, k) => { a.userData.rowI = n - 1 - k; a.userData.rowDelay = k * 0.35; });
+    for (const a of this.friends) if (!this.stayed.includes(a)) this.walkOff(a);
+    // everyone who stayed walks into one row in front of the stage and turns to the child: each side fills its half
+    // from the middle outward (the last friend hops down on the left, so it takes the left end)
+    const last = this.stayed[this.stayed.length - 1];
+    const right = this.stayed.filter((a, i) => i % 2 && a !== last), left = this.stayed.filter((a) => !right.includes(a));
+    left.forEach((a, k) => { a.userData.rowI = left.length - 1 - k; a.userData.rowDelay = k * 0.5; });
+    right.forEach((a, k) => { a.userData.rowI = left.length + k; a.userData.rowDelay = 0.2 + k * 0.5; });
     for (const a of this.stayed) { setFace(a.userData.face, 'happy'); if (a.userData.seated) this.toRow(a); }
   }
 }
