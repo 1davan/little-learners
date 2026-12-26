@@ -48,7 +48,7 @@ const MARGIN = [0.025, 0.025, 0.15, 0.13];           // left, right, top, bottom
 const VMAX = 1.9;                                     // the train never goes faster than 2 units/s
 const STUCK_DEMO = 8;                                 // seconds without a touch -> the hand shows the step again
 const BOB_EVERY = 1.4;                                // the target's silent "use me" bob
-const PIP_HOME = V(3.95, PY, 0.55);                   // beside the box, inside every view
+const PIP_HOME = V(4.15, PY, 1.15);                   // beside the box, clear of its lid when that swings open behind it
 const SIGN_AT = V(10.5, 0, -2.8);                     // well right of the station: never cut by a frame edge
 
 export default class LettersLesson extends Lesson {
@@ -61,14 +61,12 @@ export default class LettersLesson extends Lesson {
     setSky(['meadow', 'build', 'build'][lv], [0, 0, 1][lv]);
     this.pickSet();
     this.livery = LIVERY[lv];
-    this.station = makeStation(lv, this.set);
+    this.station = makeStation(lv);
     this.root.add(this.station);
     physics.box(V(0, PY / 2, 1.05), V(26, PY, 4));                     // the platform top
     this.sign = makeSign(this.set);
     this.sign.position.copy(SIGN_AT);
     this.root.add(this.sign);
-    this.lanterns = [];
-    if (lv === 2) for (const x of [-2.6, 2.9]) this.addLantern(x);
     this.trunk = makeTrunk();
     this.root.add(this.trunk);
     this.train = makeTrain(this.livery, [...this.set]);
@@ -144,15 +142,6 @@ export default class LettersLesson extends Lesson {
       Object.assign(go.style, { top: 'auto', bottom: '3vmin', left: '0', right: '0', width: 'fit-content', margin: '0 auto' });
       this.offs.push(() => go.setAttribute('style', old));
     }
-  }
-  addLantern(x) {
-    const p = propModel('prop_lanternpost');
-    if (!p) return;
-    p.position.set(x, 0, -2.75);
-    this.root.add(p);
-    this.lanterns.push(p);
-    const lan = propModel('prop_lantern', { tint: 0xffb04a });
-    if (lan) { lan.position.set(x + 0.48, 1.67, -2.75); this.root.add(lan); this.lanterns.push(lan); }
   }
 
   // which set of four letters (each FINISHED level brings the next; sets with missing models are skipped)
@@ -1272,7 +1261,6 @@ export default class LettersLesson extends Lesson {
     // the train can fill 90% of the width); the box and the Level 3 lamp posts leave the picture; Pip walks out of
     // the shot to the right (he never stands in front of a carriage); then the camera frames the train
     const photoX = -((this.cars.length - 1) * PITCH - 2.5) / 2;
-    for (const l of this.lanterns) this.fadeAway(l, 0.6);
     this.fadeAway(this.trunk, 0.6);
     this.walkTo(this.pip, V(6.4, PY, 0.55), { speed: 2.2, faceCamera: true });
     if (Math.abs(this.trainX - photoX) > 0.01) await this.rollTo(photoX);

@@ -21,7 +21,8 @@ subset). Game space: x along the track (the train heads toward -x), y up, +z tow
                     spans z 0..0.82 and y 0..0.28. Dark underside, straps, brass corners and a round brass knob handle on
                     the front (layer 'knob', centre (0, 0.13, 0.86)).
   prop_lt_platform  a low wooden station platform 26 wide (x +-13), top y 0.14, from z -0.95 (the track side, with a
-                    cream safety stripe) to z 3.05 (a rounded front nosing). Planks along x in two warm woods.
+                    cream safety stripe) to z 3.05 (a rounded front nosing). Loose boards along x in three pale
+                    woods (layers 'boards0..2').
   prop_lt_rug       an oval rug 3.8 x 1.9, 0.03 thick, white field (tinted) and a border ring (layer 'border', tinted).
   prop_lt_sign      a small station sign: two posts, a board 1.5 x 0.62 (face centre y 1.62, front z 0.06) with a frame
                     (layer 'frame'); the game draws the set's letters on a canvas over the cream face.
@@ -175,21 +176,31 @@ def trunklid():
 
 # ---------------- platform, rug, sign, track ----------------
 def platform():
-    p = SProp('prop_lt_platform', base=WOOD, target_faces=1600, voxel=0.03)
+    # pale scrubbed boards laid end to end, each its own piece (painted stripes on one big slab smeared): three close
+    # tones, staggered joints, a dark gap between them; calm enough that the rug, the box and the things read first
+    A, B, C, GAP, EDGE = 0xe9cda3, 0xe3c496, 0xeed6b2, 0xb9946a, 0xc9a076
     Z0, Z1, TOP, X = -0.95, 3.05, 0.14, 13.0
-    n = 8
+    p = SProp('prop_lt_platform', base=GAP, target_faces=1600)
+    p.box((0, TOP / 2 - 0.006, (Z0 + Z1) / 2), (X, TOP / 2 - 0.006, (Z1 - Z0) / 2), bevel=0.0)
+    n, L = 8, 4.4
     w = (Z1 - Z0) / n
-    p.box((0, TOP / 2, (Z0 + Z1) / 2), (X, TOP / 2, (Z1 - Z0) / 2), bevel=0.03)
-    # planks: alternate two warm woods (painted, so no ink line between every board)
-    p.paint_fn(lambda q, nn: int((q.z - Z0) / w) % 2 == 1, WOOD2)
-    p.paint_fn(lambda q, nn: abs(((q.z - Z0) / w) % 1) < 0.012 or abs(((q.z - Z0) / w) % 1) > 0.988, WOOD_D)
-    p.layer('nosing', base=WOOD_D, target_faces=300)
+    for t, col in enumerate((A, B, C)):
+        p.layer('boards%d' % t, base=col, target_faces=600)
+        for r in range(n):
+            x, i = -X - [0.0, 2.6, 1.1, 3.5, 1.8, 0.5, 3.0, 2.2][r], 0
+            while x < X:
+                a, b = max(x, -X), min(x + L, X)
+                if (r * 2 + i) % 3 == t and b - a > 0.05:
+                    p.box(((a + b) / 2, TOP - 0.02, Z0 + (r + 0.5) * w), ((b - a) / 2 - 0.009, 0.02, w / 2 - 0.009), bevel=0.008)
+                x += L
+                i += 1
+    p.layer('nosing', base=EDGE, target_faces=300)
     p.cyl((-X, TOP / 2, Z1), TOP / 2 + 0.01, 2 * X, rot=(0, 0, -90), bevel=0.0, seg=20)
     p.layer('stripe', base=CREAM, target_faces=200)
     p.box((0, TOP + 0.004, Z0 + 0.12), (X - 0.05, 0.006, 0.07), bevel=0.004)
     p.layer('skin')
     p.bone('body', (0, 0, 0), (0, 0.3, 0))
-    p.extras['outline'] = 0.02
+    p.extras['outline'] = 0.012
     p.build()
 
 
