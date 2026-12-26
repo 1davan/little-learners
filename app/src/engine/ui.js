@@ -66,7 +66,7 @@ export function cloudOver(dir) {
   const el = document.createElement('div');
   el.className = 'cloud-wipe';
   el.innerHTML = CLOUD_SVG;
-  if (/^(beach|map|build)-2/.test(document.body.dataset.theme || '')) el.classList.add('night');
+  if (/^(beach|map|build|dino|snow)-2/.test(document.body.dataset.theme || '')) el.classList.add('night');
   ui.appendChild(el);
   const k = dir === 'left' ? 1 : -1;
   el.animate([{ transform: `translateX(${k * 135}vw)` }, { transform: 'translateX(0)' }], { duration: 430, easing: 'cubic-bezier(.45,.05,.4,1)', fill: 'forwards' });

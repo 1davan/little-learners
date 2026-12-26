@@ -1748,3 +1748,13 @@ Small mushroom!
 BIG melon!
 Small flower!
 Small carrot!
+Dino Island!
+Snow Island!
+Dino Island! Tap a game!
+Snow Island! Tap a game!
+Level 1! Dino morning!
+Level 2! Golden afternoon!
+Level 3! Firefly evening!
+Level 1! Sunny snow!
+Level 2! Pink sunset!
+Level 3! Northern lights!

@@ -1,10 +1,10 @@
-// World map: the overview the app opens on. Five toy islands in a calm sea under a soft curved horizon, one per world,
+// World map: the overview the app opens on. Seven toy islands in a calm sea under a soft curved horizon, one per world,
 // joined by stepping stones in play order. Each has its landmark (a flower meadow, a palm beach, the red barn, a cosy
-// house, a tower crane), a friend who lives there, and a little sign with its name.
+// house, a tower crane, a volcano among ferns, an igloo among pines), a friend who lives there, and a little sign with its name.
 // Tap an island (or its sign): the camera flies down to it and that world's page opens. The island button (top left)
 // on a world page comes back here. Level 1/2/3 changes the map's look too: sunny day · golden sunset · starry night,
 // and each island wears its own world's level look (autumn meadow, snowy meadow, harvest farm...).
-// Every landmark and island is a Blender model (tools/blender/creatures/prop_map_island, prop_house, prop_crane, plus
+// Every landmark and island is a Blender model (tools/blender/creatures/prop_map_island, prop_house, prop_crane, prop_dinoland, prop_snowland, plus
 // the shared scenery props).
 import * as T from './three.js';
 import { scene, onFrame, camera, getLook, setSky, setCamera, project } from './engine/stage.js';
@@ -15,10 +15,13 @@ import { sfx, setAmbience } from './engine/audio.js';
 import { store } from './engine/store.js';
 import { mesh, geo, toonUnique, disposeTree } from './engine/toon.js';
 import { makePip, makeAnimal, hop, dance, breathe } from './engine/actors.js';
+import { hasCreature } from './engine/creature.js';
 import {
   makeTree, makeFlower, makePalm, makeBarn, makeSilo, makeHay, makeSunflower, makeStarfish, makePumpkin, makeSnowman,
   makeCloud, makeSun, makeMoon, scProp, scInstances, glow, addStars, driftClouds,
 } from './engine/scenery.js';
+import { makeVolcano, makeTreeFern, makeFern, makeCycad } from './engine/scenery-dino.js';
+import { makeIgloo, makeSnowLamp, makeSnowPine, makeIce } from './engine/scenery-snow.js';
 import { theme } from './engine/theme.js';
 import { physics } from './engine/physics.js';
 import { setLevelHandler, setUiWorld, renderShelf, renderPages, nextWash } from './engine/ui.js';
@@ -28,26 +31,29 @@ import { makeBeachBall, makeCrab } from './engine/beach.js';
 const ARRIVE = { meadow: 'The meadow!', beach: 'The beach!', farm: 'The farm!', dressup: 'Home!', build: 'The building site!', dino: 'Dino Island!', snow: 'Snow Island!' };
 
 let greeted = false;
-const CAM = { pos: new T.Vector3(0, 14.2, 20.4), look: new T.Vector3(0, 0.6, -1.9) };
-// island centres (x, z) and radius, in play order: a zig-zag path from left to right
-const SPOTS = [[-9.3, 2.2, 3.3], [-4.9, -6.4, 3.2], [0, 1.9, 3.3], [4.9, -6.4, 3.2], [9.3, 2.2, 3.3], [-14.6, -6.6, 3.2], [14.6, -6.6, 3.2]]; // the last two are placeholders for Dino and Snow Island
-const HALF_W = 15.7; // half the width that must fit on screen at the middle of the map (the camera backs off on narrow screens)
+const CAM = { pos: new T.Vector3(0, 14.2, 20.4), look: new T.Vector3(0, 0.6, -1.5) };
+// island centres (x, z) and radius, in play order: the path weaves from the back left to the back right, four islands at
+// the back and three in front of the gaps between them, so nobody's landmark hides a neighbour
+const SPOTS = [[-14.6, -7.2, 3.2], [-8.4, 2.2, 3.2], [-4.9, -8.2, 3.2], [0, 2.2, 3.2], [4.9, -8.2, 3.2], [8.4, 2.2, 3.2], [14.6, -7.2, 3.2]];
+const HALF_W = 17.4; // half the width that must fit on screen at the middle of the map (the camera backs off on narrow screens)
 const OVAL = 0.86; // the island model is a little oval (z radius = 0.86 x)
 const RISE = 0.85; // island top above the water
 const LAND_K = 1.3; // the landmarks are drawn for a smaller island; this is how much bigger they stand
 // The sea is a huge disc whose far edge is the horizon: it curves gently, like a toy globe.
 const SEA_R = 46, SEA_Z = 26.5;
+// (a kind that hasn't been modelled yet is a bear for now)
+const friend = (kind) => makeAnimal(hasCreature(kind) ? kind : 'bear');
 // who lives on each island: [maker, x, z, scale, turn]
 const FRIENDS = {
   meadow: [() => makeAnimal('bunny'), 0.25, 1.35, 0.5, 0.1], beach: [() => makeCrab(), 0.35, 1.3, 0.5, 0], farm: [() => makeAnimal('cow'), 0.95, 1.3, 0.5, -0.15],
   dressup: [() => makeAnimal('cat'), 1.15, 1.2, 0.46, -0.2], build: [() => makeAnimal('bear'), 0.1, 1.25, 0.46, 0.1],
-  dino: [() => makeAnimal('frog'), 0.1, 1.25, 0.46, 0.1], snow: [() => makeAnimal('bunny'), 0.1, 1.25, 0.46, 0.1],
+  dino: [() => friend('longneck'), 0.95, 1.45, 0.46, -0.25], snow: [() => friend('penguin'), 1.05, 1.45, 0.46, -0.2],
 };
 // island cap colour per world and level
 const TOP = {
   meadow: [0x8fdc6c, 0xe2c062, 0xf4f8ff], beach: [0xf6dc9b, 0xf6d49b, 0xd8c8a8], farm: [0x9bd45a, 0xe0c45e, 0x8fcc5a],
   dressup: [0xa6e07a, 0xa6e07a, 0x8fc86a], build: [0xf3d79a, 0xe8c48e, 0xb8ad9e],
-  dino: [0xa8cf62, 0xe0b765, 0x7fae72], snow: [0xf4f8ff, 0xfbe6ea, 0xcfdcf6],
+  dino: [0xa9d268, 0xcfcb62, 0x7fb596], snow: [0xe6edff, 0xffe2ee, 0xc4d0f8],
 };
 // deep water, the shallows round the islands, the far haze, wave marks
 const SEA = [['#3fb4e6', '#8fe3ee', '#9fdcf4', '#e6fbff'], ['#8a8fd6', '#f7b3c0', '#ffc9a8', '#ffe9dc'], ['#22357f', '#3f62b8', '#3a4f9f', '#a9bdf5']];
@@ -65,11 +71,11 @@ function meadowLand(g, level) {
   if (level === 1) { const p = makePumpkin(0.4); p.position.set(-1.6, 0, 0.6); g.add(p); }
 }
 function beachLand(g, level) {
-  const palm = makePalm(0.62, 0.3, level === 1 ? 0x5fb84a : 0x3fbf5a); palm.position.set(-1.0, 0, -0.7); g.add(palm);
+  const palm = makePalm(0.5, 0.3, level === 1 ? 0x5fb84a : 0x3fbf5a); palm.position.set(0.95, 0, -0.75); g.add(palm);
   g.userData.palm = palm;
   const castle = scProp('prop_castle', { door: {}, flag: {}, roof: {}, shells: { ink: 0.014 } }, { ink: 0.024 });
-  if (castle) { castle.scale.setScalar(0.48); castle.position.set(1.1, 0, -0.5); castle.rotation.y = -0.4; g.add(castle); }
-  const ball = makeBeachBall(0.3); ball.position.set(-1.9, 0.3, 0.2); ball.rotation.set(0.4, 0.6, 0.2); g.add(ball);
+  if (castle) { castle.scale.setScalar(0.48); castle.position.set(-0.95, 0, -0.5); castle.rotation.y = 0.3; g.add(castle); }
+  const ball = makeBeachBall(0.3); ball.position.set(1.9, 0.3, 0.15); ball.rotation.set(0.4, 0.6, 0.2); g.add(ball);
   const st = makeStarfish(0xff8a5c, 0.22); st.position.set(0.1, 0.03, 0.45); st.rotation.y = 0.5; g.add(st);
 }
 function farmLand(g, level) {
@@ -106,8 +112,25 @@ function buildLand(g, level) {
     b.position.set(1.15 + x * 1.1, 0.08 + y * 0.6, 0.55 - y * 0.3); g.add(b);
   });
 }
+function dinoLand(g, level) {
+  const leaf = [0x5cb058, 0x8fb04c, 0x4f9c80][level], fern = [0x72bd58, 0xa8bc50, 0x5aa886][level], night = level === 2;
+  const vol = makeVolcano({ green: [0x86c063, 0xb0b85a, 0x5f9c84][level], rock: night ? 0xc4b4dc : 0xffffff, smoke: [0xffffff, 0xfff0de, 0xb4c4ea][level], lit: night, size: 1, puffs: 5, ink: 0.06 });
+  vol.scale.set(0.29, 0.34, 0.29); vol.position.set(-0.05, -0.02, -0.85); g.add(vol); g.userData.anim = vol.userData.anim;
+  const t = makeTreeFern(0.42, leaf); t.position.set(-1.95, 0, 0.0); g.add(t);
+  const t2 = makeTreeFern(0.34, leaf); t2.position.set(1.85, 0, -0.75); t2.rotation.y = 1; g.add(t2);
+  for (const [x, z, s] of [[-1.95, 0.55, 0.42], [1.9, 0.35, 0.36], [-0.35, 0.85, 0.3]]) { const f = makeFern(s, fern); f.position.set(x, 0, z); f.rotation.y = x * 2; g.add(f); }
+  const c = makeCycad(0.36, [0x4c9f74, 0x6a9c5c, 0x458c90][level]); c.position.set(-1.05, 0, 0.5); g.add(c);
+}
+function snowLand(g, level) {
+  const snow = [0xf4f7ff, 0xffe6ee, 0xc6d2f8][level], lit = [0, 0.8, 1][level];
+  const ig = makeIgloo(0.5, { snow, joint: [0xffffff, 0xffd8e6, 0xb4c0ec][level], lit }); ig.position.set(-0.45, 0, -0.65); ig.rotation.y = 0.18; g.add(ig);
+  const pine = [0xffffff, 0xe6d8e8, 0xb4c4e4][level];
+  for (const [x, z, s] of [[-1.85, -0.85, 0.46], [1.25, -1.25, 0.56], [1.95, -0.55, 0.4]]) { const p = makeSnowPine(s, { pine, snow }); p.position.set(x, 0, z); g.add(p); }
+  const lamp = makeSnowLamp(0.62, { snow, lit }); lamp.position.set(-2.05, 0, 0.35); g.add(lamp);
+  const ice = makeIce(0.34, [0xffffff, 0xf2dcfa, 0xb4c4f2][level]); ice.position.set(2.0, 0, 0.1); g.add(ice);
+}
 const WASH = { meadow: '#d9f2c4', beach: '#fdebbd', farm: '#ffd9cc', dressup: '#ffe3d3', build: '#ffe6b0', dino: '#e2efb8', snow: '#e3f1ff' };
-const LANDS = { meadow: meadowLand, beach: beachLand, farm: farmLand, dressup: homeLand, build: buildLand, dino: meadowLand, snow: (g) => meadowLand(g, 2) };
+const LANDS = { meadow: meadowLand, beach: beachLand, farm: farmLand, dressup: homeLand, build: buildLand, dino: dinoLand, snow: snowLand };
 
 export class WorldMap {
   constructor(router, opts = {}) {
@@ -138,7 +161,7 @@ export class WorldMap {
     this.buildPaths();
     this.buildSky(lv);
     // Pip bobs in a swim ring in the bay at the front (the sea hides the bottom half)
-    const boat = new T.Group(); boat.position.set(4.6, 0, 6.4); this.root.add(boat);
+    const boat = new T.Group(); boat.position.set(4.1, 0, 6.2); this.root.add(boat);
     const ring = scProp('prop_ring', { white: {} }, { ink: 0.03 });
     if (ring) { ring.scale.setScalar(0.6); ring.position.y = 0.02; boat.add(ring); }
     this.boat = boat;
@@ -199,7 +222,9 @@ export class WorldMap {
     const q = w.getContext('2d'); q.strokeStyle = '#fff'; q.lineWidth = 9; q.lineCap = 'round';
     q.beginPath(); q.moveTo(10, 30); q.quadraticCurveTo(28, 8, 46, 30); q.quadraticCurveTo(64, 8, 82, 30); q.quadraticCurveTo(100, 8, 118, 30); q.stroke();
     const wt = new T.CanvasTexture(w);
-    const at = [[-13.2, -4.6], [-9.6, -9.6], [0.2, -9.4], [9.4, -10], [13.4, -5], [-15.5, 1], [15.6, 0.6], [-1.2, -4], [4.9, -0.7], [-5.2, -0.6], [-7.6, 8.2], [2.8, 7.4], [6.4, 8.8], [0.2, 9.6], [12.6, 7.8], [-12.8, 7.6], [-16, -11], [16.5, -11.5]];
+    // (only in open water: none under an island or its sign)
+    const at = [[-9.6, -4.4], [-10, -11.4], [0, -11.6], [10, -11.4], [9.6, -4.4], [-13.6, 0.6], [13.6, 0.6], [-3.9, -2.8], [3.9, -2.8], [0, -4.6], [-12.4, 7.4], [-4.3, 7.8], [4.2, 5.4], [9.8, 8.2], [13.8, 5.6], [0.6, 8.6], [-18, -11.6], [18, -11.6], [-17.4, -2.6], [17.4, -2.6]]
+      .filter(([x, z]) => SPOTS.every(([a, b, r]) => Math.hypot(x - a, (z - b) / OVAL) > r * 1.3));
     this.waves = new T.InstancedMesh(new T.PlaneGeometry(1.5, 0.56), new T.MeshBasicMaterial({ map: wt, color: mark, transparent: true, opacity: lv === 2 ? 0.5 : 0.8, depthWrite: false }), at.length);
     this.waves.userData.at = at; this.waves.frustumCulled = false;
     this.root.add(this.waves);
@@ -282,20 +307,20 @@ export class WorldMap {
     for (const f of this.foam) { const p = (t * 0.16 + f.userData.ph) % 1, k = f.userData.r * (1.07 + p * 0.17); f.scale.set(k, OVAL * k, 1); f.material.opacity = 0.75 * Math.sin(p * Math.PI) ** 0.8; }
     this.driftWaves(t);
     this.boat.position.y = Math.sin(t * 1.3) * 0.05; this.boat.rotation.z = Math.sin(t * 1.1) * 0.05;
-    this.boat.position.x = 4.6 + Math.sin(t * 0.25) * 0.6;
+    this.boat.position.x = 4.1 + Math.sin(t * 0.25) * 0.6;
     for (const f of this.anims) f(dt, t);
     breathe(this.pip, t);
     for (const g of this.islands) {
       if (!g.userData.pal.userData.busyAnim) breathe(g.userData.pal, t, g.userData.index * 1.7);
       const lamp = g.userData.land.userData.lamp;
       if (lamp) lamp.material.opacity = Math.sin(t * 3) > 0 ? 0.85 : 0.1;
+      g.userData.land.userData.anim?.(dt, t);
     }
     // labels follow their islands (and hide while the camera flies)
     const v = new T.Vector3();
     this.islands.forEach((g, i) => {
       const [x, z, r] = SPOTS[i];
-      // the back-row labels lean outward a little so they sit in open water, clear of the farm island in front
-      const p = project(v.set(x + (z < 0 ? Math.sign(x) * 0.9 : 0), 0, z + r * OVAL * 1.05));
+      const p = project(v.set(x, 0, z + r * OVAL * 1.05));
       this.labels[i].style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, 0)`;
     });
     this.idle += dt;

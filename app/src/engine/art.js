@@ -4,11 +4,15 @@
 //  LOOKS        which little picture stands for each world's level 1 / 2 / 3
 //  glyph(text)  inline SVG for a symbol (♪ ♥ ★ ...) in the ink style, or null when the text is really words or a number
 export const pic = (name) => `assets/ui/${name}.webp`;
+// A picture that isn't there (a game whose sticker hasn't been rendered yet) becomes a gold star, never a broken image.
+const NO_PIC = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 9l12.5 25.6 28.2 4-20.4 19.8 4.8 28L50 73.2 24.9 86.4l4.8-28L9.3 38.6l28.2-4z" fill="#ffd23f" stroke="#3a2838" stroke-width="6" stroke-linejoin="round"/></svg>')}`;
+document.addEventListener('error', (e) => { const m = e.target; if (m.tagName === 'IMG' && m.src.includes('assets/ui/')) m.src = NO_PIC; }, true);
 export const picImg = (name, cls = '') => `<img class="${cls}" src="${pic(name)}" alt="" draggable="false">`;
 
 export const LOOKS = {
   meadow: ['tulip', 'pumpkin', 'snow'], beach: ['sun', 'sunset', 'moon'], farm: ['sunflower', 'pumpkin', 'rainbow'],
-  dressup: ['sunflower', 'teddy', 'umbrella'], build: ['truck', 'brick', 'torch'], dino: ['sunflower', 'sunset', 'moon'], snow: ['snow', 'sunset', 'moon'], map: ['sun', 'sunset', 'moon'],
+  dressup: ['sunflower', 'teddy', 'umbrella'], build: ['truck', 'brick', 'torch'], dino: ['fern', 'volcano', 'firefly'],
+  snow: ['snowflake', 'sunset', 'aurora'], map: ['sun', 'sunset', 'moon'],
 };
 
 const INK = '#3a2838';

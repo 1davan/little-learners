@@ -5,6 +5,7 @@ const { ICONS } = await at('home.js');
 const { LESSON_LIST } = await at('lessons/meta.js');
 const { makePip, setFace } = await at('engine/actors.js');
 const S = await at('engine/scenery.js');
+const D = await at('engine/scenery-dino.js'), N = await at('engine/scenery-snow.js');
 const { propModel } = await at('engine/prop-models.js');
 const { makeBrick } = await at('lessons/bricks-pieces.js');
 
@@ -51,6 +52,15 @@ Object.assign(PICS, {
   'l-umbrella': { make: () => prop('prop_word_umbrella'), pitch: 4 },
   'l-truck': { make: () => prop('prop_word_truck'), pitch: 8, yaw: -20 },
   'l-brick': { make: () => { const b = makeBrick(0xff4f4f, 1.4, 1); b.rotation.x = -Math.PI / 2; return grp(b); }, pitch: 28, yaw: 25 },
+  'w-dino': { make: () => prop('prop_word_dinosaur'), pitch: 8, yaw: -28 },
+  'w-snow': { make: () => N.makeIgloo(1, { snow: 0xdce6ff, joint: 0xb4c0f0, lit: 0.01 }), pitch: 14, yaw: 24 },
+  'l-fern': { make: () => D.makeFern(1, 0x63b552), pitch: 16 },
+  'l-volcano': { make: () => { const v = D.makeVolcano({ ink: 0.09, green: 0x86c063 }); v.userData.anim(0, 40); return v; }, pitch: 8 },
+  'l-firefly': { make: () => grp(S.scMesh('prop_dinoland', 'firefly', { ink: 0.03 }), S.scMesh('prop_dinoland', 'fireglow', { glow: true, ink: 0.03 })), pitch: 2 },
+  'l-snowflake': { make: () => S.scMesh('prop_snowland', 'flake', { tint: 0x86c0f2, ink: 0.035 }), pitch: 0 },
+  'l-aurora': { make: () => {
+    const [sky, light, hill] = ['aurorasky', 'aurora', 'aurorahill'].map((n) => S.scMesh('prop_snowland', n, { ink: 0.03, glow: n !== 'aurorahill' }));
+    light.position.z += 0.3; hill.position.z += 0.3; return grp(sky, light, hill); }, pitch: 0 },
   'l-torch': { make: () => prop('prop_word_torch'), pitch: 6 },
 });
 
@@ -106,8 +116,10 @@ function shoot({ make, pitch = 10, yaw = 0, crop = [0, 1], die = false }) {
   g.drawImage(gl.domElement, 0, 0, W, W);
   return out.toDataURL('image/webp', 0.9);
 }
-async function render(only) {
+async function render(names, have) {
   const res = {};
+  const only = names.flatMap((n) => (n === 'missing' ? Object.keys(PICS).filter((k) => !have.includes(k)) : PICS[n] ? n : PICS['toy-' + n] ? 'toy-' + n : (console.error('NO PICTURE CALLED ' + n), [])));
+  if (names.length && !only.length) return res;
   for (const [name, p] of Object.entries(PICS)) {
     if (only.length && !only.includes(name)) continue;
     try { res[name] = shoot(p); } catch (e) { console.error('PIC ' + name + ' ' + e.stack); }

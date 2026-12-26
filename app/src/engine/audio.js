@@ -253,8 +253,8 @@ export const sfx = {
 
 // ---------- the level's tune: sfx.step() is pitched in the key of the world's music ----------
 // Keys measured from app/assets/music/<world>.ogg (chroma + key profile): meadow, beach, build in C major;
-// farm, dressup in G major. Roots are near C5 so steps sit above the music, never under it.
-const STEP_ROOT = { meadow: 523.25, beach: 523.25, build: 523.25, farm: 392.0, dressup: 392.0 };
+// farm, dressup in G major. dino and snow borrow a track (MUSIC, below) and so its key. Roots are near C5 so steps sit above the music, never under it.
+const STEP_ROOT = { meadow: 523.25, beach: 523.25, build: 523.25, farm: 392.0, dressup: 392.0, dino: 523.25, snow: 392.0 };
 let stepKey = 523.25;
 export function setStepKey(world) { stepKey = STEP_ROOT[world] || 523.25; }
 function stepRoot() { return stepKey; }
@@ -376,29 +376,58 @@ function sampled(ev, gain) {
 }
 
 // ---------- background ambience: a quiet loop per world, crossfaded on world change ----------
-const AMB = { meadow: ['amb_meadow', 1.0], beach: ['amb_beach', 0.6], farm: ['amb_farm', 0.4], dressup: ['amb_room', 0.55] };
+const AMB = { meadow: ['amb_meadow', 1.0], beach: ['amb_beach', 0.6], farm: ['amb_farm', 0.4], dressup: ['amb_room', 0.55],
+  // jungle air: the meadow's birds and leaves, slower and deeper with the brightness taken off
+  dino: ['amb_meadow', 0.85, { rate: 0.8, soft: 2400 }],
+  snow: ['wind', 0.2] };
+// A quiet, slow wind for the snow: soft filtered noise that swells and falls over 16 s, made once, joined end to start.
+let windBuf = null;
+function wind(c) {
+  if (windBuf) return windBuf;
+  const sr = 16000, n = sr * 16, tail = sr * 2, raw = new Float32Array(n + tail);
+  let a = 0, b = 0, d = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const t = i / sr, swell = 0.5 + 0.5 * Math.sin((t / 8) * Math.PI * 2) * Math.sin((t / 16) * Math.PI * 2 + 0.7);
+    const k = 0.05 + 0.06 * swell; // it brightens a little as it swells (about 130 to 300 Hz)
+    a += (Math.random() * 2 - 1 - a) * k; b += (a - b) * k; d += (b - d) * 0.012; // d: the rumble, taken away
+    raw[i] = (b - d) * (0.45 + 0.55 * swell);
+  }
+  windBuf = c.createBuffer(1, n, sr);
+  const out = windBuf.getChannelData(0);
+  let top = 1e-6;
+  for (let i = 0; i < n; i++) {
+    const k = i / tail;
+    out[i] = k < 1 ? raw[i] * Math.sin((k * Math.PI) / 2) + raw[n + i] * Math.cos((k * Math.PI) / 2) : raw[i];
+    top = Math.max(top, Math.abs(out[i]));
+  }
+  for (let i = 0; i < n; i++) out[i] *= 0.16 / top; // peaks at -16 dB, like the recorded loops
+  return windBuf;
+}
 let amb = null, ambKey = null;
 export function setAmbience(world) {
   setMusic(world);
   const e = AMB[world];
-  const key = e && e[0];
-  if (key === ambKey) return;
-  ambKey = key;
+  const key = e && e[0], how = (e && e[2]) || {}, id = key && key + (how.rate || '');
+  if (id === ambKey) return;
+  ambKey = id;
   try {
     const c = ac();
     if (amb) { const old = amb; old.g.gain.setTargetAtTime(0.0001, c.currentTime, 0.4); setTimeout(() => { try { old.s.stop(); } catch (er) { /* */ } }, 2000); amb = null; }
-    const buf = key && buffers[key] && buffers[key][0];
-    if (!buf) { if (key) setTimeout(() => { if (ambKey === key) { ambKey = null; setAmbience(world); } }, 1500); return; }
-    const s = c.createBufferSource(); s.buffer = buf; s.loop = true;
+    const buf = key === 'wind' ? wind(c) : key && buffers[key] && buffers[key][0];
+    if (!buf) { if (key) setTimeout(() => { if (ambKey === id) { ambKey = null; setAmbience(world); } }, 1500); return; }
+    const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = how.rate || 1;
     const g = c.createGain(); g.gain.value = 0.0001;
     g.gain.setTargetAtTime(0.16 * e[1], c.currentTime, 0.8);
-    s.connect(g); g.connect(master); s.start();
+    if (how.soft) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = how.soft; f.Q.value = 0.3; s.connect(f); f.connect(g); } else s.connect(g); g.connect(master); s.start();
     amb = { s, g };
   } catch (er) { /* audio unavailable */ }
 }
 
 // ---------- background music (Suno instrumentals, app/assets/music/<world>.ogg), one loop per world ----------
 // Quiet, crossfaded on world changes, ducked a little while effects play. Loaded on first use per world.
+// The islands have no track of their own yet: Dino Island plays the beach's sunny island tune, Snow Island the cosy, soft
+// one from Home. (Add dino.ogg / snow.ogg, take the line out, and check STEP_ROOT.)
+const MUSIC = { dino: 'beach', snow: 'dressup' };
 let musicVol = 0.5, mus = null, musKey = null;
 const musBufs = {};
 export function setMusicVolume(v) { musicVol = v; if (mus) mus.g.gain.setTargetAtTime(0.28 * musicVol, ac().currentTime, 0.2); }
@@ -412,6 +441,7 @@ async function musicBuf(world) {
   return musBufs[world];
 }
 export async function setMusic(world) {
+  world = MUSIC[world] || world;
   if (world === musKey) return;
   musKey = world;
   try {

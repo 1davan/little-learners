@@ -11,7 +11,7 @@ import { sfx, setAmbience } from './engine/audio.js';
 import { store } from './engine/store.js';
 import { mesh, geo, toon, basic, disposeTree } from './engine/toon.js';
 import { C, makePip, makeAnimal, makeFace, hop, dance, breathe } from './engine/actors.js';
-import { makeScenery, makeTree, animateScenery, makePumpkin, makeLantern, glow } from './engine/scenery.js';
+import { makeScenery, makeTree, animateScenery, makePumpkin, makeLantern, glow, scMesh } from './engine/scenery.js';
 import { theme } from './engine/theme.js';
 import { physics } from './engine/physics.js';
 import { renderShelf, checkSleepy, setPageHandler, renderPages, setLevelHandler, setUiWorld, setJumpHandler, flyPhoto, shelfItem, nextWash, cloudOver, cloudAway } from './engine/ui.js';
@@ -484,13 +484,14 @@ const HATS = {
     return g;
   },
 };
-const HAT_FOR = { meadow: [null, 'leaves', 'beanie'], beach: [null, 'flower', 'nightcap'], farm: [null, 'straw', 'rainhat'] };
+const HAT_FOR = { meadow: [null, 'leaves', 'beanie'], beach: [null, 'flower', 'nightcap'], farm: [null, 'straw', 'rainhat'],
+  dino: [null, 'fern', 'nightcap'], snow: ['beanie', 'beanie', 'nightcap'] };
 // Blender hats (base at y 0, ~0.85 across like the code ones). The straw hat is the big Where's-Crab sun hat, shrunk.
-const HAT_MODEL = { leaves: 'prop_icon_hat_leaves', beanie: 'prop_icon_hat_beanie', flower: 'prop_icon_hat_flower', nightcap: 'prop_icon_hat_nightcap', straw: 'prop_hat', rainhat: 'prop_icon_hat_rain' };
-const HAT_FIT = { straw: 0.36, leaves: 1.2 };
+const HAT_MODEL = { leaves: 'prop_icon_hat_leaves', beanie: 'prop_icon_hat_beanie', flower: 'prop_icon_hat_flower', nightcap: 'prop_icon_hat_nightcap', fern: 'prop_icon_hat_fern', straw: 'prop_hat', rainhat: 'prop_icon_hat_rain' };
+const HAT_FIT = { straw: 0.36, leaves: 1.2, fern: 1.2 };
 const HAT_TINTS = { beanie: true, nightcap: true }; // the others keep their own colours
 // how far (in hat units) each hat slips down over the crown of the head, so it is worn rather than balanced on top
-const HAT_SINK = { leaves: 0.02, beanie: 0.17, flower: 0.0, nightcap: 0.15, straw: 0.07, rainhat: 0.1 };
+const HAT_SINK = { leaves: 0.02, fern: 0.02, beanie: 0.17, flower: 0.0, nightcap: 0.15, straw: 0.07, rainhat: 0.1 };
 function makeHat(kind, col) {
   const h = staticProp(HAT_MODEL[kind], { tint: HAT_TINTS[kind] ? col : null });
   if (!h) return HATS[kind](col);
@@ -508,6 +509,7 @@ const HAT_SIZE = { feelings: 1.25, pots: 0.7, where: 0.7, patterns: 0.8 };
 // Long ears or horns stick up past the head: drop the hat this share of the wearer's height so it sits on the head.
 const HAT_DROP = {};
 // Hats go on characters only (never on drums, pots or flowers). Returns the part of the icon that wears it.
+// (An icon in lessons/<id>-icon.js names its own: userData.wearer = the character in it, or nothing for no hat.)
 const HAT_ON = {
   feelings: (o) => o, body: (o) => o, moo: (o) => o,
   sizes: (o) => o.children[0], // the big elephant
@@ -631,6 +633,23 @@ function decoratePedestal(parent, world, level, col, x, z, i, k = 1) {
     const ripple = new T.Mesh(new T.RingGeometry(0.3, 0.38, 20), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
     ripple.rotation.x = -Math.PI / 2; add(ripple, 1.6, 0.05, -0.6);
     return { out, anim: (t) => { const k = ((t * 0.8 + i * 0.3) % 1); ripple.scale.setScalar(0.5 + k * 1.5); ripple.material.opacity = 0.8 * (1 - k); } };
+  } else if (key === 'dino1' || key === 'dino2') {
+    // a garland of fern leaves round the rim; in the evening three fireflies drift round it
+    const ring = scMesh('prop_dinoland', 'sprig', { tint: level === 2 ? 0x58ab8c : 0x9db24a, ink: 0 }); ring.rotation.y += i * 1.3; ring.castShadow = false;
+    add(ring, 0, 0, 0);
+    if (level === 2) {
+      const flies = [0, 1, 2].map(() => add(glow(0xfff27a, 0.62, 0.9), 0, 0, 0));
+      return { out, anim: (t) => flies.forEach((f, n) => {
+        const a = t * (0.32 + n * 0.05) + i * 1.9 + n * 2.1;
+        f.position.set(x + Math.cos(a) * 1.5 * k, 0.55 + n * 0.3 + Math.sin(t * 1.1 + n * 2 + i) * 0.16, z + Math.sin(a) * 1.25 * k);
+        f.material.opacity = 0.7 + Math.sin(t * 2.3 + n * 2 + i) * 0.25;
+      }) };
+    }
+  } else if (world === 'snow') {
+    // snow piled on the rim; a small lamp once the sun is low
+    const snow = staticProp('prop_icon_snowring', { tint: [0xf4f8ff, 0xffe8ee, 0xb9c8f4][level] }); snow.rotation.y = i * 1.3;
+    add(snow, 0, 0, 0);
+    if (level) lantern(0xffc060, true);
   }
   return { out, anim: null };
 }
@@ -674,7 +693,7 @@ export class Home {
       const th = theme(this.world.id, this.level);
       if (th.tint) tintObject(o, th.tint);
       o.updateMatrixWorld(true);
-      const wearer = HAT_ON[l.id] ? HAT_ON[l.id](o) : null;
+      const wearer = HAT_ON[l.id] ? HAT_ON[l.id](o) : o.userData.wearer || null;
       if (wearer) addHat(o, this.world.id, this.level, new T.Color(l.color).getHex(), HAT_SIZE[l.id] || 1, wearer, HAT_DROP[l.id] || 0, HEAD_TOP[l.id]);
       this.root.add(o);
       // a soft toy pedestal in the lesson colour so each target reads as one big button
