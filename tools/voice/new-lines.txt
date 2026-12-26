@@ -1748,3 +1748,28 @@ Small mushroom!
 BIG melon!
 Small flower!
 Small carrot!
+Rub the cloud!
+Pull the sun up!
+Swipe the wind!
+Shake the snow cloud!
+Make any weather!
+Make it rain!
+Bring the sun!
+Make it windy!
+Make it snow!
+Thirsty flower! Make it rain!
+Kite time! Make it windy!
+Sledge time! Make it snow!
+Cold monkey! Bring the sun!
+Empty pond! Make it rain!
+It's raining! Help Monkey!
+It's hot! Help Monkey!
+It's windy! What can fly?
+It's snowing! Help Monkey!
+Puddle time! Find the boots!
+Give Monkey the umbrella!
+Give Monkey the sun hat!
+Give Monkey the kite!
+Give Monkey the scarf!
+Give Monkey the boots!
+Try another one!
