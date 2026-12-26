@@ -49,9 +49,9 @@ const L1 = [
   { x: 1.75, things: [['armL'], ['scarf', 3, PURPLE], ['hat', 1, PLUM], ['armR']] },
 ];
 const L2 = [
-  { x: -3, things: [['hat', 2, RED], ['scarf', 1, BLUE], ['scarf', 3, YELLOW], ['hat', 3, YELLOW]] },
+  { x: -3.25, things: [['hat', 2, RED], ['scarf', 1, BLUE], ['scarf', 3, YELLOW], ['hat', 3, YELLOW]] },
   { x: 0, things: [['hat', 1, PLUM], ['scarf', 2, GREEN], ['scarf', 3, PINK], ['hat', 2, PURPLE]] },
-  { x: 3, things: [['hat', 3, ORANGE], ['scarf', 3, RED], ['scarf', 1, GREEN], ['hat', 2, BLUE]] },
+  { x: 3.25, things: [['hat', 3, ORANGE], ['scarf', 3, RED], ['scarf', 1, GREEN], ['hat', 2, BLUE]] },
 ];
 const FAMILY = [['Daddy', 1, -2.75], ['Mummy', 0.8, 0.1], ['Baby', 0.6, 2.5]];
 const SIZE = ['Big', 'Middle', 'Little'];
@@ -79,7 +79,7 @@ export default class SnowmanLesson extends Lesson {
         for (const i of [0, 1]) m.setBall(i, makeBall(lv));
         for (const a of ['armL', 'armR']) m.fit(a, makePart(a));
       }
-      this.pip.position.set(-5.2, 0, -2.6); this.pip.rotation.y = 0.5;
+      this.pip.position.set(-4.85, 0, -2.7); this.pip.rotation.y = 0.5;
     } else {
       this.plan = lv === 0 ? L1 : L2;
       for (const p of this.plan) this.addMan(1, p.x);
@@ -109,6 +109,7 @@ export default class SnowmanLesson extends Lesson {
   addMan(k, x) {
     const m = new Snowman({ k, level: this.level, x, z: LINE });
     this.root.add(m.g); this.men.push(m);
+    m.claim = {}; m.item = {};       // what is just landing on him, which thing of hers he wears (by place)
     return m;
   }
 
@@ -117,7 +118,7 @@ export default class SnowmanLesson extends Lesson {
   viewOf(name) {
     const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), asp = camera.aspect;
     // (closer while there is only one snowman to build)
-    if (name === 'roll') return this.level === 0 && !this.men[0].alive ? { pos: V(-0.25, 3.75, 9.3), look: V(-0.25, 1.3, 0) } : { pos: V(0, 4.1, 10.9), look: V(0, 1.35, 0) };
+    if (name === 'roll') return this.level === 0 && !this.men[0].alive ? { pos: V(-0.25, 3.75, 9.3), look: V(-0.25, 1.3, 0) } : this.level === 2 ? { pos: V(0, 4.1, 10.9), look: V(0, 1.35, 0) } : { pos: V(0, 4.1, 11.6), look: V(0, 2.0, 0) };     // (room for the hats under the words)
     if (name.startsWith('dress')) {
       const m = this.men[+name.slice(5)];
       return { pos: V(m.g.position.x * 0.94, 3.5, 8.0), look: V(m.g.position.x, 2.12, LINE) };
@@ -125,8 +126,8 @@ export default class SnowmanLesson extends Lesson {
     const xs = this.men.map((m) => [m.g.position.x - m.R[0] - 0.75 * m.pk, m.g.position.x + m.R[0] + 0.75 * m.pk]);
     const a = Math.min(...xs.map((q) => q[0])), b = Math.max(...xs.map((q) => q[1])), mid = (a + b) / 2;
     const family = name === 'family';
-    const d = Math.max((b - a) / (2 * tan * asp * 0.93), (this.men[0].h + (family ? 1.15 : 0.7)) / (2 * tan * 0.8));
-    return family ? { pos: V(mid, 3.6, LINE + d), look: V(mid, 1.95, LINE) } : { pos: V(mid, 2.9, LINE + d), look: V(mid, 1.95, LINE) };
+    const d = Math.max((b - a) / (2 * tan * asp * (family ? 0.93 : 0.86)), (this.men[0].h + (family ? 1.15 : 0.7)) / (2 * tan * 0.8));
+    return family ? { pos: V(mid, 3.6, LINE + d), look: V(mid, 1.95, LINE) } : { pos: V(mid, 3.2, LINE + d), look: V(mid, 2.25, LINE) };
   }
   setView(name, dur = 0.9) {
     this.viewName = name;
@@ -401,7 +402,7 @@ export default class SnowmanLesson extends Lesson {
       this.inHand(b, H.x, H.y, _p); H.off.copy(b.o.position).sub(_p); H.tau = 0.09;
       this.markSlots();
     }
-    if (dt) H.off.multiplyScalar(Math.exp(-dt / H.tau));
+    if (dt) closeIn(H.off, dt, H.tau);
     if (b.grown) this.inHand(b, H.x, H.y, _p); else this.onGround(b, H.x, H.y, _p);
     _p.add(H.off);
     if (b.grown) { if (_p.y < b.r * SINK) _p.y = b.r * SINK; this.pushOut(b, _p); } else this.keepIn(b, _p);
@@ -456,9 +457,10 @@ export default class SnowmanLesson extends Lesson {
   // ---------------------------------------------------------------- a finished ball let go
   slots() {            // the places it could go: [snowman, which ball]
     const S = this.step;
-    if (S.do === 'heads') return this.men.filter((m) => !m.balls[2]).map((m) => [m, 2]);
-    return S.m ? [[S.m, S.m.next()]] : [];
+    if (S.do === 'heads') return this.men.filter((m) => !m.balls[2] && this.free(m)).map((m) => [m, 2]);
+    return S.m && S.m.next() >= 0 && this.free(S.m) ? [[S.m, S.m.next()]] : [];
   }
+  free(m) { const c = m.claim.ball; return !c || !!c.trying; }
   markSlots() {
     this.slots().forEach(([m, i], j) => this.bubbles[j].show(true, m.slot(i, _a), m.R[i] * 0.99));
   }
@@ -484,6 +486,8 @@ export default class SnowmanLesson extends Lesson {
   async sitBall(b, m, i) {
     const right = this.step.do === 'heads' ? b.own === this.men.indexOf(m) : b.i === i;
     b.state = 'busy'; b.pull = null;
+    if (m.claim.ball) m.claim.ball.trying();
+    m.claim.ball = b;
     const from = b.o.position.clone(), q0 = b.o.quaternion.clone(), to = m.slot(i, V());
     // a ball that is too big or too small sits on top, not in his place
     if (!right && i > 0) { m.slot(i - 1, _c); const lo = m.R[i - 1]; to.y = _c.y + Math.sqrt(Math.max(0.01, (lo + b.r) ** 2 * 0.86)); }
@@ -502,7 +506,7 @@ export default class SnowmanLesson extends Lesson {
   }
   ballSits(b, m, i) {
     this.balls.splice(this.balls.indexOf(b), 1);
-    m.setBall(i, b.o);
+    m.claim.ball = null; m.setBall(i, b.o);
     b.state = 'gone';
     m.bump(2.1);
     if (i > 0) m.nod[1] += 0.5;
@@ -523,10 +527,13 @@ export default class SnowmanLesson extends Lesson {
     m.bump(1.0);
     const p0 = b.o.position.clone(), q0 = b.o.quaternion.clone();
     sfx.nope();
-    await this.s.anim(0.62, (_, p) => {
+    const off = new Promise((res) => { b.trying = res; });
+    await Promise.race([off, this.s.anim(0.62, (_, p) => {
+      if (!b.trying) return;
       const a = Math.sin(p * Math.PI * 4) * 0.2 * (1 - p * 0.4);
       b.o.quaternion.copy(q0).premultiply(_q.setFromAxisAngle(_z, a)); b.o.position.x = p0.x - a * b.r * 0.55;
-    });
+    })]);
+    b.trying = null; if (m.claim.ball === b) m.claim.ball = null;
     await this.goHome(b);
   }
   // down onto the snow, along the lane between the snowmen and the other balls, and forward to where it lay
@@ -592,7 +599,7 @@ export default class SnowmanLesson extends Lesson {
     this.s.anim(0.8, (e, p) => {
       g.position.x = x0 + (x - x0) * e;
       for (const it of S.items) if (it.state === 'rest') it.o.rotation.z = it.rz - 0.1 * Math.sin(p * Math.PI) * (1 - p);
-      if (p > 0.5) for (const it of S.items) it.ready = true;
+      if (p > 0.42) for (const it of S.items) it.ready = true;
       if (p < 0.6 && Math.random() < 0.3) puffs.burst(g.position.x + 1.6 * size, 0.05, SLED_Z + 0.4 * size, 1, { ring: 0.1, size: 0.05, speed: 0.5, up: 0.9 });
     }, (k) => 1 - (1 - k) ** 2).then(() => { for (const it of S.items) { it.ready = true; if (it.state === 'rest') it.o.rotation.z = it.rz; } });
     snd.roll(5, 0.6);
@@ -649,7 +656,7 @@ export default class SnowmanLesson extends Lesson {
   }
   followPart(H, dt) {
     const it = H.i, o = it.o;
-    if (dt) { H.off.multiplyScalar(Math.exp(-dt / H.tau)); it.carry = Math.min(1, it.carry + dt / 0.18); }
+    if (dt) { closeIn(H.off, dt, H.tau); it.carry = Math.min(1, it.carry + dt / 0.18); }
     this.partAt(it, H.x, H.y, _p).add(H.off);
     if (dt) { const vx = (_p.x - (H.px ?? _p.x)) / dt; H.px = _p.x; H.lean = (H.lean || 0) + (clamp(-vx * 0.035, -0.3, 0.3) - (H.lean || 0)) * Math.min(1, dt * 9); }
     o.position.copy(_p);
@@ -668,18 +675,21 @@ export default class SnowmanLesson extends Lesson {
   }
   // which of his places this part would take: an eye goes to the empty eye nearest her finger
   keyFor(it, m, x) {
-    if (!it.key.startsWith('eye')) return m.wants(it.key) ? it.key : null;
-    const open = ['eyeL', 'eyeR'].filter((k) => m.wants(k));
+    if (!it.key.startsWith('eye')) return this.takes(m, it.key) ? it.key : null;
+    const open = ['eyeL', 'eyeR'].filter((k) => this.takes(m, k));
     if (open.length < 2) return open[0] || null;
     return x < project(m.slot(2, _g)).x ? 'eyeL' : 'eyeR';
   }
+  // he takes it if that place is empty and nothing is just landing there. A scarf or hat he already wears is swapped for
+  // the one she brings (the old one goes back to the sledge), until he is finished
+  takes(m, key) { const c = m.claim[key]; return (!c || c.trying) && (m.wants(key) || (this.step?.do === 'dress' && !!m.item[key])); }
   markSpots(it) {
     const list = this.step.m ? [this.step.m] : this.men;
     let j = 0;
     const r = { eyeL: 0.13, eyeR: 0.13, nose: 0.14, armL: 0.15, armR: 0.15, scarf: 0.3, hat: 0.36 }[it.key];
     for (const m of list) {
       const k = it.key.startsWith('eye') ? (m.wants('eyeL') ? 'eyeL' : 'eyeR') : it.key;
-      if (!m.wants(k) || j > 2) continue;
+      if (!this.takes(m, k) || j > 2) continue;
       if (this.errorlessOn && it.own !== undefined && !it.any && this.men.indexOf(m) !== it.own) continue;
       m.spot(k, _a); if (k === 'hat') _a.y += 0.12 * m.pk; if (k === 'scarf') _a.z += 0.36 * m.pk;
       this.bubbles[j++].show(true, _a, r * m.pk);
@@ -706,6 +716,8 @@ export default class SnowmanLesson extends Lesson {
   }
   async giveTo(it, m, key) {
     it.state = 'busy';
+    const before = m.claim[key]; if (before) before.trying();        // the one he was trying on goes home at once
+    m.claim[key] = it;
     const right = it.own === undefined || it.any || this.men.indexOf(m) === it.own;
     const o = it.o, p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x, p = V(), q = new T.Quaternion();
     const drop = key === 'hat' ? 0.35 : 0, s1 = right ? m.place(key).s : it.worn;
@@ -723,7 +735,11 @@ export default class SnowmanLesson extends Lesson {
     });
     snd.pat();
     if (right) {
-      m.fit(key, o); it.state = 'gone'; this.items.splice(this.items.indexOf(it), 1);
+      m.claim[key] = null;
+      const old = m.item[key];
+      if (old) { this.items.push(old); old.state = 'busy'; this.backToSled(old, 0.55, 0.5); }
+      m.fit(key, o); m.item[key] = it; it.state = 'gone';
+      if (this.items.includes(it)) this.items.splice(this.items.indexOf(it), 1);
       this.puffs.burst(o.getWorldPosition(_a).x, _a.y, _a.z + 0.1, 4, { ring: 0.08, size: 0.035, speed: 0.6, up: 0.7 });
       m.bump(key === 'hat' ? 1.3 : 0.8); if (key.startsWith('arm')) m.bend[1] += key === 'armL' ? 0.5 : -0.5; else m.nod[1] += 0.5;
       this.errorlessOn = false;
@@ -733,7 +749,9 @@ export default class SnowmanLesson extends Lesson {
     // it doesn't fit, and she can see it; a small shake of the head, and it goes back to the sledge
     this.wrong(fits > 1 ? 'Too big!' : 'Too small!');
     m.shake(); m.bump(fits > 1 ? 1.2 : 0.4); m.feel('surprise', this.s, 0.9); sfx.nope();
-    await this.s.anim(0.85, () => { land(); o.position.copy(p); o.quaternion.copy(q); });
+    const off = new Promise((res) => { it.trying = res; });
+    await Promise.race([off, this.s.anim(0.85, () => { if (!it.trying) return; land(); o.position.copy(p); o.quaternion.copy(q); })]);
+    it.trying = null; if (m.claim[key] === it) m.claim[key] = null;
     m.feel('joy', this.s, 0.8);
     await this.backToSled(it, 0.55, 0.7);
   }
@@ -748,15 +766,21 @@ export default class SnowmanLesson extends Lesson {
       o.quaternion.slerpQuaternions(q0, q1, e); o.scale.setScalar(s0 + (it.s - s0) * e);
     });
     it.settle(); it.state = 'rest'; snd.lift();
+    if (this.dressed && !this.hold) this.dressed();
   }
   partOn(it, m, key) {
     const S = this.step;
-    if (m.hasFace() && !m.alive) { this.payoffP = Promise.race([m.wake(this.s), this.s.wait(1.15)]); }     // (he goes on laughing while the next things arrive)
+    this.dressed = null;
+    if (!S) return;
+    if (m.hasFace() && !m.alive) { this.payoffP = Promise.race([m.wake(this.s), this.s.wait(0.9)]); }     // (he goes on laughing while the next things arrive)
     else if (m.alive) { if (key === 'hat') m.feel('joy', this.s, 1); else m.tickle(this.s); }
     if (S.do === 'dress') {
       const more = S.things.some(([k]) => m.wants(k));
       if (more) return;
-      if (!S.things.some(([k]) => k === 'nose')) { this.payoffP = this.showOffNew(m); this.stepDone(''); } else this.s.wait(this.steps.length ? 0.9 : 0).then(() => this.stepDone('Hello!'));
+      if (!S.things.some(([k]) => k === 'nose')) {
+        const done = () => { this.dressed = null; this.payoffP = this.showOffNew(m); this.stepDone(''); };
+        if (this.hold || Object.values(m.claim).some(Boolean)) this.dressed = done; else done();       // (she is still holding the other hat: wait for her)
+      } else this.s.wait(this.steps.length ? 0.9 : 0).then(() => this.stepDone('Hello!'));
       return;
     }
     const left = this.men.some((q) => (S.kind === 'eye' ? q.wants('eyeL') || q.wants('eyeR') : q.wants(S.kind)));
@@ -857,7 +881,7 @@ export default class SnowmanLesson extends Lesson {
     for (const b of this.balls) {
       if (b.state !== 'rest' || b.rise < 1) continue;
       if (b.pull) {                    // she tapped the snow: it is on its way there
-        const u = b.pull; u.off.multiplyScalar(Math.exp(-dt / u.tau));
+        const u = b.pull; closeIn(u.off, dt, u.tau);
         if (b.grown) { this.inHand(b, u.x, u.y, _p).add(u.off); _p.y = Math.max(_p.y, b.r * SINK); this.pushOut(b, _p); } else this.keepIn(b, this.onGround(b, u.x, u.y, _p).add(u.off));
         b.speed = 5;
         const d = this.moveBall(b, _p); this.grow(b, d); this.shove(b);
@@ -911,7 +935,7 @@ export default class SnowmanLesson extends Lesson {
     }).then(() => { if (this.hold) this.up(); this.ghost = false; });
   }
   autoStep(wrongFirst) {
-    if (this.ghost || this.hold || !this.canTouch()) return;
+    if (this.ghost || this.hold || !this.canTouch() || this.items.some((i) => i.state === 'busy')) return;
     const w = this.want();
     if (!w || w.q.state !== 'rest') return;
     const at = (v) => project(v), from = at(w.q.key ? w.q.centre(V()) : w.q.o.position);
@@ -930,5 +954,7 @@ export default class SnowmanLesson extends Lesson {
     this.drag([start, { x: (start.x + to.x) / 2, y: Math.min(start.y, to.y) + Math.abs(start.y - to.y) * 0.35 }, to, to], 0.75);
   }
 }
+// the gap between a thing and her finger closes quickly, but never so fast that it would seem to jump
+function closeIn(off, dt, tau) { const d = off.length(); if (d > 1e-6) off.multiplyScalar(Math.max(Math.exp(-dt / tau), 1 - (18 * dt) / d, 0)); }
 const _a = V(), _c = V(), _d = V(), _p = V(), _g = V(), _w = V(), _ax = V(), _z = V(0, 0, 1);
 const _q = new T.Quaternion(), _qb = new T.Quaternion(), _qi = new T.Quaternion(), _e = new T.Euler();
