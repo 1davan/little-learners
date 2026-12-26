@@ -5,6 +5,7 @@
 // goes sad, calm, happy under her finger), press and hold for a big breath (angry: they puff up, let go and
 // they breathe out), or tap Pip for a happy dance (happy). Then the story gets put right (a new balloon, the
 // tower rebuilt…) and the friend goes to sit beside the hill, where it stays for the level (the finale's crowd).
+// A friend found before the story is over: the comforting starts all the same, and the story finishes round it.
 // Each level has its own stage and story set: L1 a picnic hill, L2 a toy table, L3 a tree stump in the garden.
 // Falling, tumbling and bouncing props use real physics; tapping a loose prop makes it hop.
 import * as T from '../three.js';
@@ -19,6 +20,8 @@ import { project, screenRadius } from '../engine/stage.js';
 import { STORIES } from './feelings-stories.js';
 import { TOP, makeStage, stagePhysics, makeBasket, groundY } from './feelings-props.js';
 import { frame, calmBackdrop } from './view-tools.js';
+import { fitBoxes } from './fit-view.js';
+import { touchDist, spinDist } from './touch.js';
 
 // Per level: the stage Pip stands on, the friends who visit, and one round per row:
 // [Pip's feeling, the other friends' feelings, the story that makes Pip feel it].
@@ -73,14 +76,18 @@ const HEAD_S = 1.22; // bigger heads → bigger, easier-to-read faces
 // from (the stage's front foot)
 const ON_STAGE = { picnic: [-2.4, 1.0], toytable: [-1.9, 0.2], stump: [-2.2, 0.5] }; // (picnic: clear of the basket)
 const FOOT_Z = { picnic: 2.5, toytable: -0.6, stump: 0.9 };
-// where a friend lands when it hops down (x; past the stage's side)
-const DOWN_X = { picnic: -6.6, toytable: -5.0, stump: -5.0 };
-// The friends who stayed gather either side of the stage, a place each, left and right in turn: on the picnic hill's two
-// grassy shoulders, on the flat levels staggered on the ground so no one stands behind another.
-const SEATS = { picnic: [[6.3, -4.2], [7.95, -4.8], [5.1, -6.7]], flat: [[7.2, -4.4], [5.7, -7.0], [8.9, -7.6]] };
+// where a friend lands when it hops down (at the front left of the stage, clear of every seat)
+const DOWN = { picnic: [-5.4, -1.0], toytable: [-5.0, -2.6], stump: [-5.0, -2.6] };
+// The friends who stayed each have a place of their own, further back, where they show past the friends to choose from
+// (on the hill's grassy shoulders, behind the table's legs, either side of the stump). In this order the ones who walk
+// round the back come first, so nobody ever has to pass through somebody who is sitting.
+const SEATS = {
+  picnic: [[8.7, -5.4], [6.6, -5.9], [4.3, -5.3], [-8.7, -5.4], [-6.6, -5.9]],
+  toytable: [[8.9, -7.6], [2.5, -8.4], [-2.5, -8.4], [-8.9, -7.6], [-7.0, -8.4]],
+  stump: [[8.9, -7.6], [5.1, -9.2], [-8.9, -7.6], [-5.1, -9.2], [-7.0, -8.4]],
+};
 // the finale: they all walk into one row in front of the stage, facing the child
-const ROW_Z = 2.6, ROW_DX = 1.75;
-const rowSpot = (i, n) => new T.Vector3((i - (n - 1) / 2) * ROW_DX, 0, ROW_Z);
+const ROW_Z = 2.6;
 const CAM_WIDE = [[0, 4.7, 13.2], [0, 2.6, 0]];
 const CAM_STORY = [[0, 4.3, 9.6], [0, 3.1, -1.5]]; // Pip and the story big while it plays and while she comforts
 
@@ -182,13 +189,15 @@ export default class FeelingsLesson extends Lesson {
     return super.pokeAt(x, y);
   }
 
-  // last round's story props settle away slowly (0.5 s); they are not something she made
-  clearProps() {
+  // last round's story props settle away (they are not something she made); the next story's grow in the free space
+  async clearProps() {
+    const n = this.props.children.length;
     for (const p of [...this.props.children]) {
       physics.remove(p);
-      this.fadeAway(p, 0.5).then(() => this.props.remove(p));
+      this.fadeAway(p, 0.32).then(() => this.props.remove(p));
     }
     this.dynProps = [];
+    if (n) await this.wait(0.3);
   }
 
   async startRound(r) {
@@ -205,26 +214,26 @@ export default class FeelingsLesson extends Lesson {
 
     // The story (one quick moment, about 1.5-2 s) plays WHILE the friends step in: she can tap a friend from the
     // start of the round (rule 0). At the story's peak Pip's face changes, the feeling is named, and the prompt
-    // follows. A friend tapped early is fine: the story simply completes before the comforting starts.
+    // follows. A friend found early is fine: the comforting starts at once (tale.found) and the story plays on round it.
     // (the last round's story is still being put right while the new friends step in: it finishes first)
-    this.fix = null;
-    const round = r, prevFix = this.fixP;
+    const tale = this.tale = { emo, found: false, named: false }, prevFix = this.fixP;
+    tale.felt = new Promise((ok) => { tale.peak = ok; }); // Pip has shown the feeling
     this.fixP = null;
-    this.storyP = (async () => {
+    tale.done = (async () => { // → the function that puts the story right
       if (prevFix) await prevFix;
       if (this.dead) return null;
-      this.clearProps();
-      setFace(this.pip.userData.face, 'calm');
-      this.pip.userData.head.rotation.x = 0;
-      this.pip.position.copy(PIP_POS);
-      this.pip.rotation.set(0, 0, 0);
-      return STORIES[storyId](this, PIP_POS);
-    })().then((fix) => {
-      this.fix = fix;
-      if (this.dead || this.round !== round) return;
-      this.say(`Pip is ${SAY_FEEL[emo]}.`);
-      if (!this.busy) this.cue();
-    });
+      await this.clearProps();
+      if (!tale.found) {
+        setFace(this.pip.userData.face, 'calm');
+        this.pip.userData.head.rotation.x = 0;
+        this.pip.position.copy(PIP_POS);
+        this.pip.rotation.set(0, 0, 0);
+      }
+      const fix = await STORIES[storyId](Object.assign(Object.create(this), { tale }), PIP_POS);
+      tale.peak();
+      if (!this.dead && !tale.found) { this.nameFeeling(); if (!this.busy) this.cue(); }
+      return fix;
+    })();
     // friends appear, each showing a feeling — different animals every round
     const feelings = shuffle([emo, ...others]);
     const kinds = [];
@@ -268,6 +277,8 @@ export default class FeelingsLesson extends Lesson {
     this.busy = false; // taps open now; the prompt comes at the story's peak
   }
 
+  nameFeeling() { if (!this.tale.named) { this.tale.named = true; this.say(`Pip is ${SAY_FEEL[this.emo]}.`); } }
+
   // Tap area = the friend's visible body at its final size.
   fitTap(a, S) {
     a.scale.setScalar(S);
@@ -307,10 +318,14 @@ export default class FeelingsLesson extends Lesson {
       this.walkOff(o);
     }
     this.chosen = a;
+    const tale = this.tale;
+    tale.found = true;
+    if (!tale.named) { setFace(this.pip.userData.face, this.emo); this.nameFeeling(); }
     // it walks to the foot of the stage and hops up beside Pip (on his left: the story props are on his right)
     const st = this.lv.stage;
     const [ox, oz] = ON_STAGE[st];
     const to = new T.Vector3(PIP_POS.x + ox, TOP, PIP_POS.z + oz);
+    to.x = Math.min(to.x, PIP_POS.x - this.roomFor(a, GESTURE[this.emo], to));
     to.y = this.standY(to.x, to.z); // on the stage's real top (the stump's rings stand a little proud of TOP)
     const foot = new T.Vector3(to.x, this.groundY(to.x, FOOT_Z[st]), FOOT_Z[st]);
     const go = (async () => {
@@ -331,7 +346,21 @@ export default class FeelingsLesson extends Lesson {
     })();
     this.arriveP = go;
     // the comforting starts at once (it is on Pip, who is already there): the friend joins in when it arrives
-    this.success(a.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, 2, 0)), '', { payoff: this.storyP, still: 0 });
+    this.success(a.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, 2, 0)), '', { payoff: Promise.race([tale.felt, this.wait(0.9)]), still: 0 });
+  }
+
+  // How far to Pip's left the friend stands, measured from both bodies in the widest pose of the gesture (puffed up,
+  // spinning, leaning into the hug), so nothing ever goes through a face. a.userData.hugD: where a hug just touches.
+  roomFor(a, kind, at) {
+    const pip = this.pip, keep = [pip, a].map((o) => [o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]), PS = pip.userData.baseScale || 1.2;
+    pip.position.copy(PIP_POS); a.position.copy(at);
+    const pose = (sa, sy, lean) => { pip.rotation.set(0, 0, 0.12 * lean); pip.scale.set(PS * sa, PS * sy, PS * sa); a.rotation.set(0, 0.6, -0.15 * lean); a.scale.set(sa, sy, sa); };
+    let d;
+    if (kind === 'tap') { pose(1, 1, 0); d = Math.sqrt(Math.max(0, (spinDist(a, pip) + 0.05) ** 2 - (at.z - PIP_POS.z) ** 2)); }
+    else if (kind === 'breath') { pose(1.2, 1.2, 0); d = touchDist(a, pip) + 0.08; }
+    else { pose(1.07, 1 / 1.07, 1); a.userData.hugD = touchDist(a, pip); pose(1, 1, 0); d = Math.max(a.userData.hugD, touchDist(a, pip) + 0.05); }
+    for (const [o, p, q, s] of keep) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); o.updateMatrixWorld(true); }
+    return d;
   }
 
   // Pip's reaction in this game IS the comforting moment (played from afterSuccess).
@@ -460,7 +489,7 @@ export default class FeelingsLesson extends Lesson {
       const sq = 1 + 0.07 * c.lean * (0.6 + 0.4 * Math.sin(performance.now() / 160));
       pip.scale.set(PS * sq, PS / sq, PS * sq);
       if (c.ready) { // the friend joins the hug once it has arrived
-        a.position.x = c.x0 + (Math.min(c.x0 + 0.35, PIP_POS.x - 1.45) - c.x0) * c.lean; // leans in, never into Pip
+        a.position.x = c.x0 + (PIP_POS.x - a.userData.hugD - c.x0) * c.lean; // leans in till they touch, never into Pip
         a.rotation.z = c.ar - 0.15 * c.lean;
         a.scale.set(sq, 1 / sq, sq);
       }
@@ -477,27 +506,23 @@ export default class FeelingsLesson extends Lesson {
 
   // The round's ending: her comforting, then the story is put right, then the friend goes to sit beside the stage.
   async afterSuccess() {
-    const a = this.chosen;
-    this.chosen = null;
-    for (const f of this.friends) if (f !== a) setFace(f.userData.face, 'happy');
+    const a = this.chosen, tale = this.tale;
     if (!a || this.dead) return;
-    if (this.storyP) await this.storyP; // (tapped early: the story completes first)
-    if (this.dead) return;
     await this.comfort(a);
+    this.chosen = null;
     if (this.dead) return;
     // the story is put right and the friend goes to sit with the others WHILE the next round's friends step in
-    const fix = this.fix;
-    this.fixP = fix ? this.wait(0.2).then(() => Promise.race([Promise.resolve(fix()), this.wait(3)])) : null;
+    this.fixP = tale.done.then((fix) => fix && !this.dead && Promise.race([Promise.resolve(fix()), this.wait(3)]));
     this.stayed.push(a);
     (this.arriveP || Promise.resolve()).then(() => this.toSlot(a));
   }
 
   // the friend hops down off the stage's left side and walks to its place (round the back to the right-hand ones)
   async toSlot(a) {
-    const i = this.stayed.indexOf(a), side = i % 2 ? 1 : -1, st = this.lv.stage;
-    const [dx, sz] = (SEATS[st] || SEATS.flat)[Math.floor(i / 2) % 3], sx = dx * side;
+    const i = this.stayed.indexOf(a), st = this.lv.stage, seats = SEATS[st];
+    const [sx, sz] = seats[i % seats.length], side = Math.sign(sx);
     const from = a.position.clone(), s0 = a.scale.x, S = 0.8;
-    const down = new T.Vector3(DOWN_X[st], 0, PIP_POS.z - 0.2);
+    const down = new T.Vector3(DOWN[st][0], 0, DOWN[st][1]);
     down.y = this.groundY(down.x, down.z);
     sfx.land();
     // over first, then down (clear of the stage's side slope)
@@ -511,7 +536,7 @@ export default class FeelingsLesson extends Lesson {
     if (this.dead) return;
     if (this.finaleNow) return this.toRow(a); // (the level ended meanwhile: straight into the finale row)
     const back = st === 'picnic' ? -10.6 : -7.6;
-    await this.stroll(a, side < 0 ? [[sx, sz]] : [[-5.4, back + 1.6], [0, back], [5.4, back + 1.2], [sx, sz]], 3.2);
+    await this.stroll(a, sx < -4 ? [[sx, sz]] : sx < 4 ? [[-6.0, -5.8], [sx - 1.4, sz + 0.3], [sx, sz]] : [[-6.4, back + 2.6], [-4.4, back + 0.4], [0, back], [Math.min(4.4, sx - 1), back + 0.4], [sx, sz]], 3.2);
     if (this.dead) return;
     if (this.finaleNow) return this.toRow(a);
     await this.s.tween(a.rotation, { y: -side * 0.4 }, 0.5, Ease.inOut);
@@ -522,11 +547,12 @@ export default class FeelingsLesson extends Lesson {
   async toRow(a) {
     if (a.userData.inRow) return;
     a.userData.inRow = true;
-    const spot = rowSpot(a.userData.rowI ?? this.stayed.indexOf(a), this.stayed.length);
+    const spot = new T.Vector3(a.userData.rowX, 0, ROW_Z);
     if (a.userData.rowDelay) await this.wait(a.userData.rowDelay); // (one after another: a little queue, never a clump)
     if (this.dead) return;
     const side = a.position.x < 0 ? -1 : 1;
-    await this.stroll(a, [[side * 6.6, 0.6], [spot.x + side * 1.2, ROW_Z - 0.1], [spot.x, spot.z]], 3.8);
+    if (a.userData.rowLast) await this.stroll(a, [[spot.x - 0.9, 1.2], [spot.x, spot.z]], 3.4); // (straight to the near end)
+    else await this.stroll(a, [...(a.position.z < -7 ? [[side * 6.2, -4.6]] : []), [side * 6.6, 0.6], [spot.x + side * 1.2, ROW_Z - 0.1], [spot.x, spot.z]], 3.8);
     if (!this.dead) await this.s.tween(a.rotation, { y: 0 }, 0.35, Ease.inOut);
   }
 
@@ -572,11 +598,11 @@ export default class FeelingsLesson extends Lesson {
   }
 
   // ---- the ending: Pip on his stage with every friend who stayed; a poke makes a friend giggle ----
-  // framed from the row of friends plus Pip on his stage, so it fills about 60% of the height and fits the 4:3 photo
+  // framed so that the whole row, Pip and his story fit inside the photo's frame on every screen shape
   creationView() {
-    const half = Math.max(4.2, ((Math.max(1, this.stayed.length) - 1) * ROW_DX) / 2 + 1.2);
-    const look = new T.Vector3(0, 2.5, -0.6), dist = Math.max(12.0, half / 0.484);
-    return { pos: [0, look.y + dist * 0.22, look.z + dist], look: [look.x, look.y, look.z] };
+    const w = this.rowW / 2, boxes = [new T.Box3().setFromObject(this.pip), new T.Box3(new T.Vector3(-w, 0, ROW_Z - 0.5), new T.Vector3(w, 2.2, ROW_Z + 0.5))];
+    const look = [0, 2.7, -0.6];
+    return { pos: fitBoxes(boxes, look, [0, 0.22, 1], { near: 11 }), look };
   }
   creationObjects() { return this.stayed.slice(); }
   onAdmirePoke(obj) { setFace(obj.userData.face, 'joy'); poke(this.s, obj); this.s.wait(0.8).then(() => { if (obj.userData.face) setFace(obj.userData.face, 'happy'); }); }
@@ -588,9 +614,16 @@ export default class FeelingsLesson extends Lesson {
     // everyone who stayed walks into one row in front of the stage and turns to the child: each side fills its half
     // from the middle outward (the last friend hops down on the left, so it takes the left end)
     const last = this.stayed[this.stayed.length - 1];
-    const right = this.stayed.filter((a, i) => i % 2 && a !== last), left = this.stayed.filter((a) => !right.includes(a));
-    left.forEach((a, k) => { a.userData.rowI = left.length - 1 - k; a.userData.rowDelay = k * 0.5; });
-    right.forEach((a, k) => { a.userData.rowI = left.length + k; a.userData.rowDelay = 0.2 + k * 0.5; });
+    const right = this.stayed.filter((a, i) => SEATS[this.lv.stage][i]?.[0] > 0 && a !== last), left = this.stayed.filter((a) => !right.includes(a));
+    left.forEach((a, k) => { a.userData.rowDelay = k * 0.5; });
+    right.forEach((a, k) => { a.userData.rowDelay = 0.2 + k * 0.5; });
+    if (last) { last.userData.rowLast = true; last.userData.rowDelay = 1.4 + left.length * 0.3; } // (once the others are past)
+    // each has as much room as it needs (a hedgehog is wider than a bunny)
+    const row = [...left.slice().reverse(), ...right], box = new T.Box3();
+    const wide = row.map((a) => { const y = a.rotation.y; a.rotation.y = 0; a.updateMatrixWorld(true); box.setFromObject(a); a.rotation.y = y; return Math.min(2.2, ((box.max.x - box.min.x) * 0.8) / a.scale.x + 0.08); });
+    this.rowW = wide.reduce((s, w) => s + w, 0);
+    let x = -this.rowW / 2;
+    row.forEach((a, i) => { a.userData.rowX = x + wide[i] / 2; x += wide[i]; });
     for (const a of this.stayed) { setFace(a.userData.face, 'happy'); if (a.userData.seated) this.toRow(a); }
   }
 }

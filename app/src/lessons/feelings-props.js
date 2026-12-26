@@ -30,6 +30,8 @@ export function groundY(kind, c, x, z) {
   return 0;
 }
 
+const RINGS_AT = new T.Vector3(3.1, TOP, -0.75); // the stacking rings on the toy table
+
 // ---------- stages: one per level, so each level looks clearly different ----------
 // Every stage has a flat top at y = TOP so physics props can land, tumble and roll off its edge.
 export function makeStage(kind, c) {
@@ -46,7 +48,7 @@ export function makeStage(kind, c) {
     rug.scale.set(1.15, 1, 0.55); rug.position.set(0, 0.05, 0.6); // just above the meadow's ground patches (no z-fighting)
     g.add(rug, prop('prop_m_playtable'));
     const rings = prop('prop_m_rings');
-    rings.position.set(-3.2, TOP, -0.55); // back-left corner: clear of the friend who hops up
+    rings.position.set(...RINGS_AT.toArray()); // back-right corner: clear of the friend who hops up on the left
     g.add(rings);
   } else if (kind === 'toytable') {
     // a big wooden play table on a stripy rug, with stacking rings and a toy drum
@@ -116,6 +118,7 @@ export function stagePhysics(kind, c) {
   if (kind === 'picnic') hillPhysics(c, TOP);
   else if (kind === 'toytable') {
     physics.box(new T.Vector3(c.x, TOP - 0.25, c.z), new T.Vector3(w, 0.5, d));
+    physics.box(RINGS_AT.clone().add(c).setY(TOP + 0.5), new T.Vector3(0.75, 1, 0.75)); // (balls and blocks bump into the stacking rings)
     physics.box(new T.Vector3(c.x, 0, c.z + 0.6), new T.Vector3(12, 0.3, 5.6)); // the rug is thick: things lie on it, not in it
   }
   // the stump is solid all through (a thing that rolled off the front of its top used to drop inside the wood)

@@ -13,6 +13,7 @@ import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { Ease } from '../engine/tween.js';
 import { prop } from './view-tools.js';
+import { halfWidthAt } from './fit-view.js';
 import {
   TOP, makeBalloon, makeCone, makeScoop, makeGift, makeStar, makeCup, makeBlock, makePot, makeBall, makeCupcake,
   makeSpider, makeJack, makeAcorn, makeBee, makeButterfly, makeMole, makeRaindrop, makePetal, makePumpkinBall, flowerProp,
@@ -22,7 +23,9 @@ const V = (x, y, z) => new T.Vector3(x, y, z);
 const wpos = (o) => o.getWorldPosition(new T.Vector3());
 
 // Pip shows the feeling: face, sound, a body move and a floating symbol.
+// (ctx.tale.found: she has already found the friend and is comforting him, so Pip is hers and the story leaves him alone)
 export async function feel(ctx, emo) {
+  if (ctx.tale.found) { ctx.tale.peak(); return; }
   const pip = ctx.pip, s = ctx.s, head = wpos(pip.userData.head).add(V(0.4, 1.0, 0.3));
   setFace(pip.userData.face, emo);
   if (emo === 'sad') {
@@ -38,6 +41,14 @@ export async function feel(ctx, emo) {
     sfx.giggle(); fx.float(head, '♥', { color: '#ff6f9c', size: 6 });
     await hop(s, pip, 0.5, 0.45);
   }
+  ctx.tale.peak();
+}
+
+// A thing that fell from the sky comes to rest: from wherever its last bounce left it, down onto the cloth, upright.
+async function setDown(ctx, o) {
+  physics.remove(o);
+  const y0 = o.position.y, q0 = o.quaternion.clone(), qI = new T.Quaternion();
+  await ctx.s.anim(0.08 + Math.sqrt(Math.max(0, y0 - TOP)) * 0.25, (e) => { o.position.y = y0 + (TOP - y0) * e; o.quaternion.slerpQuaternions(q0, qI, e); }, (t) => t * t);
 }
 
 // Put a set of tumbled physics props back where they started (one by one, with a note per piece).
@@ -70,17 +81,13 @@ export const STORIES = {
   // happy: a present drops out of the sky, bounces, and the lid pops off
   giftDrop: async (ctx, P) => {
     const gift = makeGift(C.purple, C.yellow);
-    gift.position.set(P.x + 1.7, P.y + 7, P.z + 0.6);
+    gift.position.set(P.x + 1.7, P.y + 5.6, P.z + 0.6); // (just above the picture)
     ctx.props.add(gift);
     ctx.dyn(gift, { shape: 'box', spin: false, bounce: 0.35 });
     sfx.swoosh();
-    gift.position.y = P.y + 4.5;
     physics.toss(gift, V(P.x + 1.7, TOP, P.z + 0.6), { arc: 0, time: 0.45, maxT: 0.7, spin: 0 });
     await ctx.wait(0.7);
-    physics.remove(gift);
-    // it sits on the blanket (it used to stay wherever the physics left it, sometimes in the air beside Pip)
-    { const y0 = gift.position.y, q0 = gift.quaternion.clone(), qI = new T.Quaternion();
-      await ctx.s.anim(0.15, (e) => { gift.position.y = y0 + (TOP - y0) * e; gift.quaternion.slerpQuaternions(q0, qI, e); }); }
+    await setDown(ctx, gift);
     await wiggle(ctx.s, gift, 0.2, 0.3);
     const lid = gift.userData.lid;
     ctx.props.attach(lid);
@@ -149,7 +156,7 @@ export const STORIES = {
     await ctx.wait(0.15);
     sfx.whoosh();
     ctx.s.anim(3.0, (e, p) => { balloon.position.y = P.y + 2.6 + e * 11; balloon.position.x = P.x + 1.3 + Math.sin(p * 6) * 0.5 + p * 3; }, Ease.in);
-    await hop(ctx.s, ctx.pip, 0.6, 0.45);
+    if (!ctx.tale.found) await hop(ctx.s, ctx.pip, 0.6, 0.45);
     await feel(ctx, 'sad');
     return async () => {
       const nb = makeBalloon(C.red);
@@ -203,7 +210,7 @@ export const STORIES = {
     sfx.swoosh();
     physics.toss(cake, V(P.x + 1.6, TOP, P.z + 0.7), { arc: 0, time: 0.45, maxT: 0.7, spin: 0 });
     await ctx.wait(0.7);
-    physics.remove(cake);
+    await setDown(ctx, cake);
     cake.userData.flame.visible = true;
     sfx.pop();
     fx.float(wpos(cake).add(V(0, 2.2, 0)), '🎉', { size: 6 });
@@ -227,7 +234,8 @@ export const STORIES = {
     await ctx.wait(0.1);
     ctx.dyn(ball, { shape: 'ball', r: 0.45, bounce: 0.65 });
     physics.impulse(ball, { x: 3.4, y: 1.2, z: 0.2 }, { x: 0, y: 0, z: -2 });
-    await ctx.s.tween(ctx.pip.rotation, { y: -0.6 }, 0.45, Ease.inOut);
+    if (ctx.tale.found) await ctx.wait(0.45);
+    else await ctx.s.tween(ctx.pip.rotation, { y: -0.6 }, 0.45, Ease.inOut);
     await ctx.wait(0.15);
     await feel(ctx, 'sad');
     ctx.s.tween(ctx.pip.rotation, { y: 0 }, 0.6, Ease.inOut);
@@ -318,41 +326,57 @@ export const STORIES = {
     };
   },
 
-  // angry: a cheeky frog hops in and grabs Pip's ball
+  // angry: a cheeky frog hops up onto the table, puts Pip's ball on its head and hops off with it
   frogTakes: async (ctx, P) => {
     const ball = makeBall(0.4, [C.orange, C.yellow]);
     ball.position.set(P.x + 1.55, TOP + 0.4, P.z + 0.8);
     ctx.props.add(ball);
-    await popIn(ctx.s, ball, 1, 0.25, { sound: false });
-    ctx.dyn(ball, { shape: 'ball', r: 0.4, bounce: 0.5 });
-    const frog = makeAnimal('frog');
-    frog.scale.setScalar(0.7);
-    frog.userData.baseScale = 0.7;
-    frog.position.set(P.x + 4.6, TOP, P.z + 0.8);
+    popIn(ctx.s, ball, 1, 0.25, { sound: false });
+    const frog = makeAnimal('frog'), S = 0.7, z = P.z + 0.8;
+    frog.scale.setScalar(S);
+    frog.userData.baseScale = S;
+    const out = halfWidthAt(z) + 0.9, foot = P.x + 5.0, on = P.x + 2.5; // off the picture, beside the table, on the table
+    frog.position.set(out, ctx.groundY(out, z), z);
     frog.rotation.y = -Math.PI / 2;
     ctx.props.add(frog);
     sfx.ribbit();
-    // hops at a frog's pace (about 3 units/s, one hop per ~0.5 s), never zipping across the table
-    const hopTo = (x0, x1, d) => ctx.s.anim(d, (e, p) => { frog.position.x = x0 + (x1 - x0) * e; frog.position.y = TOP + Math.abs(Math.sin(p * Math.PI * Math.max(2, Math.round(d * 2)))) * 0.6; });
-    await hopTo(P.x + 4.6, P.x + 2.3, 0.7);
+    // one frog jump: a crouch, then through the air. way: up (up first, then over the table's edge), down (over it first)
+    const jump = async (x1, y1, d, h, way = 0) => {
+      const x0 = frog.position.x, y0 = frog.position.y;
+      const sq = (k) => frog.scale.set(S / Math.sqrt(k), S * k, S / Math.sqrt(k));
+      await ctx.s.anim(0.07, (e) => sq(1 - 0.16 * e));
+      await ctx.s.anim(d, (_, p) => {
+        const over = way > 0 ? p ** 1.6 : way < 0 ? 1 - (1 - p) ** 1.6 : p;
+        frog.position.set(x0 + (x1 - x0) * over, y0 + (y1 - y0) * p + 4 * p * (1 - p) * h, z);
+        sq(p < 0.2 ? 0.84 + p * 1.1 : 1.06 - 0.06 * p);
+      });
+      sq(1);
+    };
+    const g = (x) => ctx.groundY(x, z), mid = (out + foot) / 2;
+    await jump(mid, g(mid), 0.4, 0.8);
+    await jump(foot, g(foot), 0.4, 0.8);
+    await jump(on, TOP, 0.55, 2.2, 1);
+    // the ball goes up onto its head
     sfx.pop();
-    physics.remove(ball);
-    frog.add(ball);
-    ball.position.set(0, 1.6, 0.4);
-    ball.quaternion.identity();
-    frog.rotation.y = Math.PI / 2;
-    // Pip watches it go, then gets cross (the hop away finishes first, so the fix never fights it)
-    hopTo(P.x + 2.3, P.x + 10, 2.4); // it hops off with the ball while Pip gets cross
-    await ctx.wait(0.25);
+    const top = new T.Box3().setFromObject(frog).max.y, b0 = ball.position.clone(), b1 = V(on, top + 0.36, z);
+    await ctx.s.anim(0.22, (e, p) => { ball.position.lerpVectors(b0, b1, e); ball.position.y += Math.sin(p * Math.PI) * 0.35; });
+    frog.attach(ball);
+    ctx.s.tween(frog.rotation, { y: Math.PI / 2 }, 0.2, Ease.inOut);
+    // Pip watches it go, then gets cross
+    const away = (async () => { await ctx.wait(0.15); await jump(foot, g(foot), 0.55, 2.2, -1); await jump(mid, g(mid), 0.42, 0.8); await jump(out, g(out), 0.42, 0.8); })();
+    await ctx.wait(0.3);
     await feel(ctx, 'angry');
     // fix: the frog comes back and throws the ball to Pip
     return async () => {
+      await away;
       frog.rotation.y = -Math.PI / 2;
+      await jump(mid, g(mid), 0.4, 0.8);
+      await jump(foot, g(foot), 0.4, 0.8);
       sfx.ribbit();
-      await hopTo(frog.position.x, P.x + 3.2, 1.6);
+      await jump(P.x + 2.9, TOP, 0.55, 2.2, 1);
       ctx.props.attach(ball);
-      physics.toss(ball, V(P.x + 1.55, TOP + 0.4, P.z + 0.8), { arc: 1.6, time: 0.65, maxT: 0.9, r: 0.4, shape: 'ball' });
-      await hop(ctx.s, frog, 0.5, 0.5);
+      physics.toss(ball, V(P.x + 1.55, TOP + 0.4, P.z + 0.8), { arc: 0.5, time: 0.5, maxT: 0.8, r: 0.4, shape: 'ball' });
+      await hop(ctx.s, frog, 0.3, 0.4);
     };
   },
 
@@ -417,7 +441,7 @@ export const STORIES = {
       else {
         ctx.s.tween(a.position, { y: headY }, 0.45, Ease.in).then(() => {
           sfx.thunk(); fx.float(V(P.x, headY + 0.6, P.z + 0.5), '💥', { size: 5 });
-          ctx.s.anim(0.2, (_, p) => { const k = 1 - Math.sin(p * Math.PI) * 0.2; ctx.pip.scale.set(1.2 / Math.sqrt(k), 1.2 * k, 1.2 / Math.sqrt(k)); });
+          if (!ctx.tale.found) ctx.s.anim(0.2, (_, p) => { const k = 1 - Math.sin(p * Math.PI) * 0.2; ctx.pip.scale.set(1.2 / Math.sqrt(k), 1.2 * k, 1.2 / Math.sqrt(k)); });
           ctx.dyn(a, { shape: 'ball', r: 0.15, bounce: 0.6, mass: 0.5 });
           physics.impulse(a, { x: 2.2, y: 3, z: 0.6 });
         });
@@ -500,25 +524,25 @@ export const STORIES = {
     return () => rebuild(ctx, items);
   },
 
-  // scared: a buzzy bee zooms round and round Pip
+  // scared: a buzzy bee zooms in and loops beside Pip (on his right: the friend who comes to hug him stands on his left)
   bee: async (ctx, P) => {
     const b = makeBee();
     b.userData.flap = 40;
-    b.position.set(P.x - 5, P.y + 3, P.z + 1);
     ctx.props.add(b);
-    const c = P.clone().add(V(0, 1.4, 0.4));
+    const c = P.clone().add(V(2.75, 2.0, 0.6)), from = V(P.x + halfWidthAt(P.z) + 1, P.y + 3.4, P.z + 1);
+    const loop = (a, k = 1) => V(c.x + Math.cos(a) * 0.75 * k, c.y + Math.sin(a) * 0.5 * k, c.z + Math.sin(a * 2) * 0.15 * k);
+    b.position.copy(from);
+    b.rotation.y = -1.2;
     sfx.buzz();
-    const from = b.position.clone();
-    await ctx.s.anim(0.8, (e) => b.position.lerpVectors(from, c.clone().add(V(-1.6, 0.3, 0)), e), Ease.inOut);
-    ctx.s.anim(1.8, (_, p) => {
-      const a = Math.PI + p * Math.PI * 2, r = 1.6 - p * 0.4;
-      b.position.set(c.x + Math.cos(a) * r, c.y + Math.sin(p * 14) * 0.15, c.z + Math.sin(a) * r * 0.6);
-      b.rotation.y = -a;
-    });
+    await ctx.s.anim(0.8, (e) => b.position.lerpVectors(from, loop(0), e), Ease.inOut);
+    let free = true;
+    ctx.s.anim(1.8, (_, p) => { if (!free) return; const a = p * Math.PI * 4; b.position.copy(loop(a)); b.rotation.y = -0.5 - 0.7 * Math.sin(a); })
+      .then(() => ctx.s.anim(60, (_, p) => { if (free) { b.position.copy(loop(0)); b.position.y += Math.sin(p * 200) * 0.1; } })); // (then it hovers)
     await ctx.wait(0.25);
     await feel(ctx, 'scared');
     // fix: the bee finds a flower to sit on and stays happy there
     return async () => {
+      free = false;
       const fl = flowerProp(C.yellow, 1);
       fl.scale.setScalar(2.4);
       fl.position.set(P.x + 2.0, TOP, P.z + 0.8);

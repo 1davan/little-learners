@@ -3,12 +3,12 @@
 // it is always odd-one-out by size (two small and one big, or two big and one small), so "big" and "small" stay
 // unambiguous. Each level is its own world: L1 meadow animals, L2 a toy room, L3 a garden.
 // The right one: a held breath, then the big one stomps once (one thud, the little props on the grass jump) or the
-// small one hops once with a squeak. Then a few seconds of play: pressing the big one makes a slow heavy stomp, the
-// small one a quick light bounce, so she makes the contrast herself. Then the one she found walks (or hops) to its
-// place in a line on the rug in front, sorted by size; the line is what the level builds and the finale shows.
+// small one hops once with a squeak. Then the one she found walks (or hops) to its place in a line on the rug in front,
+// sorted by size; the line is what the level builds and the finale shows. The next ones arrive meanwhile, each as soon
+// as its own spot is empty.
 import * as T from '../three.js';
 import { Lesson, shuffle } from '../engine/lesson.js';
-import { C, setFace, popIn, popOut, hop, wiggle } from '../engine/actors.js';
+import { C, setFace, hop, wiggle } from '../engine/actors.js';
 import { input } from '../engine/input.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
@@ -16,7 +16,8 @@ import { Ease } from '../engine/tween.js';
 import { project, onFrame } from '../engine/stage.js';
 import { physics } from '../engine/physics.js';
 import { makeThing, makeScatter, makeStage, makeBush, NOUN, ANIMALS } from './sizes-things.js';
-import { frame, calmBackdrop, isTree } from './view-tools.js';
+import { calmBackdrop, isTree } from './view-tools.js';
+import { frameWithPip, halfWidthAt } from './fit-view.js';
 import { playMat, matTop } from './play-mat.js';
 import { disposeTree } from '../engine/toon.js';
 
@@ -59,7 +60,7 @@ const XS2 = [-3.0, 3.5], XS3 = [-3.2, 0.8, 4.8];
 // friend in the line ends below the next choices' feet. Every one the level will find has its own place from the start,
 // biggest at the left to smallest at the right, as wide as it needs: nobody shuffles, nobody stands in front of anybody.
 const LINE = { x: 0, z: 3.95, d: 1.75, scale: 0.4, tall: 1.3, gap: 0.62, wide: 9.0 };
-const CLEAR_Z = 1.6;
+const CLEAR_Z = 1.5; // in front of this the next round's bushes have room
 const LANE_Z = 2.2; // the free lane between the choices and the line, where the found one walks to its place
 const LINE_LOOK = [
   { field: 0xf3e6cd, bands: [0xe58f86, 0xf7e3c4, 0xeaa79a], edge: 0xcf7a74 },
@@ -73,10 +74,11 @@ export default class SizesLesson extends Lesson {
   build() {
     this.plan = PLANS[this.level];
     this.pip.position.set(-8.3, 0, -4.6); // back-left, clear of the biggest thing
-    frame(0, 4.6, 12.6, 0, 2.2, 0);
+    frameWithPip(this.pip, [0, 4.6, 12.6], [0, 2.2, 0]);
     calmBackdrop(this.meadow, { hide: (o) => Math.abs(o.position.x) > 8.6 && o.position.z > -9 && !isTree(o) });
     this.things = [];
     this.props = [];
+    this.gone = []; // last round's things still on their way out: { x, w, p } (p: resolves when that spot is empty)
     this.stage = makeStage(this.level);
     this.root.add(this.stage);
     this.buildLine();
@@ -126,7 +128,7 @@ export default class SizesLesson extends Lesson {
     t.updateMatrixWorld(true);
     const c = box.getCenter(new T.Vector3()).sub(t.getWorldPosition(new T.Vector3()));
     const size = box.getSize(new T.Vector3());
-    t.userData.hit = { offset: c, r: Math.max(size.x, size.y) / 2 };
+    t.userData.hit = { offset: c, r: Math.max(size.x, size.y) / 2, w: size.x / 2 };
     return t.userData.hit;
   }
   centre(t) { return t.getWorldPosition(new T.Vector3()).add(t.userData.hit.offset); }
@@ -189,14 +191,8 @@ export default class SizesLesson extends Lesson {
 
   // ---- the round ----
   async startRound(r) {
-    this.busy = true;
-    // (the last round's found thing steps forward out of its spot first, about half a second: nothing grows through it)
-    if (this.leaving) await Promise.race([this.clearP, this.wait(1.0)]);
-    this.leaving = false;
-    if (this.dead) return;
     const [kind, ask, sizes, th = {}] = this.plan[r];
     this.kind = kind; this.ask = ask; this.th = th;
-    // (last round's things already left in afterSuccess: the found one is on its way to the rug, the others settled away)
     // when the things are trees, the scenery's own trees must not stand between them
     for (const o of this.meadow.children) if (isTree(o) && Math.abs(o.position.x) < 12) o.visible = kind !== 'tree';
     const order = shuffle(sizes.map((s, i) => i));
@@ -212,22 +208,32 @@ export default class SizesLesson extends Lesson {
       t.userData.slotX = xs[slot];
       t.scale.setScalar(s);
       t.userData.tap = this.fitTap(t);
-      t.userData.tap.enabled = false;
+      t.userData.tap.enabled = false; // (opens as soon as it starts to arrive)
       t.scale.setScalar(0.001);
       this.root.add(t);
       this.things.push(t);
     });
     this.setRoles();
     this.spawnProps(th);
-    // taps are open while they arrive (rule 0: she can answer within about a second of the round starting);
-    // behind peekaboo bushes they open as the bushes rustle
-    const open = () => { if (this.dead) return; for (const t of this.things) t.userData.tap.enabled = true; this.busy = false; };
-    const mode = th.arrive || 'pop';
-    open(); // (a tap on a peekaboo bush counts as the thing hiding behind it)
-    this.arriveP = this.arrive(mode);
-    this.arriveScales = mode !== 'walk'; // (walking in only moves them: a payoff need not wait for it)
+    // the Go! badge keeps clear of the tallest one's top
+    const tall = this.things.reduce((m, t) => (t.position.y + t.userData.hit.r > m.position.y + m.userData.hit.r ? t : m));
+    this.goSide = tall.position.x > 1.5 ? 'left' : 'right';
+    // each comes in as soon as its own spot is empty (last round's found one steps forward out of it, the others settle
+    // away), and can be tapped from that moment (rule 0); a tap on a peekaboo bush counts as the thing hiding behind it
+    this.hurry = false;
+    const things = this.things, gone = this.gone;
+    this.gone = [];
+    this.stage.visible = th.arrive !== 'peek' || this.level !== 0; // (the meadow's own bushes step aside for the peekaboo ones)
+    this.arriveP = Promise.all(things.map(async (t, i) => {
+      await Promise.all(gone.filter((g) => (th.arrive === 'walk' ? g.x * t.userData.slotX > 0 : Math.abs(g.x - t.userData.slotX) < g.w + t.userData.hit.w + 0.3)).map((g) => g.p));
+      if (this.dead || !things.includes(t) || this.things !== things) return;
+      t.userData.tap.enabled = !this.errorlessOn || t.userData.role === this.ask;
+      await this.arrive(t, th.arrive || 'pop', i);
+      t.userData.out = true;
+    })).then(() => { this.stage.visible = true; });
+    this.busy = false;
     await this.arriveP;
-    if (this.dead) return;
+    if (this.dead || this.things !== things || this.busy) return; // (she has already answered)
     for (const t of this.things) this.fitTap(t);
     for (const t of this.things) this.collide(t);
     // the magic swap plays while taps are already open (its roles count from the moment it starts)
@@ -250,51 +256,65 @@ export default class SizesLesson extends Lesson {
     });
   }
 
-  // How the things come in: two calm styles per level, about a second.
-  async arrive(mode) {
-    const T0 = this.things;
-    if (mode === 'walk') {
-      // they walk in from just outside the picture at walking pace (the motion layer adds steps)
-      await Promise.all(T0.map((t) => {
-        const x1 = t.position.x, x0 = x1 < 0 ? -9 : 9;
-        t.scale.setScalar(t.userData.size);
-        t.position.x = x0;
-        return this.s.anim(Math.abs(x1 - x0) / 4.2, (_, p) => { t.position.x = x0 + (x1 - x0) * Ease.inOut(p); }).then(() => { t.position.x = x1; t.position.y = 0; });
-      }));
-    } else if (mode === 'peek') {
-      // small bushes rustle, then - peekaboo! - out they pop (the stage's own bushes step aside meanwhile)
-      this.stage.visible = this.level !== 0;
-      const bushes = T0.map((t) => {
-        const b = makeBush(0.45 + t.userData.size * 0.4);
-        b.position.set(t.position.x, 0, 0.9);
-        this.root.add(b);
-        popIn(this.s, b, b.scale.x, 0.25, { sound: false });
-        return b;
+  // An animation that finishes quickly (three times as fast) once she has answered: she never waits for it.
+  run(dur, fn) {
+    return new Promise((res) => {
+      let p = 0;
+      const off = onFrame((dt) => {
+        if (this.dead) { off(); return; }
+        p = Math.min(1, p + (dt / dur) * (this.hurry ? 3 : 1));
+        fn(p);
+        if (p >= 1) { off(); res(); }
       });
-      await this.wait(0.25);
-      bushes.forEach((b) => wiggle(this.s, b, 0.2, 0.45));
-      sfx.rustle();
-      await this.wait(0.3);
-      bushes.forEach((b) => popOut(this.s, b, 0.3).then(() => this.root.remove(b)));
-      T0.forEach((t) => popIn(this.s, t, t.userData.size, 0.5, { sound: false }));
-      await this.wait(0.5);
-      this.stage.visible = true;
-    } else if (mode === 'grow') {
-      // sprout from the soil: stretch up, then settle wide
-      sfx.rustle();
-      await Promise.all(T0.map((t, i) => {
-        const s = t.userData.size;
-        return this.s.wait(i * 0.15).then(() => this.s.anim(0.9, (_, p) => {
-          const y = Ease.out(p);
-          const x = Ease.out(Math.min(1, p * 1.4));
-          t.scale.set(s * Math.max(0.001, x), s * Math.max(0.001, y), s * Math.max(0.001, x));
-        })).then(() => { t.scale.setScalar(s); });
-      }));
-    } else {
-      T0.forEach((t, i) => this.s.wait(i * 0.15).then(() => popIn(this.s, t, t.userData.size, 0.5, { sound: i === 0 })));
-      await this.wait(0.5 + T0.length * 0.15);
+      this.offs.push(off);
+    });
+  }
+
+  // How one thing comes in: two calm styles per level, about a second.
+  async arrive(t, mode, i) {
+    const s = t.userData.size;
+    if (mode === 'walk') {
+      // it walks in from just outside the picture at walking pace (the motion layer adds steps); found on the way in,
+      // it stops where it is (once it is well inside the picture)
+      const x1 = t.position.x, x0 = Math.sign(x1) * (halfWidthAt(0) + t.userData.hit.r + 0.2), inside = halfWidthAt(0) - t.userData.hit.r - 0.3;
+      t.scale.setScalar(s);
+      t.position.x = x0;
+      const dur = Math.abs(x1 - x0) / 4.6;
+      await new Promise((res) => {
+        let p = 0;
+        const off = onFrame((dt) => {
+          if (this.dead) { off(); return; }
+          if (t.userData.stay || (this.found === t && Math.abs(t.position.x) <= inside)) { off(); res(); return; }
+          p = Math.min(1, p + dt / dur);
+          t.position.x = x0 + (x1 - x0) * (1 - (1 - p) ** 2 * (1 + 0.6 * p)); // (at walking pace from the edge, then a soft stop)
+          if (p >= 1) { off(); res(); }
+        });
+        this.offs.push(off);
+      });
+      return;
     }
-    for (const t of T0) if (!physics.has(t)) t.scale.setScalar(t.userData.size);
+    if (mode === 'peek') {
+      // a small bush rustles, then - peekaboo! - out it pops
+      const b = t.userData.bush = makeBush(0.45 + s * 0.4), k = b.scale.x;
+      b.position.set(t.position.x, 0, 0.9);
+      this.root.add(b);
+      if (i === 0) this.s.wait(0.25).then(() => sfx.rustle());
+      await this.run(0.25, (p) => b.scale.setScalar(k * Math.max(0.001, Ease.back(p))));
+      await this.run(0.4, (p) => { b.rotation.z = Math.sin(p * Math.PI * 4) * 0.2 * (1 - p); });
+      this.run(0.3, (p) => b.scale.setScalar(k * Math.max(0.001, 1 - Ease.in(p)))).then(() => { this.root.remove(b); t.userData.bush = null; });
+    } else if (i) await this.run(i * 0.15, () => {});
+    if (mode === 'grow') {
+      // sprouts from the soil: stretches up, then settles wide
+      if (i === 0) sfx.rustle();
+      await this.run(0.9, (p) => { const y = s * Math.max(0.001, Ease.out(p)), x = s * Math.max(0.001, Ease.out(Math.min(1, p * 1.4))); t.scale.set(x, y, x); });
+    } else {
+      if (i === 0 && mode === 'pop') sfx.bloop(1);
+      await this.run(0.5, (p) => {
+        const grow = p < 0.5 ? Ease.out(p * 2) * 1.06 : 1 + 0.06 * Math.cos((p - 0.5) * Math.PI * 3) * (2 - p * 2);
+        t.scale.setScalar(s * Math.max(0.001, grow));
+      });
+    }
+    t.scale.setScalar(s);
   }
 
   // Level 3, once: a sparkle puff swaps the biggest and the smallest, so the child has to look again.
@@ -309,20 +329,7 @@ export default class SizesLesson extends Lesson {
     this.setRoles();
     for (const t of [big, small]) { this.uncollide(t); this.fitTap(t); } // (tap areas at the new sizes)
     big.scale.setScalar(a); small.scale.setScalar(b);
-    // 0.9 s, or it hurries to the end (0.15 s) the moment she taps during it
-    this.swapHurry = false;
-    await new Promise((res) => {
-      let p = 0;
-      const off = onFrame((dt) => {
-        if (this.dead) { off(); res(); return; }
-        p = Math.min(1, p + dt / (this.swapHurry ? 0.15 : 0.9));
-        const e = Ease.inOut(p);
-        big.scale.setScalar(a + (b - a) * e);
-        small.scale.setScalar(b + (a - b) * e);
-        if (p >= 1) { off(); res(); }
-      });
-      this.offs.push(off);
-    });
+    await this.run(0.9, (p) => { const e = Ease.inOut(p); big.scale.setScalar(a + (b - a) * e); small.scale.setScalar(b + (a - b) * e); });
     big.scale.setScalar(b); small.scale.setScalar(a);
     for (const t of [big, small]) this.collide(t);
   }
@@ -363,16 +370,23 @@ export default class SizesLesson extends Lesson {
   voice(t) { this.voiceOf(this.kind, t.userData.role === 'big'); }
 
   async tapThing(t) {
-    if (this.busy || !this.things.includes(t)) return;
+    if (this.busy || !this.things.includes(t) || !t.userData.tap.enabled) return;
     const role = t.userData.role;
     if (role !== this.ask) {
       this.voice(t);
-      this.jump(t, 0.3 / t.userData.size + 0.2);
+      // still behind its bush or growing in: the bush shakes, and it hops once it is out
+      if (t.userData.out || this.th.arrive === 'walk') this.jump(t, 0.3 / t.userData.size + 0.2);
+      else {
+        if (t.userData.bush) wiggle(this.s, t.userData.bush, 0.15, 0.4);
+        const now = this.things;
+        this.arriveP.then(() => { if (this.things === now && !this.found) this.jump(t, 0.3 / t.userData.size + 0.2); });
+      }
       this.redirect(this.ask === 'big' ? 'That one is small. Find the BIG one!' : 'That one is big. Find the small one!');
       return;
     }
     for (const x of this.things) x.userData.tap.enabled = false;
     this.found = t;
+    this.hurry = true; // (whatever is still arriving finishes quickly)
     this.payoffP = this.payoff(t);
     const n = NOUN[this.kind];
     this.success(this.centre(t), role === 'big' ? `BIG ${n}!` : `Small ${n}!`, { still: 0 });
@@ -381,8 +395,8 @@ export default class SizesLesson extends Lesson {
   // one payoff with a held breath: the big one stomps once (one thud, the props behind jump a little),
   // the small one hops once with a squeak
   async payoff(t) {
-    if (this.arriveP && this.arriveScales) await this.arriveP; // (tapped while it was still growing in: that finishes first)
-    if (this.swapP) { this.swapHurry = true; await this.swapP; } // (tapped mid-swap: it hurries to its end first)
+    while (!t.userData.out && !this.dead) await this.wait(0.02); // (tapped while it was still coming in)
+    if (this.swapP) await this.swapP; // (tapped mid-swap: it hurries to its end first)
     await this.beat(t.userData.carrot || t, 0.2);
     if (this.dead) return;
     if (t.userData.role === 'big') await this.stomp(t, 0.4);
@@ -391,7 +405,7 @@ export default class SizesLesson extends Lesson {
   async stomp(t, h = 0.5) {
     const big = t.userData.size;
     if (physics.has(t)) { physics.poke(t, 0.7); await this.wait(0.35); }
-    else await this.jump(t, h, 0.42);
+    else { t.userData.hopP = this.jump(t, h, 0.42); await this.wait(0.46); } // (the thud is at the landing, not after the settle)
     sfx.thunk();
     this.jolt(0.4);
     if (t.userData.drum) this.voiceOf('drum', true);
@@ -402,49 +416,44 @@ export default class SizesLesson extends Lesson {
   async bounce(t, h = 0.5) {
     this.voiceOf(this.kind, false);
     if (physics.has(t)) { physics.poke(t, 0.5); await this.wait(0.3); }
-    else await this.jump(t, h, 0.36);
+    else { t.userData.hopP = this.jump(t, h, 0.36); await this.wait(0.4); }
   }
 
-  // After the payoff: a few seconds when the big one and the small one answer her finger (heavy stomp / light
-  // bounce), then the one she found walks to its place on the rug line and the others walk off.
+  // After the payoff the one she found walks to its place on the rug line and the others settle away; nobody waits for it.
   async afterSuccess() {
     const t = this.found;
     this.found = null;
-    const play = this.things.filter((x) => x.parent);
-    for (const x of play) this.pokeable(x, { fn: (o) => { if (o.userData.playing) return; o.userData.playing = true; const p = o.userData.role === 'big' ? this.stomp(o, 0.35) : this.bounce(o, 0.4); p.then(() => { o.userData.playing = false; }); } });
-    await this.wait(0.2); // a short play window (pokes stay live until they leave)
-    this.pokeables = this.pokeables.filter((p) => !play.includes(p.obj));
-    if (this.dead) return;
-    this.leaving = true;
-    this.clearP = new Promise((ok) => { this.isClear = ok; }); // resolved once the found one is in front of where the next ones (and their bushes) grow
-    this.toLine(t, this.places[this.round - 1], this.arriveP); // (not awaited: the next round starts while it walks to the rug)
+    this.toLine(t, this.places[this.round - 1]);
   }
 
   // the found one goes to its own place in the rug line; the others settle away
-  async toLine(t, place, arrived = null) {
+  async toLine(t, place) {
     for (const x of this.things) {
       if (x.userData.tap) input.remove(x.userData.tap);
       this.uncollide(x);
       if (x === t) continue;
       physics.remove(x);
       for (const b of x.userData.blocks || []) physics.remove(b);
+      x.userData.stay = true; // (still walking in: it stops there)
       // (they settle away on the spot: walking off they would cross the next round's things walking in)
-      this.fadeAway(x, 0.4).then(() => this.root.remove(x));
+      this.gone.push({ x: x.position.x, w: x.userData.hit.w, p: this.fadeAway(x, 0.35).then(() => this.root.remove(x)) });
     }
-    for (const p of this.props) { physics.remove(p); this.fadeAway(p, 0.5).then(() => this.root.remove(p)); }
+    for (const p of this.props) { physics.remove(p); this.fadeAway(p, 0.35).then(() => this.root.remove(p)); }
     this.props = [];
     this.things = [];
     if (!t) return;
-    if (arrived) await arrived; // (it may still be walking in)
-    if (this.dead) return;
+    // (its spot is empty once it has stepped forward, clear of the next round's bushes)
+    this.gone.push({ x: t.position.x, w: t.userData.hit.w, p: new Promise((ok) => { t.userData.isClear = ok; }) });
     physics.remove(t);
     for (const b of t.userData.blocks || []) physics.remove(b);
     if (t.userData.lid) physics.remove(t.userData.lid);
-    t.quaternion.identity();
+    t.rotation.x = t.rotation.z = 0;
     if (t.userData.phys === 'ball') t.position.y = t.userData.size * (t.userData.r || 1);
     t.userData.lineKind = this.kind; t.userData.lineBig = t.userData.role === 'big';
     if (t.userData.face) setFace(t.userData.face, 'happy');
     this.line.push({ t, x: place.x });
+    await t.userData.hopP; // (its landing settles first)
+    if (this.dead) return;
     await this.takePlace(t, place, ANIMALS.has(this.kind));
     if (this.dead) return;
     // a poke on a thing in the line: its own big or small sound and a little press
@@ -459,7 +468,7 @@ export default class SizesLesson extends Lesson {
     const X = LINE.x + place.x, Z = LINE.z;
     const quiet = () => { place.mark.visible = false; };
     if (walks) {
-      const curve = new T.CatmullRomCurve3([[p0.x, p0.z], [p0.x + (X - p0.x) * 0.1, LANE_Z * 0.8], [p0.x + (X - p0.x) * 0.5, LANE_Z + 0.1], [X - (X - p0.x) * 0.06, LANE_Z + 0.45], [X, Z]].map(([x, z]) => new T.Vector3(x, 0, z)), false, 'centripetal');
+      const curve = new T.CatmullRomCurve3([[p0.x, p0.z], [p0.x + (X - p0.x) * 0.1, LANE_Z * 0.8], [p0.x + (X - p0.x) * 0.5, LANE_Z + 0.1], [X - (X - p0.x) * 0.05, LANE_Z + 0.2], [X, Z]].map(([x, z]) => new T.Vector3(x, 0, z)), false, 'centripetal');
       const len = curve.getLength(), d = new T.Vector3(), q = new T.Vector3(), yaw0 = t.rotation.y, dur = Math.max(1.5, len / 3.1);
       await this.s.anim(dur, (_, p) => {
         const e = p < 0.2 ? p * p * 2.7778 : p > 0.8 ? 1 - (1 - p) ** 2 * 2.7778 : 0.1111 + (p - 0.2) * 1.2963; // off gently, an even walk, a soft stop
@@ -467,10 +476,12 @@ export default class SizesLesson extends Lesson {
         const k = Ease.inOut(Math.min(1, p * dur / 0.8));
         t.position.set(q.x, matTop * Math.min(1, Math.max(0, (q.z - Z + LINE.d / 2) / 0.35)), q.z);
         t.scale.setScalar(s0 + (s1 - s0) * k);
+        const k2 = 1 + (s1 / s0 - 1) * k; // (how much smaller it is already)
         const to = Math.atan2(d.x, d.z), turn = Math.min(1, p * dur / 0.35);
         t.rotation.y = yaw0 + (to - yaw0) * turn;
-        if (q.z > CLEAR_Z) this.isClear();
+        if (q.z - t.userData.hit.w * 0.8 * k2 > CLEAR_Z) t.userData.isClear();
       });
+      t.userData.isClear();
       quiet();
       await this.s.tween(t.rotation, { y: 0 }, 0.3, Ease.inOut);
     } else {
@@ -481,8 +492,9 @@ export default class SizesLesson extends Lesson {
         t.position.set(p0.x + (X - p0.x) * e, p0.y + (y1 - p0.y) * e + Math.sin(e * Math.PI) * top, p0.z + (Z - p0.z) * z);
         t.scale.setScalar(s);
         t.rotation.y = yaw0 * (1 - e);
-        if (t.position.z > CLEAR_Z + 0.5) this.isClear(); // (bushes bulge forward)
+        if (t.position.z - t.userData.hit.w * 0.8 * (s / s0) > CLEAR_Z) t.userData.isClear();
       });
+      t.userData.isClear();
       quiet();
     }
     t.position.set(X, matTop + rest * s1, Z);
