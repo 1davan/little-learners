@@ -1,8 +1,8 @@
 // Game 15 — Peekaboo pots. Topic mt_AzNSWFgtxC "Remembering visual forms".
 // A friend hides under one of the covers; remember which one. Later the covers swap places.
 // Each round a different friend (Chick, Piglet, Kitten…) hides under different things (flowerpots, hay bales,
-// buckets, boxes). The wrong ones hide silly surprises; under the right one: "Peekaboo!", the friend hops out, runs
-// to Pip for a hug, then climbs onto the watching bench at the back, where it stays for the rest of the level
+// buckets, boxes). The wrong ones hide silly surprises; under the right one: "Peekaboo!", the friend hops out to her,
+// then climbs onto the watching bench at the back, where it stays for the rest of the level
 // (the keepsake tray: the friends she found, all watching her play; the finale photo is that bench).
 // (The hiding places are still called pots in the code and in the test hooks.)
 // Each level is a different place with its own hiding things and friends: a garden bed (flowerpots, baskets, buckets),
@@ -11,7 +11,13 @@
 // Mechanics are calm and fully tweened (no physics): covers sit on the ground, one lifts straight up, the friend walks
 // under it and it sets back down. Swaps are always between neighbours: one slides round the front, the other round the
 // back, so they never pass through each other or anything else. Whatever hides under a cover travels with it.
-// Characters always walk (≤ 3.2 units/s, their own gait), never fly or zip.
+// Characters always walk (≤ 3.4 units/s, their own gait), never fly or zip.
+//
+// Nothing passes through anything (tools/pots-clip.js plays every round and measures it; run it after any change here):
+//  - a found friend's cover never comes back down: it goes up and away over its head while the friend hops out from
+//    under it, and the other covers go at the same moment. So the row is empty before the friend walks back through it.
+//  - the next covers wait until the friend is clear of the row (crossedP).
+//  - the front plants stand between the places where friends say hello, never in them (makeSet).
 import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
 import { popIn, hop, wiggle, setFace } from '../engine/actors.js';
@@ -23,16 +29,19 @@ import { Ease } from '../engine/tween.js';
 import { setCamera } from '../engine/stage.js';
 import { makeTray } from '../engine/keepsake.js';
 import { calmBackdrop } from './view-tools.js';
-import { makeCover, COVER_SFX, HIDERS, makeHider, makePeek, GAGS, makeGag, gagShow, makeSet, makeBench, BENCH_TOP, BAIL_REST } from './pots-props.js';
+import { makeCover, COVER_SFX, HIDERS, makeHider, makePeek, GAGS, makeGag, gagShow, makeSet, makeBench, BENCH_TOP, BAIL_REST, peekSpot } from './pots-props.js';
 
 const XS = { 2: [-1.6, 1.6], 3: [-2.85, 0, 2.85] }; // cover centres (neighbours swap without touching: centres stay >= 2.78 apart)
 const POT_Z = 0.7;     // the row of covers
-const LIFT = 1.7;      // how high a cover lifts (clear of the tallest friend, 1.53, and of every surprise's show)
-const SWAP_Z = 1.4;    // a swap: one cover arcs round the front, the other round the back (covers are <= 2.64 across)
+const LIFT = 1.7;      // how high a cover lifts (clear of the tallest friend, 1.4, and of every surprise's show)
+const SWAP_F = 1.25;   // a swap: one cover arcs round the front (clear of the front plants) ...
+const SWAP_B = 1.55;   // ... the other round the back (clear of the bench); they pass 2.8 apart, covers are <= 2.74 across
+const DUCK = 0.88;     // how low a friend ducks under its cover (1 = standing)
+const TAIL_ROOM = { kitten: 0.08, hedgehog: 0.08 }; // these two stick out behind: they hide a little forward of the middle
 const FRONT_IN = 0.7;  // the friend says hello in front of its cover, a little toward the middle (always in frame)
-const FRONT_Z = 2.4;   // (covers are held up while she says hello there)
-const OUT_Z = 2.65;    // where a found friend hops out to: clear of its cover's rim as the cover comes back down
-const LANE_Z = -1.75;  // the lane behind the covers (found friends walk to their seat on the bench from here)
+const FRONT_Z = 2.35;  // (covers are held up while she says hello there)
+const OUT_Z = 1.9;     // where a found friend hops out to, from under its raised cover
+const LANE_Z = -1.7;   // the lane behind the covers (found friends walk to their seat on the bench from here)
 const BENCH_Z = -3.0;  // the watching bench at the back (its seats are the keepsake tray)
 const BENCH_X = 0;
 const SEAT_GAP = 1.35;
@@ -59,7 +68,7 @@ const THEMES = [
 const GAG_KINDS = [['ball', 'worm', 'sock', 'snail'], ['sock', 'ball', 'frog', 'worm'], ['snail', 'ball', 'worm', 'sock', 'frog']];
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const V = (x, y, z) => new T.Vector3(x, y, z);
-const HEIGHT = { chick: 1.11, piglet: 1.28, kitten: 1.31, bunny: 1.53, hedgehog: 1.02, frog: 0.95 }; // measured, at game scale
+const HEIGHT = { chick: 1.11, piglet: 1.28, kitten: 1.31, bunny: 1.4, hedgehog: 1.02, frog: 0.95 }; // measured, at game scale
 
 export default class PotsLesson extends Lesson {
   build() {
@@ -83,7 +92,7 @@ export default class PotsLesson extends Lesson {
     this.bench = makeBench(this.level);
     this.bench.position.set(BENCH_X, 0, BENCH_Z);
     this.root.add(this.bench);
-    this.tray = makeTray(this, 6, [BENCH_X, BENCH_TOP - 0.44, BENCH_Z], { style: 'shelf', spacing: SEAT_GAP, scale: 1 });
+    this.tray = makeTray(this, 6, [BENCH_X, BENCH_TOP - 0.425, BENCH_Z], { style: 'shelf', spacing: SEAT_GAP, scale: 1 });
     // the bench itself is the shelf: keep only the tray's seat marks
     for (const ch of this.tray.group.children) if (!(ch.material && ch.material.isMeshBasicMaterial)) ch.visible = false;
   }
@@ -99,9 +108,9 @@ export default class PotsLesson extends Lesson {
     const R = 1.32, H = [1.8, 2.15, 2.1][this.level], pts = []; // (H: the level's tallest cover)
     for (const x of [xs[0], xs[n - 1]]) for (const sx of [-1, 1]) {
       pts.push(V(x + sx * R, 0, POT_Z + R), V(x + sx * 1.15, LIFT + H, POT_Z + 0.6), V(x + sx * 1.15, LIFT + H, POT_Z - 1.15)); // (a cover's top is narrower than its rim)
-      pts.push(V(x * FRONT_IN + sx * 0.6, 0, OUT_Z + 0.5), V(x * FRONT_IN + sx * 0.6, 1.6, OUT_Z));
+      pts.push(V(x * FRONT_IN + sx * 0.6, 0, FRONT_Z + 0.8), V(x * FRONT_IN + sx * 0.6, 1.6, FRONT_Z + 0.3));
     }
-    if (n === 3) for (const sx of [-1, 1]) pts.push(V(sx * 1.43 + sx * R, 0, POT_Z + SWAP_Z + R), V(sx * 1.5 + sx * R, H, POT_Z + SWAP_Z + R));
+    if (n === 3) for (const sx of [-1, 1]) pts.push(V(sx * 1.43 + sx * R, 0, POT_Z + SWAP_F + R), V(sx * 1.5 + sx * R, H, POT_Z + SWAP_F + R));
     for (const sx of [-1, 1]) pts.push(V(BENCH_X + sx * 3.9, BENCH_TOP + 1.45, BENCH_Z));
     const fits = (pos, look) => {
       cam.position.copy(pos); cam.lookAt(look); cam.updateMatrixWorld(true);
@@ -126,7 +135,7 @@ export default class PotsLesson extends Lesson {
   // cover, and the friend on its way to the bench, can't be poked (a poke would make it hop out through the cover).
   scanChars() {
     super.scanChars();
-    const busy = new Set([this.chick, this.frog, this.walker].filter(Boolean));
+    const busy = new Set([this.chick, this.walker, ...this.gags].filter(Boolean));
     this.chars = this.chars.filter((c) => !busy.has(c));
   }
 
@@ -194,7 +203,7 @@ export default class PotsLesson extends Lesson {
       const g = p === frogPot ? (this.frog = makeGag('frog')) : makeGag(this.gagKinds[this.gagI++ % this.gagKinds.length]);
       g.visible = false; // under its cover (shown as soon as her finger starts lifting it; the frog hops in later)
       g.position.set(p.position.x, 0, p.position.z);
-      g.rotation.set(0, g.userData.gag === 'sock' ? 0.9 : 0, 0);
+      g.rotation.set(0, g.userData.gag === 'sock' ? 0.5 : 0, 0);
       this.root.add(g);
       p.userData.gag = g;
       this.gags.push(g);
@@ -248,11 +257,16 @@ export default class PotsLesson extends Lesson {
 
   // the friend (or the frog) hops straight back from its hello spot to the middle of its raised cover, still facing her
   hopUnder(c, p) {
-    const from = c.position.clone(), to = V(p.position.x, 0, p.position.z);
+    const from = c.position.clone(), to = V(p.position.x, 0, p.position.z + (TAIL_ROOM[c.userData.hider] || 0));
     c.userData.noWalk = true; // a hop, not a walk
-    const arc = Math.max(0.12, Math.min(0.45, LIFT - 0.08 - (HEIGHT[c.userData.hider] ?? 1.3))); // head stays under the rim
+    const arc = Math.max(0.12, Math.min(0.32, LIFT - 0.14 - (HEIGHT[c.userData.hider] ?? 1.3))); // head stays under the rim
     return this.s.anim(SHOW.hop, (e, q) => { c.position.lerpVectors(from, to, e); c.position.y = Math.sin(q * Math.PI) * arc; }, Ease.inOut)
-      .then(() => { c.position.copy(to); c.userData.noWalk = false; });
+      .then(() => { c.position.copy(to); c.userData.noWalk = false; this.crouch(c, DUCK, 0.18); });
+  }
+  // it ducks down small as the cover comes over it, and springs up when it is found
+  crouch(c, k, dur, ease = Ease.inOut) {
+    const b = c.userData.baseScale ?? 1, k0 = c.scale.y / b;
+    return this.s.anim(dur, (e) => { const q = k0 + (k - k0) * e; c.scale.set(b / Math.sqrt(q), b * q, b / Math.sqrt(q)); }, ease);
   }
   // a raised cover comes down over its spot (every friend fits inside every cover, full size)
   async drop(p) {
@@ -272,27 +286,36 @@ export default class PotsLesson extends Lesson {
 
   placeTail() {
     if (!this.tail) return;
-    this.tail.visible = this.peek;
-    const p = this.hidePot.position;
-    this.tail.position.set(p.x + 0.75, 0.05, p.z + 1.05);
+    this.tail.visible = false;
+    if (!this.peek) return;
+    // it pokes out from under the rim once the cover has settled, close against the wall
+    const n = (this.tailN = (this.tailN || 0) + 1), tail = this.tail, p = this.hidePot;
+    this.s.wait(0.36).then(() => {
+      if (n !== this.tailN || this.busy || p.userData.grab || tail !== this.tail) return;
+      const [dx, dz] = peekSpot(this.coverKind, this.who);
+      tail.position.set(p.position.x + dx, 0.05, p.position.z + dz);
+      popIn(this.s, tail, 1, 0.3, { sound: false });
+    });
   }
+  hideTail() { this.tailN = (this.tailN || 0) + 1; if (this.tail) this.tail.visible = false; }
 
   squash(p) {
     const b = p.userData.base ?? 1;
     this.s.anim(0.35, (_, q) => { const k = 1 - Math.sin(q * Math.PI) * 0.1; p.scale.set(b / Math.sqrt(k), b * k, b / Math.sqrt(k)); }).then(() => p.scale.setScalar(b));
   }
 
-  // two neighbouring covers swap: out (front / back), across, and back into the row. Their centres stay > 2.8 apart.
+  // two neighbouring covers swap: out (front / back), across, and back into the row. Their centres stay > 2.75 apart, and
+  // they are well apart front to back before they pass (boxes and bales have corners).
   // Whatever hides under each one moves with it.
   async swap(a, b, dur) {
     const xa = a.position.x, xb = b.position.x;
-    if (this.tail) this.tail.visible = false;
+    this.hideTail();
     sfx.swoosh();
-    const follow = (p) => { const h = p.userData.hidden || p.userData.gag; if (h) h.position.set(p.position.x, 0, p.position.z); };
+    const follow = (p) => { const h = p.userData.hidden || p.userData.gag; if (h) this.carry(h, p.position.x, p.position.z + (TAIL_ROOM[h.userData.hider] || 0)); };
     await this.s.anim(dur, (_, e) => {
-      const x = smooth(e), z = Math.sin(Math.PI * e); // centres stay > 2.9 apart all the way
-      a.position.set(xa + (xb - xa) * x, 0, POT_Z + z * SWAP_Z);
-      b.position.set(xb + (xa - xb) * x, 0, POT_Z - z * SWAP_Z);
+      const x = (smooth(e) + e * e * e * (e * (e * 6 - 15) + 10)) / 2, z = Math.sin(Math.PI * e);
+      a.position.set(xa + (xb - xa) * x, 0, POT_Z + z * SWAP_F);
+      b.position.set(xb + (xa - xb) * x, 0, POT_Z - z * SWAP_B);
       follow(a); follow(b);
     });
     a.position.set(xb, 0, POT_Z); b.position.set(xa, 0, POT_Z);
@@ -301,6 +324,15 @@ export default class PotsLesson extends Lesson {
     this.pots[i] = b; this.pots[j] = a;
     this.squash(a); this.squash(b);
     this.placeTail();
+  }
+
+  // Whoever sits under a moving cover rides along with it: no walking in there, and no ears or tails left behind
+  // (the motion layer would trail them out through the wall).
+  carry(o, x, z) {
+    const d = V(x - o.position.x, 0, z - o.position.z), u = o.userData;
+    o.position.set(x, 0, z);
+    u.motion?.prev.add(d);
+    for (const sp of u.springs || []) sp.tip?.add(d);
   }
 
   name() { return HIDERS[this.who]?.name || 'Chick'; }
@@ -337,13 +369,13 @@ export default class PotsLesson extends Lesson {
     });
     p.userData.tap.enabled = on;
   }
-  setLive(on) { for (const p of this.pots) if (p.userData.tap) p.userData.tap.enabled = on && !p.userData.off; }
+  setLive(on) { for (const p of this.pots) if (p.userData.tap) p.userData.tap.enabled = on && !p.userData.off && !p.userData.lowering; }
   pickPot(p) {
     const ok = !this.busy && p.userData.tap?.enabled;
     p.userData.grab = ok ? { base: null, h: 0 } : null;
     if (ok) {
       fx.clearHands();
-      if (this.tail) this.tail.visible = false;
+      this.hideTail();
       const g = p.userData.gag; // the surprise is there to peek at
       if (g) { g.position.set(p.position.x, 0, p.position.z); g.visible = true; }
     }
@@ -382,7 +414,7 @@ export default class PotsLesson extends Lesson {
     this.goPending = false; // she has already started: no late Go! badge over the reveal
     fx.clearHands(); // a tap ends any hint hand at once
     const isFriend = p === this.hidePot;
-    if (this.tail) this.tail.visible = false;
+    this.hideTail();
     if (!isFriend) {
       // a silly surprise underneath (Frog sits under one on the hardest rounds)
       const g = p.userData.gag;
@@ -391,18 +423,22 @@ export default class PotsLesson extends Lesson {
       if (this.dead) return;
       if (g) {
         sfx[GAGS[g.userData.gag].sfx]?.();
-        if (g.userData.gag === 'frog') hop(this.s, g, 0.6);
+        if (g.userData.gag === 'frog') hop(this.s, g, 0.35); // (its head stays under the raised rim)
         else gagShow(this.s, g);
       }
       // Pip laughs at it; the narrator names it (each has its own clip)
       wiggle(this.s, this.pip, 0.2, 0.7);
       this.redirect(g ? GAGS[g.userData.gag].line : 'Not here!');
-      await this.wait(1.3);
+      await this.wait(1.1);
       if (this.dead) return;
-      // the cover goes back down over the surprise, then the round's own question again
-      await this.lift(p, false);
-      if (this.dead) return;
-      this.tuck(p); // (the surprise stays under its cover)
+      // the cover goes back down over the surprise with the round's own question again; the other covers are hers to
+      // touch straight away, this one as soon as it is down (the surprise stays under it)
+      p.userData.lowering = this.lift(p, false).then(() => {
+        p.userData.lowering = null;
+        if (this.dead) return;
+        this.tuck(p);
+        if (!this.busy) this.setLive(true);
+      });
       this.prompt();
       this.placeTail();
       this.busy = false;
@@ -413,16 +449,20 @@ export default class PotsLesson extends Lesson {
     if (this.stopPeep) { this.stopPeep(); this.stopPeep = null; }
     // a held breath, then peekaboo! the cover lifts and there she is, full size, right where she hid
     const c = this.chick, u = c.userData;
-    c.position.set(p.position.x, 0, p.position.z);
+    c.position.set(p.position.x, 0, p.position.z + (TAIL_ROOM[u.hider] || 0));
     c.rotation.set(0, 0, 0);
-    c.scale.setScalar(u.baseScale ?? 1);
     if (!lifting) await this.beat(p, 0.4); // (a drag already held the breath in her finger)
     if (this.dead) return;
+    this.s.wait(lifting ? 0 : 0.3).then(() => this.crouch(c, 1, 0.45, Ease.back)); // up it pops, once there is room
     await this.lift(p);
     if (this.dead) return;
+    c.scale.setScalar(u.baseScale ?? 1);
     this.call();
     if (u.face) setFace(u.face, 'joy');
-    // the reward is the friend: out from under the cover, its friends on the bench cheer, then it joins them
+    // the reward is the friend: out from under the cover, its friends on the bench cheer, then it joins them.
+    // It answers her touch from now on, all the way to its seat.
+    this.walker = c;
+    this.pokeable(c);
     this.foundP = this.found(c, p);
     this.payoffP = this.foundP;
     this.busy = false;
@@ -456,30 +496,39 @@ export default class PotsLesson extends Lesson {
     }).then(() => c.position.copy(P[P.length - 1]));
   }
 
-  // The found friend: a happy hop out to the front, the friends on the bench cheer (one little hop each, no sound),
-  // its cover goes back down, all the covers go quietly, and it walks straight back to its seat on the bench.
+  // The found friend: a happy hop out toward her while its cover goes up and away over its head and the others go
+  // quietly; a bounce for joy (the friends on the bench cheer, one little hop each, no sound), then it walks straight
+  // back over the empty row to its seat on the bench.
   async found(c, p) {
     const s = this.s, u = c.userData;
     const from = c.position.clone(), out = V(from.x * FRONT_IN, 0, OUT_Z);
-    c.userData.noWalk = true;
-    const arc = Math.max(0.1, Math.min(0.45, LIFT - 0.08 - (HEIGHT[c.userData.hider] ?? 1.3))); // head stays under the rim
+    this.hideTail();
+    const gone = Promise.all(this.pots.map((q) => this.coverGone(q, q === p)));
+    u.noWalk = true;
+    const arc = Math.max(0.1, Math.min(0.32, LIFT - 0.14 - (HEIGHT[u.hider] ?? 1.3))); // head stays under the rim
     await s.anim(0.6, (e, q) => { c.position.lerpVectors(from, out, e); c.position.y = Math.sin(q * Math.PI) * arc; }, Ease.inOut);
     c.position.copy(out);
-    c.userData.noWalk = false;
+    u.noWalk = false;
     if (this.dead) return;
     this.tray.items().forEach((f, i) => s.wait(0.1 + i * 0.09).then(() => hop(s, f, 0.25, 0.4)));
-    const lowered = this.lift(p, false);
-    await hop(s, c, 0.35, 0.45); // a happy bounce
+    await hop(s, c, 0.35, 0.45);
     if (u.face) setFace(u.face, 'happy');
-    await lowered;
-    if (this.dead) return;
-    // the covers have done their job: they go quietly (0.5 s), and the way to the bench is clear
-    for (const g of this.gags) g.visible = false;
-    if (this.tail) this.tail.visible = false;
-    await Promise.all(this.pots.map((q) => this.fadeAway(q, 0.5)));
-    for (const sh of this.shadows) sh.visible = false;
+    await gone; // the way to the bench is clear
     if (this.dead) return;
     this.benchP = this.toBench(c);
+  }
+
+  // a cover has done its job: the raised one floats up and away, one on the ground goes where it stands (0.5 s)
+  async coverGone(p, raised) {
+    if (p.userData.lowering) await p.userData.lowering;
+    const g = p.userData.gag;
+    if (g) g.visible = false;
+    if (raised) {
+      const y0 = p.position.y;
+      await this.s.anim(0.5, (e, q) => { p.position.y = y0 + q * q * 0.9; p.scale.setScalar(Math.max(0.001, 1 - e)); }, Ease.inOut);
+      p.visible = false;
+    } else await this.fadeAway(p, 0.5);
+    if (p.userData.sh) p.userData.sh.visible = false;
   }
 
   // the friend walks straight to the lane behind its seat, turns, crouches and hops up; it stays there all level.
@@ -491,7 +540,8 @@ export default class PotsLesson extends Lesson {
     this.crossedP = new Promise((res) => (crossed = res));
     const watch = this.s.every(0.05, () => { if (c.position.z < POT_Z - 2.0) { crossed(); watch(); } });
     const go = (async () => {
-      await this.walkPath(c, [V(seat.x, 0, LANE_Z)]);
+      // back over the row first, bearing toward its seat, so the way is clear for the next covers sooner
+      await this.walkPath(c, [V(c.position.x + (seat.x - c.position.x) * 0.35, 0, POT_Z - 2.0), V(seat.x, 0, LANE_Z)]);
       crossed(); watch();
       if (this.dead) return;
       await this.s.tween(c.rotation, { y: Math.PI }, 0.25, Ease.inOut);
@@ -500,12 +550,24 @@ export default class PotsLesson extends Lesson {
       await this.s.anim(0.12, (_, q) => { const k = 1 - Math.sin(q * Math.PI / 2) * 0.15; c.scale.set(base / Math.sqrt(k), base * k, base / Math.sqrt(k)); });
       c.scale.setScalar(base);
       c.userData.noWalk = true; // an arc through the air is a hop, not a walk
-      await this.s.anim(0.55, (e, q) => { c.position.lerpVectors(a, b, e); c.position.y = a.y + (b.y - a.y) * e + Math.sin(q * Math.PI) * 0.7; }, Ease.inOut);
-      c.position.copy(b);
+      // up first, then over the edge and lightly down onto the seat (a heavy landing pushes the feet into the plank)
+      const top = b.y + 0.42;
+      await this.s.anim(0.6, (_, q) => {
+        const k = smooth((q - 0.22) / 0.68), up = q < 0.5 ? Math.sin(q * Math.PI) : 1;
+        c.position.set(a.x + (b.x - a.x) * k, q < 0.5 ? a.y + (top - a.y) * up : top + (b.y + 0.14 - top) * smooth((q - 0.5) * 2), a.z + (b.z - a.z) * k);
+      });
+      // the last little bit softly, its legs still coming under it, as it turns to face her
+      this.s.tween(c.position, { x: b.x, y: b.y, z: b.z }, 0.3, Ease.inOut);
       await this.s.tween(c.rotation, { y: 0 }, 0.3, Ease.inOut);
       c.userData.noWalk = false;
       if (this.dead) return;
-      await this.tray.add(c, { dur: 0.15, arc: 0 });
+      // The tray rests it on its lowest point, and counts the face's hidden parts (tears) too, which left the chick
+      // floating well above the bench: the face steps out while it measures.
+      const face = c.userData.face, on = face && face.parent;
+      if (on) on.remove(face);
+      const seated = this.tray.add(c, { dur: 0.15, arc: 0 });
+      if (on) on.add(face);
+      await seated;
       if (this.walker === c) this.walker = null;
     })();
     return go;
@@ -563,7 +625,17 @@ export default class PotsLesson extends Lesson {
     this.s.wait(2.5).then(end);
   }
   makeErrorless() {
-    for (const p of this.pots) if (p !== this.hidePot) { p.userData.off = true; p.userData.tap.enabled = false; p.userData.base = 0.8; this.s.tween(p.scale, { x: 0.8, y: 0.8, z: 0.8 }, 0.3); }
+    // the others shrink a little, each with the surprise under it (one that is open right now: once its show is over)
+    for (const p of this.pots) if (p !== this.hidePot) {
+      p.userData.off = true; p.userData.tap.enabled = false;
+      const g = p.userData.gag;
+      this.s.wait(p.position.y > 0.05 ? 0.75 : 0).then(() => {
+        const k = 0.8, b = g ? (g.userData.baseScale *= k) : 1;
+        p.userData.base = k;
+        this.s.tween(p.scale, { x: k, y: k, z: k }, 0.3);
+        if (g) this.s.tween(g.scale, { x: b, y: b, z: b }, 0.3);
+      });
+    }
     this.peek = true;
     if (!this.busy) this.placeTail();
     this.stopPeep = this.s.every(3, () => { if (!this.busy) wiggle(this.s, this.hidePot, 0.06, 0.6); });
@@ -575,7 +647,17 @@ export default class PotsLesson extends Lesson {
   onFinale() {
     this.finaleCam = true;
     const pip = this.pip;
-    this.walkPath(pip, [PIP_AT.clone()]).then(() => this.s.tween(pip.rotation, { y: 0.35 }, 0.3, Ease.inOut));
+    const go = async () => {
+      if (this.level === 0) { // one hop over the garden bed's timber edge (x -8.6)
+        const a = V(-9.9, 0, PIP_OFF.z), b = V(-7.3, 0, PIP_OFF.z);
+        await this.walkPath(pip, [a]);
+        pip.userData.noWalk = true;
+        await this.s.anim(0.7, (_, q) => { pip.position.lerpVectors(a, b, q); pip.position.y = 4 * q * (1 - q) * 0.95; });
+        pip.userData.noWalk = false;
+      }
+      await this.walkPath(pip, [PIP_AT.clone()]);
+    };
+    go().then(() => this.s.tween(pip.rotation, { y: 0.35 }, 0.3, Ease.inOut));
   }
   creationView() {
     // the whole bench of friends with Pip beside it (every friend and all of Pip inside the frame, 4:3 to 16:9)
@@ -588,6 +670,6 @@ export default class PotsLesson extends Lesson {
     input.press(o, 140);
     const k = o.userData.hider;
     if (k) this.call(k);
-    hop(this.s, o, 0.3, 0.4);
+    if (o !== this.walker) hop(this.s, o, 0.3, 0.4); // (one still on its way to the bench keeps walking)
   }
 }
