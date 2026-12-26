@@ -159,7 +159,7 @@ function liftCover(holder, lift, { rest, fwd, shut = 0 }) {
     tip(s) { return s.tween(holder.rotation, { x: -rest - 0.14 }, 0.4, Ease.inOut); },
     settle(s) { return s.tween(holder.rotation, { x: -rest }, 0.45, Ease.inOut); },
     // open: lifted clear, so the friend can hop out from under it without passing through it
-    open(s) { return Promise.all([s.tween(holder.position, { y: lift }, 0.45, Ease.inOut), s.tween(holder.rotation, { x: 0 }, 0.45, Ease.inOut)]); },
+    open(s) { return Promise.all([s.tween(holder.position, { y: lift }, 0.25, Ease.out), s.tween(holder.rotation, { x: 0 }, 0.4, Ease.inOut)]); },
     // with a scheduler it settles back smoothly; without one it snaps (round reset)
     reset(s) {
       holder.scale.setScalar(1);

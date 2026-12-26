@@ -308,6 +308,7 @@ export default class WhereLesson extends Lesson {
   }
 
   onPick() {
+    const fromUnder = this.freeOn && this.freeAt?.id === 'under' && this.freeAt.obj.userData.cover?.hides;
     if (this.freeOn && this.freeAt) this.leaveSpot();
     const ch = this.char, base = ch.userData.baseScale;
     if (this.homeTok) this.homeTok.dead = true;   // grabbed again while hopping home: the finger wins
@@ -315,7 +316,9 @@ export default class WhereLesson extends Lesson {
     this.nudgeOff = true;
     this.carrying = true;
     sfx[CAST[ch.userData.who].call]();
-    this.s.tween(ch.scale, { x: base * 1.12, y: base * 1.12, z: base * 1.12 }, 0.15, Ease.back);
+    const grow = (dur) => this.s.tween(ch.scale, { x: base * 1.12, y: base * 1.12, z: base * 1.12 }, dur, Ease.back);
+    if (fromUnder) this.s.wait(0.18).then(() => { if (this.carrying) grow(0.22); });   // full size again only once the cover is up out of its way
+    else grow(0.15);
   }
 
   // a little hello from the prop when the friend is carried over it (a soft lean; no sound per hover)
@@ -552,7 +555,7 @@ export default class WhereLesson extends Lesson {
     const from = ch.position.clone();
     if (from.y > 0.05) await this.arc(ch, new T.Vector3(from.x, 0, from.z), 0.3, 0.3);   // down onto the sand first
     const d = Math.hypot(rest.x - ch.position.x, rest.z - ch.position.z);
-    await Promise.all([lifted, s.tween(ch.position, { x: rest.x, y: rest.y, z: rest.z }, Math.max(0.4, d / 7), Ease.inOut)]);
+    await Promise.all([lifted, s.tween(ch.position, { x: rest.x, y: rest.y, z: rest.z }, Math.max(0.4, d / 6.5), (t) => 0.5 - 0.5 * Math.cos(Math.PI * t))]);   // (an even walk, no dash in the middle)
     s.tween(ch.scale, { x: base * fit, y: base * 0.62 * fit, z: base * fit }, 0.25, Ease.inOut);
     await cover.drop(s, 0.25);
     for (const b of this.bits) if (physics.has(b) && b.position.distanceTo(z.obj.position) < 3) physics.poke(b, 0.6);
