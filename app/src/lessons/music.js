@@ -372,7 +372,7 @@ export default class MusicLesson extends Lesson {
     if (this.quiet > this.hintAt) {
       const song = this.loop.count > 0;
       if (!this.seen[this.front] || this.loop.armed >= 0) { if (!this.seen[this.front]) this.say(PLAY[this.front]); this.showHint(); this.hintAt = this.quiet + 8; }
-      else if (this.btnOn && !song) { this.say('Tap the red button!', { repeat: this.hintAt > 9 }); this.showButton(); this.hintAt = this.quiet + 14; }
+      else if (this.btnOn && !song) { this.say('Tap the red button!', { voice: !this.toldBtn }); this.toldBtn = true; this.showButton(); this.hintAt = this.quiet + 18; }
       else if (song) this.hintAt = this.quiet + 20; // she is listening to her song: leave her be
       else { this.showHint(); this.hintAt = this.quiet + 14; }
     }
