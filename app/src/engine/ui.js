@@ -387,7 +387,13 @@ function openParentPanel() {
     setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Reset stickers'; b.classList.remove('danger'); } }, 4000);
   };
   $('#pp-close').onclick = () => { panel.classList.remove('open'); };
-  $('#pp-quit').onclick = () => window.close();
+  $('#pp-quit').onclick = (e) => {
+    e.currentTarget.textContent = 'Closing...';
+    // the laptop app (main.js) and the tablet app (MainActivity.kt) both watch for this address and close themselves;
+    // window.close() alone does nothing on Android
+    fetch('quit-app').catch(() => {});
+    setTimeout(() => window.close(), 1200);
+  };
 }
 panel.addEventListener('pointerdown', (e) => e.stopPropagation());
 

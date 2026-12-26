@@ -12,6 +12,13 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
+let quitting = false; // a grown-up chose Quit: the toddler lock below must let go
+function quit() {
+  if (quitting) return;
+  quitting = true;
+  if (win && !win.isDestroyed()) win.webContents.session.flushStorageData(); // keep the newest stickers and photos
+  setTimeout(() => app.exit(0), 250);
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -38,9 +45,9 @@ function createWindow() {
     if (mod && ['r', 'w', '=', '+', '-', '0', 'i'].includes(k) && !input.shift) e.preventDefault();
     if (mod && input.shift && k === 'i') e.preventDefault();
   });
-  if (app.isPackaged) win.on('leave-full-screen', () => win.setFullScreen(true));
+  if (app.isPackaged) win.on('leave-full-screen', () => { if (!quitting && !win.isDestroyed()) win.setFullScreen(true); });
   // if a stray multi-finger gesture minimises or hides the window, bring it straight back
-  const comeBack = () => setTimeout(() => { if (!win || win.isDestroyed()) return; win.restore(); win.show(); win.setFullScreen(true); win.focus(); }, 150);
+  const comeBack = () => setTimeout(() => { if (quitting || !win || win.isDestroyed()) return; win.restore(); win.show(); win.setFullScreen(true); win.focus(); }, 150);
   // (the toddler lock only applies to the packaged app; `npm start` lets a grown-up Cmd/Alt-Tab while testing)
   if (app.isPackaged) {
     win.on('minimize', comeBack);
@@ -53,6 +60,7 @@ function createWindow() {
 app.whenReady().then(() => {
   protocol.handle('app', (req) => {
     const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '');
+    if (rel === 'quit-app') { quit(); return new Response('bye'); }
     const file = path.normalize(path.join(__dirname, rel));
     if (!file.startsWith(__dirname)) return new Response('no', { status: 403 });
     return net.fetch(pathToFileURL(file).toString()).catch(() => new Response('missing', { status: 404 }));
@@ -61,7 +69,7 @@ app.whenReady().then(() => {
   // Keep the screen awake while playing.
   powerSaveBlocker.start('prevent-display-sleep');
   // Parent escape hatch from the keyboard: Ctrl+Shift+Q (Cmd+Shift+Q on Mac) quits.
-  globalShortcut.register('CommandOrControl+Shift+Q', () => app.quit());
+  globalShortcut.register('CommandOrControl+Shift+Q', quit);
 });
 app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
 app.on('will-quit', () => globalShortcut.unregisterAll());
