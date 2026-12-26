@@ -1758,3 +1758,14 @@ Level 3! Firefly evening!
 Level 1! Sunny snow!
 Level 2! Pink sunset!
 Level 3! Northern lights!
+Play the guitar!
+Play the piano!
+Bang the drums!
+Play the xylophone!
+Tap the red button!
+Now play!
+Now add the guitar!
+Now add the piano!
+Now add the drums!
+Now add the xylophone!
+Tap the star!
