@@ -147,9 +147,9 @@ def ctube():
         return 1 - u ** 4
     verts, faces = [], []
     for i in range(SEG):
-        phi = TAU * i / SEG
+        phi = TAU * (i // PER + (-0.43, -0.2, 0.2, 0.43)[i % PER]) / NST     # each groove is its own narrow strip between two staves
         for r, y, g in prof:
-            rr = r - 0.05 * g * (1 - stave(phi)) if r else 0
+            rr = r - 0.08 * g * (1 - stave(phi)) if r else 0
             verts.append((rr * math.sin(phi), y, rr * math.cos(phi)))
     n = len(prof)
     for i in range(SEG):
