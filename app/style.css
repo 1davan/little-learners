@@ -212,7 +212,7 @@ body[data-mode="lesson"] .page-arrow, body[data-mode="lesson"] #page-dots, body[
 #map-labels { position: fixed; inset: 0; pointer-events: none !important; z-index: 4; transition: opacity .25s; }
 #map-labels.gone { opacity: 0; }
 .map-label { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; background: var(--panel); color: var(--panel-ink);
-  border: .5vmin solid var(--ink); border-radius: 4vmin; padding: .55vmin 2.2vmin .7vmin; font-size: min(3.4vmin, 2.35vw); font-weight: 900; line-height: 1.1;
+  border: .5vmin solid var(--ink); border-radius: 4vmin; padding: .55vmin 2.2vmin .7vmin; font-size: min(3.4vmin, 2.1vw); font-weight: 900; line-height: 1.1;
   box-shadow: 0 .6vmin 0 var(--ink); white-space: nowrap; will-change: transform; }
 body[data-theme="map-1"] { --accent: #ff8fb0; --panel: #fff0f2; }
 body[data-theme="map-2"] { --accent: #ffe27a; --panel: #2f3f8f; --panel-ink: #fff8ec; --btn: #4a5ab0; }

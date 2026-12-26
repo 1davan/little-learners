@@ -78,6 +78,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(19.0, 46.0, vFogDe
 #include <fog_fragment>`);
     };
     m.customProgramCacheKey = () => 'scenery-far';
+    m.userData.far = true;
     m.userData.shared = true;
     _far.set(tint, m);
   }
@@ -105,15 +106,21 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(19.0, 46.0, vFogDe
 }`);
     };
     m.userData.shared = true;
+    m.userData.far = { tint, merged };
     _farInk.set(key, m);
   }
   return _farInk.get(key);
 }
+// Lighter copies of the models (tools/blender/lite.py) for what is far away or small: everything built inside
+// lite(() => ...) is drawn from <kind>_lite where that exists.
+let useLite = false;
+export function lite(make) { const was = useLite; useLite = true; try { return make(); } finally { useLite = was; } }
+const modelOf = (kind) => (useLite && hasCreature(kind + '_lite') ? kind + '_lite' : kind);
 const _parts = new Map();
 function propPart(kind, layer) {
-  const key = kind + '/' + layer;
-  if (!_parts.has(key) && hasCreature(kind)) {
-    const gp = garmentProp(kind, layer === 'skin' ? kind : layer);
+  const from = modelOf(kind), key = from + '/' + layer;
+  if (!_parts.has(key) && hasCreature(from)) {
+    const gp = garmentProp(from, layer === 'skin' ? kind : layer);
     const m = gp && gp.children[0].children.find((o) => o.isMesh && !o.userData.outline);
     _parts.set(key, m ? { geometry: m.geometry, pos: m.position.clone(), quat: m.quaternion.clone(), scale: m.scale.clone() } : null);
   }
@@ -207,6 +214,7 @@ function addGrass(g, color, spots) {
     im.setMatrixAt(i, _m.compose(_v.set(x, 0, z), _q, _s.set(w, rr(0.75, 1.4), w)));
   });
   g.add(im);
+  return im;
 }
 
 // Sun with a soft glowing halo.
@@ -538,9 +546,9 @@ function scInkNormals(g) {
   g.setAttribute('inkN', new T.BufferAttribute(out, 3));
 }
 function scPart(kind, layer) {
-  const key = kind + '/' + layer;
+  const from = modelOf(kind), key = from + '/' + layer;
   if (!_scParts.has(key)) {
-    const gp = hasCreature(kind) ? garmentProp(kind, layer) : null;
+    const gp = hasCreature(from) ? garmentProp(from, layer) : null;
     const m = gp && gp.children[0].children.find((o) => o.isMesh && !o.userData.outline);
     if (m) scInkNormals(m.geometry);
     _scParts.set(key, m ? { geometry: m.geometry, matrix: m.matrix.clone() } : null);
@@ -681,11 +689,11 @@ function makeButterfly(col, cx, cy, cz) {
 
 // ---------- shared by the outdoor worlds ----------
 // Three ridges, one behind the other, each paler than the last. c: { near, mid, far } → [base, light, shade], haze.
-function addHills(g, c, { near = [[-20, 13, 2.6], [15, 12, 2.9]], mid = [[-4, 17, 3.4], [30, 14, 3.0], [-38, 12, 2.6]], far = [[-24, 15, 3.6], [12, 19, 4.2], [46, 14, 3.4]], rows = [0, 0] } = {}) {
+function addHills(g, c, { near = [[-20, 13, 2.6], [15, 12, 2.9]], mid = [[-4, 17, 3.4], [30, 14, 3.0], [-38, 12, 2.6]], far = [[-24, 15, 3.6], [12, 19, 4.2], [46, 14, 3.4]], rows = [0, 0], detail } = {}) {
   const [n, m, f] = [c.near, c.mid, c.far].map(([base, light, shade]) => ({ base, light, shade, haze: c.haze }));
-  const ridge = { near: paintHills({ z: -17.5, depth: 8, hills: near, ...n, fade: 0.06, rows: rows[0], low: 0.6 }),
-    mid: paintHills({ z: -26, depth: 9, hills: mid, ...m, fade: 0.24, rows: rows[1], low: 1.4 }),
-    far: paintHills({ z: -36, depth: 7, hills: far, ...f, fade: 0.5, low: 1.9 }) };
+  const ridge = { near: paintHills({ z: -17.5, depth: 8, hills: near, ...n, detail, fade: 0.06, rows: rows[0], low: 0.6 }),
+    mid: paintHills({ z: -26, depth: 9, hills: mid, ...m, detail, fade: 0.24, rows: rows[1], low: 1.4 }),
+    far: paintHills({ z: -36, depth: 7, hills: far, ...f, detail, fade: 0.5, low: 1.9 }) };
   g.add(ridge.far, ridge.mid, ridge.near);
   return ridge;
 }
@@ -700,6 +708,7 @@ function addCopse(g, ridge, spots, col, col2 = col, kind = 'prop_scene_tree') {
   c.userData.noPoke = true;
   c.userData.top = c; // counts as trees: games that ask for "no trees behind" hide it too
   g.add(c);
+  return c;
 }
 // A loose drift of flowers: cols in one family, thinning toward its edge.
 function addFlowers(g, x, z, n, cols, r = 1.5) {
@@ -1242,8 +1251,8 @@ export function makeScenery(theme = 'meadow', level = 0) {
   seed = 7 + level * 101 + (theme === 'beach' ? 13 : theme === 'farm' ? 29 : theme === 'dressup' ? 41 : theme === 'build' ? 53 : theme === 'dino' ? 67 : theme === 'snow' ? 79 : 0);
   let g;
   if (theme === 'build') g = buildSite(level);
-  else if (theme === 'dino') g = dinoLook(level);
-  else if (theme === 'snow') g = snowLook(level);
+  else if (theme === 'dino') g = lite(() => dinoLook(level));
+  else if (theme === 'snow') g = lite(() => snowLook(level));
   else g = (WORLD[theme] || WORLD.meadow)[level]();
   settle(g);
   g.userData.theme = theme; g.userData.level = level;

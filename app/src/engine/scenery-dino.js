@@ -96,8 +96,8 @@ const quiet = (g) => { g.traverse((o) => { o.userData.flat = true; o.castShadow 
 export function dinoLook(level) {
   const L = LOOKS[level], g = world(), night = level === 2;
   g.add(paintGround('grass', L.grass));
-  const ridge = addHills(g, L.hills, { near: [[-23, 13, 2.9], [24, 12, 2.7]], mid: [[-6, 15, 2.6], [34, 13, 3.0], [-38, 12, 2.8]], far: [[-26, 15, 3.4], [44, 14, 3.4]] });
-  addCopse(g, ridge.near, [[-24, 0.78, 0.55], [-22.4, 0.7, 0.42], [21, 0.76, 0.5], [22.6, 0.84, 0.42]], ...L.copse);
+  const ridge = addHills(g, L.hills, { near: [[-23, 13, 2.9], [24, 12, 2.7]], mid: [[-6, 15, 2.6], [34, 13, 3.0], [-38, 12, 2.8]], far: [[-26, 15, 3.4], [44, 14, 3.4]], detail: 0.5 });
+  quiet(addCopse(g, ridge.near, [[-24, 0.78, 0.55], [-22.4, 0.7, 0.42], [21, 0.76, 0.5], [22.6, 0.84, 0.42]], ...L.copse));
   // the volcano, behind the middle ridge
   const vol = place(g, quiet(makeVolcano({ ...L.volcano, size: 1.18, ink: 0.034 })), 8.6, 0, -28.5, 0.1);
   g.userData.anim.push(vol.userData.anim);
@@ -106,7 +106,7 @@ export function dinoLook(level) {
   const tops = ferns.map((f) => f.userData.top);
   g.userData.anim.push((dt, t) => tops.forEach((o, i) => { o.rotation.x = Math.sin(t * 0.9 + i * 1.9) * 0.022; o.rotation.z = Math.sin(t * 0.7 + i * 2.6) * 0.03; }));
   place(g, makeCycad(1.0, L.cycad), -7.6, 0, -6.4, 0.3);
-  place(g, makeCycad(0.85, L.cycad), 8.6, 0, -8.6, 1.1);
+  place(g, quiet(makeCycad(0.85, L.cycad)), 8.6, 0, -8.6, 1.1);
   place(g, makeGiantLeaves(1.0, L.big), -12.0, 0, -2.4, 0.35);
   place(g, makeGiantLeaves(0.95, L.big), 12.9, 0, -3.4, -0.35);
   // mossy boulders, sunk a little into the grass
@@ -115,7 +115,7 @@ export function dinoLook(level) {
   const PX = 3.6, PZ = -9.2;
   for (const [a, s] of [[0.2, 0.3], [0.75, 0.42], [1.25, 0.27], [2.0, 0.36], [2.6, 0.48], [3.15, 0.3], [3.9, 0.4], [4.6, 0.32], [5.4, 0.44], [5.95, 0.28]]) rocks.push([PX + Math.cos(a) * 3.55, PZ + Math.sin(a) * 1.75, s, a * 2]);
   const at = rocks.map(([x, z, s, ry]) => ({ x, y: -0.05 * s, z, ry, s }));
-  g.add(scInstances(KIND, KIND, at, { tint: L.stone, ink: 0.022 }), quiet(scInstances(KIND, 'moss', at, { tint: L.moss, ink: 0 })));
+  g.add(scInstances(KIND, KIND, at.slice(0, 3), { tint: L.stone, ink: 0.022 }), quiet(scInstances(KIND, KIND, at.slice(3), { tint: L.stone, ink: 0.022 })), quiet(scInstances(KIND, 'moss', at, { tint: L.moss, ink: 0 })));
   const water = paintPool(7, 3.6, L.pool); water.position.set(PX, 0.02, PZ); g.add(water);
   g.userData.anim.push((dt, t) => water.userData.tick(t));
   addSteam(g, PX, PZ, L.steam);
@@ -123,7 +123,7 @@ export function dinoLook(level) {
   const fern = [[-10.9, -3.4, 0.9], [-8.3, -4.3, 0.7], [-14.6, -5.6, 1.1], [-5.8, -8.2, 0.75], [9.6, -4.6, 0.75], [11.9, -4.6, 0.95], [7.6, -10.6, 0.8], [15.6, -6.4, 1.1], [-0.6, -11.2, 0.7]].map(([x, z, s], i) => ({ x, y: 0, z, s, ry: i * 1.7 }));
   g.add(quiet(scInstances(KIND, 'fern', fern, { tint: L.fern, ink: 0 })));
   addFlowers(g, -7.0, -4.7, 3, L.bloom, 0.7); addFlowers(g, 7.6, -5.0, 3, L.bloom, 0.7);
-  addGrass(g, L.tuft, [[-11.6, -5.4, 2, 9], [12.2, -6.6, 2, 9], [-2.4, -9.6, 1.4, 5], [-13.4, 0.4, 1.2, 5], [13.4, 0.2, 1.2, 5]]);
+  quiet(addGrass(g, L.tuft, [[-11.6, -5.4, 2, 9], [12.2, -6.6, 2, 9], [-2.4, -9.6, 1.4, 5], [-13.4, 0.4, 1.2, 5], [13.4, 0.2, 1.2, 5]]));
   if (level === 0) {
     addClouds(g, [[-7.5, 11.6, -26, 0.9], [2.4, 11.0, -29, 1.05], [21, 10.6, -24, 0.9]]);
     g.add(makeSun(-22, 10.6, -44));
@@ -138,6 +138,7 @@ export function dinoLook(level) {
     addClouds(g, [[-3, 12.2, -28, 1], [20, 12.6, -28, 0.9]], 0x6f93c2);
     addFireflies(g, 26, 0xfff27a, { x: 14, y: [0.7, 3.8], z: [-9.5, -3] });
   }
+  g.children.forEach((c) => { if (c.userData.flower || c.userData.wl) quiet(c); });
   quiet(ferns[1]); quiet(ferns[3]); // the two at the back stand on their soft ground shadow alone
   return finishWorld(g);
 }

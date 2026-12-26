@@ -17,14 +17,17 @@ const LIMIT = 15;          // taps before the nap
 const NAP = 4.5;           // seconds asleep (3 taps wake it early)
 const DRAIN = 6;           // seconds of no taps before the count starts dropping
 
-// the animal's own call, if it has one
+// the animal's own call, if it has one: a sound, or [sound, how much higher or lower (1 = two semitones)]
 const CALL = {
   pip: 'cheep', bear: 'mmm', bunny: 'squeak', cat: 'meow', frog: 'ribbit', elephant: 'trumpet', hedgehog: 'squeak',
   crab: 'tap', gull: 'gull', duck: 'quack', cow: 'moo', pig: 'oink', sheep: 'baa', hen: 'cluck', horse: 'neigh', chick: 'cheep',
   monkey: 'ooh',
+  // nobody roars: the dinosaurs hum, each at its own pitch
+  rex: 'mmm', trike: ['mmm', 1.5], stego: ['mmm', -1.5], longneck: ['ooh', -3], dinobaby: ['cheep', -1],
+  penguin: ['squeak', -2], polarbear: ['mmm', -2.5], seal: ['bubble', -0.5], fox: ['squeak', -0.5], owl: ['ooh', -2],
 };
 const play = (n, ...a) => { const f = sfx[n]; if (f) { f(...a); return true; } return false; };
-const call = (g, sec = 0.5) => { play(CALL[g.userData.kind]) || play('hello'); if (g.userData.face) talk(g.userData.face, sec); };
+const call = (g, sec = 0.5) => { play(...[CALL[g.userData.kind]].flat()) || play('hello'); if (g.userData.face) talk(g.userData.face, sec); };
 
 const _p = new T.Vector3();
 function top(g, k = 1) { g.getWorldPosition(_p); const s = g.getWorldScale(new T.Vector3()).y; _p.y += (g.userData.height || 2.3) * s * k; return _p.clone(); }

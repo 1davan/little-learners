@@ -216,7 +216,7 @@ export const sfx = {
   lowBoing: safe(() => tone({ f0: 110, f1: 70, dur: 0.35, vol: 0.4 })),
   highBoing: safe(() => tone({ f0: 900, f1: 1400, dur: 0.15, vol: 0.2 })),
   rustle: safe(() => noise({ dur: 0.5, vol: 0.18, f0: 3000, q: 0.7, attack: 0.08 })),
-  mmm: safe(() => tone({ type: 'triangle', f0: 260, f1: 300, dur: 0.35, vol: 0.18, attack: 0.05 })),
+  mmm: safe((n = 0) => tone({ type: 'triangle', f0: 260 * 2 ** (n / 6), f1: 300 * 2 ** (n / 6), dur: 0.35, vol: 0.18, attack: 0.05 })),
   thunder: safe(() => noise({ dur: 1.2, vol: 0.4, type: 'lowpass', f0: 400, f1: 80, attack: 0.02 })),
   splash: safe(() => { noise({ dur: 0.4, vol: 0.35, f0: 1200, f1: 300, q: 0.8, attack: 0.02 }); tone({ f0: 300, f1: 900, dur: 0.12, vol: 0.08 }); }),
   scrub: safe(() => noise({ dur: 0.09, vol: 0.12, type: 'highpass', f0: 2500, attack: 0.01 })),
