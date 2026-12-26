@@ -24,6 +24,8 @@ const L = -2.7, R = 3.2;   // L leaves Pip (x -6.5) room: an open box's flap or 
 // the places she has used wait at the back of the beach, small, with their friend still in / on / under them
 const KEEP_Z = -4.4, KEEP_S = 0.42, KEEP_X = [-4.9, -2.8, -0.7, 1.4, 3.5, 5.6];   // six spots, well behind the play area
 
+const LANE_Z = -2.8, LANE_S = { hat: 0.45, boat: 0.6 }, KEEP_SMALL = { hat: 0.37, boat: 0.38 };   // where a finished place steps back to, and how small (the wide ones smaller, so neighbours never touch)
+
 // Who can be placed or can watch. size = scale; call = their sound.
 const CAST = {
   crab: { name: 'Crab', say: 'the crab', make: () => makeCrab(), size: 1, call: 'squeak' },
@@ -310,6 +312,7 @@ export default class WhereLesson extends Lesson {
     const ch = this.char, base = ch.userData.baseScale;
     if (this.homeTok) this.homeTok.dead = true;   // grabbed again while hopping home: the finger wins
     ch.rotation.set(0, 0, 0);
+    this.nudgeOff = true;
     this.carrying = true;
     sfx[CAST[ch.userData.who].call]();
     this.s.tween(ch.scale, { x: base * 1.12, y: base * 1.12, z: base * 1.12 }, 0.15, Ease.back);
@@ -348,13 +351,15 @@ export default class WhereLesson extends Lesson {
 
   // A ballistic hop (constant gravity: straight-line ground speed plus a parabola), then a squashy landing.
   // tok: picking the friend up again mid-hop cancels it (tok.dead), so the hop never fights the finger
-  async arc(obj, to, apex = 1, dur = 0.4, tok = null) {
+  // over: the share of the time in which it has travelled all the way across (< 1 = it then comes straight down, so its
+  // feet clear the wall or edge in front of the spot instead of passing through it)
+  async arc(obj, to, apex = 1, dur = 0.4, tok = null, over = 1) {
     const from = obj.position.clone();
     const top = Math.max(0, Math.max(from.y, to.y) + apex - (from.y + to.y) / 2);
     await this.s.anim(dur, (_, t) => {
       if (tok?.dead) return;
-      obj.position.lerpVectors(from, to, t);
-      obj.position.y += 4 * top * t * (1 - t);
+      const h = over < 1 ? 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / over)) : t;
+      obj.position.set(from.x + (to.x - from.x) * h, from.y + (to.y - from.y) * t + 4 * top * t * (1 - t), from.z + (to.z - from.z) * h);
     });
     if (tok?.dead) return false;
     obj.position.copy(to);
@@ -390,6 +395,7 @@ export default class WhereLesson extends Lesson {
     }
     // Right. Rule 0: the next round begins while this one pays off. Everything this round still does works on its
     // own copies (ctx), never on this.char / this.spec, which the next round takes over.
+    this.nudgeOff = true;
     this.qaAct = performance.now();
     this.wrongTok = null;
     fx.clearHands();
@@ -429,17 +435,27 @@ export default class WhereLesson extends Lesson {
     const gag = this.gag(ch, wz, rest, ctx.spec);
     const story = this.storyPayoff(ctx, rest);
     if (last) { await Promise.all([gag, story]); return; }   // the last place stays in front for the free play
-    // one step back (0.55 s), so the next round's places can grow where it stood, then the slow glide (1.1 s)
+    // one step back (0.48 s), so the next round's places can grow where it stood, then the slow glide along the back
     const s0 = prop.scale.x;
-    const p0 = prop.position.clone(), p1 = new T.Vector3(p0.x, 0, -2.8);
-    this.s.wait(0.1).then(() => clear?.());   // the next places start growing as it moves out of their way
-    await this.s.anim(0.55, (e) => { prop.position.lerpVectors(p0, p1, e); prop.scale.setScalar(s0 + (0.7 - s0) * e); }, Ease.inOut);
-    const k = this.kept.indexOf(prop);
-    const to = new T.Vector3(KEEP_X[Math.min(k, KEEP_X.length - 1)], 0, KEEP_Z);
-    await this.s.anim(1.6, (e) => { prop.position.lerpVectors(p1, to, e); prop.scale.setScalar(0.7 + (KEEP_S - 0.7) * e); }, Ease.inOut);
+    const p0 = prop.position.clone(), p1 = new T.Vector3(p0.x, 0, LANE_Z);
+    this.s.wait(0.3).then(() => clear?.());   // the next places start growing once it is out of their way (sooner, they grew through it)
+    const s1 = LANE_S[wz.prop] ?? 0.7;
+    await this.s.anim(0.48, (e) => { prop.position.lerpVectors(p0, p1, e); prop.scale.setScalar(s0 + (s1 - s0) * e); }, Ease.inOut);
+    await this.toKeep(prop);
     await Promise.all([gag, story]);
     if (ch.userData.claws && wz.id !== 'in') this.clawsUp(ch, 0, 0.3);
     this.pokeable(prop, { fn: () => { input.press(prop, 140); sfx.tap(); } });
+  }
+
+  // Along the lane in front of the keepsake row, then back into its own spot (never through a place already standing there).
+  toKeep(prop) {
+    const p1 = prop.position.clone(), s1 = prop.scale.x, s2 = KEEP_SMALL[prop.userData.prop] ?? KEEP_S, tx = KEEP_X[Math.min(this.kept.indexOf(prop), KEEP_X.length - 1)];
+    const soft = (t) => t * t * (3 - 2 * t);   // a slow glide, never a dash
+    return this.s.anim(Math.min(2.6, 0.9 + Math.abs(tx - p1.x) / 4), (_, t) => {
+      const ex = soft(Math.min(1, t / 0.75)), ez = soft(Math.max(0, (t - 0.35) / 0.65));
+      prop.position.set(p1.x + (tx - p1.x) * ex, 0, p1.z + (KEEP_Z - p1.z) * ez);
+      prop.scale.setScalar(s1 + (s2 - s1) * ez);
+    });
   }
 
   // The friend goes into its place (it is still in the beach's own space). Resolves with the spot (world) when it is
@@ -457,13 +473,13 @@ export default class WhereLesson extends Lesson {
       // a boat: hop aboard (the arc runs in the bobbing boat's own space, so it lands right on the moving deck)
       const aboard = this.board(ch, wz);
       const to = aboard ? wz.def.seat : rest, top = aboard ? wz.def.seat.y + (rimY - rest.y) : rimY;
-      await this.arc(ch, to, Math.max(0.6, top + 0.8 - to.y), this.hopDur(ch, aboard ? wz.obj.userData.ride.localToWorld(to.clone()) : to, 0.6));
+      await this.arc(ch, to, Math.max(0.6, top + 0.8 - to.y), this.hopDur(ch, aboard ? wz.obj.userData.ride.localToWorld(to.clone()) : to, 0.75), null, 0.72);
       sfx.thunk();
       this.squash(ch, 0.3);
       this.clawsUp(ch, 1);   // claws wave up out of the top instead of poking through the walls
     } else if (want === 'on') {
       this.s.tween(ch.scale, { x: base * fit, y: base * fit, z: base * fit }, 0.4);
-      await this.arc(ch, rest, 0.9, this.hopDur(ch, rest));
+      await this.arc(ch, rest, 0.9, this.hopDur(ch, rest, 0.7), null, 0.78);
       sfx.land();
     } else {
       await this.hideUnder(ch, wz, rest);
@@ -511,11 +527,13 @@ export default class WhereLesson extends Lesson {
     // land squash, wobble wobble (balancing!)… then claws up: ta-da!
     const claws = ud.claws || ud.wings || [];
     const c0 = claws.map((c) => c.rotation.z);
+    const foot = ud.claws ? 1.0 * fit : 0.4;   // how far out its outer foot is
     return s.anim(1.4, (_, p) => {
       const sq = p < 0.15 ? 1 - Math.sin((p / 0.15) * Math.PI) * 0.25 : 1;
       ch.scale.set(base / Math.sqrt(sq), base * sq, base / Math.sqrt(sq));
-      ch.rotation.z = p < 0.6 ? Math.sin(p * Math.PI * 3) * 0.25 * (1 - p / 0.6) : 0;
+      ch.rotation.z = p < 0.6 ? Math.sin(p * Math.PI * 3) * 0.2 * (1 - p / 0.6) : 0;
       ch.position.x = rest.x - ch.rotation.z * 0.3;
+      ch.position.y = rest.y + Math.abs(Math.sin(ch.rotation.z)) * foot;   // it rocks on its lower foot, which never sinks in
       const up = p > 0.55 ? Ease.back(Math.min(1, (p - 0.55) / 0.2)) : 0;
       claws.forEach((c, i) => { c.rotation.z = c0[i] + (i ? -1 : 1) * up * 0.8; });
       if (p > 0.55) ch.position.y = rest.y + Math.sin(Math.min(1, (p - 0.55) / 0.3) * Math.PI) * 0.3;
@@ -529,12 +547,12 @@ export default class WhereLesson extends Lesson {
     const cover = z.obj.userData.cover;
     const fit = z.def.fit ?? 1;
     this.clawsUp(ch, 1, 0.3);
-    s.tween(ch.scale, { x: base * fit, y: base * fit, z: base * fit }, 0.3, Ease.inOut);
+    s.tween(ch.scale, { x: base * fit, y: base * fit * (cover.low ? 0.62 : 1), z: base * fit }, 0.3, Ease.inOut);
     const lifted = cover.lift(s, 0.25);
     const from = ch.position.clone();
     if (from.y > 0.05) await this.arc(ch, new T.Vector3(from.x, 0, from.z), 0.3, 0.3);   // down onto the sand first
     const d = Math.hypot(rest.x - ch.position.x, rest.z - ch.position.z);
-    await Promise.all([lifted, s.tween(ch.position, { x: rest.x, y: rest.y, z: rest.z }, Math.max(0.4, d / 6), Ease.inOut)]);
+    await Promise.all([lifted, s.tween(ch.position, { x: rest.x, y: rest.y, z: rest.z }, Math.max(0.4, d / 7), Ease.inOut)]);
     s.tween(ch.scale, { x: base * fit, y: base * 0.62 * fit, z: base * fit }, 0.25, Ease.inOut);
     await cover.drop(s, 0.25);
     for (const b of this.bits) if (physics.has(b) && b.position.distanceTo(z.obj.position) < 3) physics.poke(b, 0.6);
@@ -543,18 +561,17 @@ export default class WhereLesson extends Lesson {
   async peek(ch, z, rest) {
     const s = this.s, ud = ch.userData;
     const cover = z.obj.userData.cover;
-    const fwd = cover.hides ? (ud.eyes ? 0.75 : 0.45) : 0.12;
-    s.tween(ch.position, { z: rest.z + fwd }, 0.35, Ease.inOut);
-    await cover.tip(s);
+    const step = () => s.tween(ch.position, { z: cover.hides ? cover.fwd : rest.z + 0.12 }, 0.35, Ease.inOut);
+    if (cover.hides) { await cover.tip(s); await step(); } else { step(); await cover.tip(s); }   // the front goes up first, then it looks out
     const eyes = ud.eyes || [];
     const ey = eyes.map((e) => e.scale.y);
     await s.anim(1.0, (_, p) => {
       const b = Math.abs(Math.sin(p * Math.PI * 2));
       eyes.forEach((e, i) => { e.scale.y = ey[i] * (p < 0.4 ? Math.max(0.15, 1 - b * 0.9) : 1); e.rotation.y = p > 0.4 ? Math.sin((p - 0.4) / 0.6 * Math.PI * 2) * 0.6 : 0; });
-      if (ud.head && !eyes.length) ud.head.rotation.y = Math.sin(p * Math.PI * 2) * 0.5;
+      if (ud.head && !eyes.length) ud.head.rotation.y = Math.sin(p * Math.PI * 2) * (cover.hides ? 0.22 : 0.5);   // (a bill has little room under a box)
     });
     eyes.forEach((e, i) => { e.scale.y = ey[i]; e.rotation.y = 0; });
-    await cover.settle?.(s);   // the cover rests low again (just the eyes peeping out), never left hovering
+    await cover.settle?.(s);   // the cover comes to rest leaning on its head, face showing, never left hovering
   }
 
   // ---- the round's little story: a set-up beat when the round starts, a payoff after the right answer ----
@@ -812,7 +829,8 @@ export default class WhereLesson extends Lesson {
     const midY = Math.min(tall, pb.max.y + lift0) * k / 2;
     // centred on the prop and the spot the friend ends up in
     scene.position.set(-((pb.min.x + pb.max.x) / 2) * k + 0.25, -midY - 0.05, 0);
-    g.userData = { t: 0, prop, fr, sz, rest, start, lift, want, k, rim: (z.rim ?? 1) * k, topY: Math.max(pb.max.y * k, rest.y) };
+    fr.position.copy(start);   // it is made where it will appear
+    g.userData = { t: 0.3, back: rest.clone(), up: 0, out: null, prop, fr, sz, rest, start, lift, want, k, rim: (z.rim ?? 1) * k, topY: Math.max(pb.max.y * k, rest.y) };
     if (want === 'in' && fr.userData.claws) for (const [i, c] of fr.userData.claws.entries()) c.rotation.z += (i ? -1 : 1) * 1;   // mini claws up too
     const at = this.char ? this.char.position : (this.home || SPAWN);
     g.position.set(Math.max(-2.2, Math.min(2.6, at.x + 0.9)), 3.45, 3.0);
@@ -822,34 +840,45 @@ export default class WhereLesson extends Lesson {
     this.s.tween(g.scale, { x: 0.88, y: 0.88, z: 0.88 }, 0.4, Ease.out);
   }
 
+  // One loop: the friend pops in beside the thing, hops / scoots to the spot, holds with a happy bounce, shrinks away.
+  // Then, too small to see, it slides back to the start (0-0.3) while a lifted cover comes down again: nothing ever jumps.
   animThought(dt) {
     const g = this.thought;
     if (!g) return;
-    const u = g.userData, P = 3.0;
+    const u = g.userData, fr = u.fr, P = 3.3;
     u.t += dt;
-    const t = u.t % P;
-    const fr = u.fr;
-    // 0-0.3 pop in beside the thing, 0.5-1.0 hop / scoot to the spot, hold with a happy bounce, 2.65-3.0 shrink away
-    if (t < 0.3) fr.scale.setScalar(u.sz * Ease.back(t / 0.3));
-    else if (t < 2.65) fr.scale.setScalar(u.sz);
-    else fr.scale.setScalar(u.sz * Math.max(0.001, 1 - (t - 2.65) / 0.35));
-    if (u.lift) u.prop.position.y = u.lift * Math.min(1, Math.max(0, (t - 0.25) / 0.25));
-    const e = Math.min(1, Math.max(0, (t - 0.5) / 0.5));
-    const ee = Ease.inOut ? Ease.inOut(e) : e;
-    fr.position.lerpVectors(u.start, u.rest, ee);
+    const lifted = u.lift && u.out === null && u.t > 0.5 && u.t < 2.95;
+    u.up = Math.max(0, Math.min(1, u.up + (lifted ? dt : -dt) / 0.28));
+    if (u.lift) u.prop.position.y = u.lift * Ease.inOut(u.up);
+    if (u.pulse > 0) { u.pulse = Math.max(0, u.pulse - dt * 2.5); const s2 = 0.88 * (1 + Math.sin(u.pulse * Math.PI) * 0.18); g.scale.setScalar(s2); }
+    if (u.out !== null) {   // sent back to the start (pulseThought): it shrinks away right where it is
+      u.out += dt / 0.3;
+      fr.scale.setScalar(Math.max(0.001, u.outS * (1 - u.out)));
+      if (u.out >= 1) this.rewindThought();
+      return;
+    }
+    if (u.t >= P) this.rewindThought();
+    const t = u.t;
+    if (t < 0.3) { fr.scale.setScalar(0.001); fr.position.lerpVectors(u.back, u.start, Ease.inOut(t / 0.3)); return; }
+    if (t < 0.6) fr.scale.setScalar(Math.max(0.001, u.sz * Ease.back((t - 0.3) / 0.3)));
+    else if (t < 2.95) fr.scale.setScalar(u.sz);
+    else fr.scale.setScalar(u.sz * Math.max(0.001, 1 - (t - 2.95) / 0.35));
+    const e = Math.min(1, Math.max(0, (t - 0.8) / 0.5));
+    fr.position.lerpVectors(u.start, u.rest, Ease.inOut(e));
     if (u.want !== 'under') {
       const top = (u.want === 'on' ? u.rest.y : u.rim) + 0.25;
       fr.position.y += 4 * Math.max(0, top - (u.start.y + u.rest.y) / 2) * e * (1 - e);
     }
-    if (t > 1.1 && t < 2.6) fr.position.y = u.rest.y + Math.abs(Math.sin((t - 1.1) * Math.PI * 2)) * 0.06;
-    if (u.pulse > 0) { u.pulse = Math.max(0, u.pulse - dt * 2.5); const s2 = 0.88 * (1 + Math.sin(u.pulse * Math.PI) * 0.18); g.scale.setScalar(s2); }
+    if (t > 1.4 && t < 2.9) fr.position.y = u.rest.y + Math.abs(Math.sin((t - 1.4) * Math.PI * 2)) * 0.06;
   }
+  rewindThought() { const u = this.thought.userData; u.t = 0; u.out = null; u.back = u.fr.position.clone(); }
 
+  // a wrong place: the bubble gives a throb and the little demo plays again from the beginning
   pulseThought() {
     if (!this.thought) return;
     const u = this.thought.userData;
     u.pulse = 1;
-    if ((u.t % 3.0) < 2.65) u.t = Math.floor(u.t / 3.0) * 3.0 + 2.65;   // finish this loop (shrink away), then replay it
+    if (u.out === null && u.t > 0.3 && u.t < 2.95) { u.out = 0; u.outS = u.fr.scale.x; }
   }
 
   hideThought(now = false) {
@@ -876,7 +905,9 @@ export default class WhereLesson extends Lesson {
     const o = this.nudgeTarget();
     if (!o || this.carrying || input.dragging()) { super.nudge(step); return; }
     const y0 = o.position.y;
-    this.s.anim(0.5, (_, p) => { if (!this.carrying) o.position.y = y0 + Math.sin(p * Math.PI) * 0.45; }).then(() => { if (!this.carrying) o.position.y = y0; });
+    const mine = () => !this.nudgeOff && this.char === o && !this.busy;   // it lets go for good the moment she takes the friend
+    this.nudgeOff = false;
+    this.s.anim(0.5, (_, p) => { if (mine()) o.position.y = y0 + Math.sin(p * Math.PI) * 0.45; }).then(() => { if (mine()) o.position.y = y0; });
     if (this.thought) this.pulseThought(); else if (this.spec) this.showThought(this.spec);
     if (step >= 2) { const stop = fx.halo(o, 1.3); this.s.wait(3).then(stop); }
   }
@@ -959,9 +990,9 @@ export default class WhereLesson extends Lesson {
     if (ch.parent === this.root) prop.attach(ch);
     this.props = [];
     this.kept.push(prop);
-    const to = new T.Vector3(KEEP_X[Math.min(this.kept.length - 1, KEEP_X.length - 1)], 0, KEEP_Z);
-    const p0 = prop.position.clone(), s0 = prop.scale.x;
-    await this.s.anim(1.9, (e) => { prop.position.lerpVectors(p0, to, e); prop.scale.setScalar(s0 + (KEEP_S - s0) * e); }, Ease.inOut);
+    const p0 = prop.position.clone(), p1 = new T.Vector3(p0.x, 0, LANE_Z), s0 = prop.scale.x, s1 = LANE_S[z.prop] ?? 0.7;
+    await this.s.anim(0.6, (e) => { prop.position.lerpVectors(p0, p1, e); prop.scale.setScalar(s0 + (s1 - s0) * e); }, Ease.inOut);
+    await this.toKeep(prop);
   }
   // picked up from its place: out from under a cover (it lifts clear), out of a boat, claws down
   leaveSpot() {
