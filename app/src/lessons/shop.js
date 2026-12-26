@@ -1,6 +1,680 @@
-// Penguin shop (snow island). Design: docs/design/ISLANDS.md. Placeholder until the game is built.
+// Penguin shop (Snow Island). Design: docs/design/ISLANDS.md. Topics mt_RNRymbz5SO "Buying things", mt_SsS7GptD_o
+// "What money is", mt_WcfaSfVT33 "One-to-one counting", mt_AzNSWFgtxC "Remembering visual forms".
+// A friend comes to the shop with a picture list. She takes each thing over the scanner (beep!), it rides into the
+// bag, she puts the coins in the till (clink), and hands over the bag. The friend uses the thing at once and stays.
+//   Level 1: only the listed things are on the shelf; one coin.
+//   Level 2: two or three things out of six; one coin for each thing.
+//   Level 3: the list turns over after a look (tap it to peek); a price of 1 to 5 coins.
+// How it is built:
+//   - the hand (hand* below) is the game's own pointer layer: a held thing is placed under the finger in the pointer
+//     event itself, with no spring in between, and things happen where she touches them: passing the light beeps,
+//     reaching the slot drops the coin, reaching the friend gives the bag. Letting go early is fine too: a good lands
+//     on the belt, which carries it the last bit; a tap brings it halfway.
+//   - shop-stage.js: room, furniture, list board. shop-goods.js: the goods and the rounds. shop-friends.js: customers.
+import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
+import { makeAnimal, setFace } from '../engine/actors.js';
+import { camera, project, screenRadius, screenToPlaneZ, setCamera } from '../engine/stage.js';
+import { Ease } from '../engine/tween.js';
+import { sfx } from '../engine/audio.js';
+import { fx } from '../engine/fx.js';
+import { cursor } from '../engine/cursor.js';
+import { showGo } from '../engine/ui.js';
+import { geo, basic } from '../engine/toon.js';
+import { snd } from './shop-sound.js';
+import { bake, makeGood, plan, GOODS, photoOf, biteOut } from './shop-goods.js';
+import { Friend } from './shop-friends.js';
+import * as S from './shop-stage.js';
+
+const { CT, BELT_Y, BELT_Z, BAG, BAG_H, TILL, SLOT, RAIL_Y, RAIL_Z, COIN_R, LIT } = S;
+const V = (x, y, z) => new T.Vector3(x, y, z);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const HAND_Z = -0.03, GLASS = CT + 0.18;                // the plane a held good hangs in; how low it can go
+const BAG_R = BAG.x + 0.68, TILL_L = TILL.x - 1.0;      // the bag's right side, the till's left side
+const LOOK_T = 3;                                        // Level 3: how long the list shows
+const COUNT = ['One!', 'Two!', 'Three!', 'Four!', 'Five!'], WORD = ['one', 'two', 'three', 'four', 'five'];
+const WAIT_X = 1.36;                                     // where a tapped good waits on the belt
+const _v = V(0, 0, 0), _w = V(0, 0, 0);
+
 export default class ShopLesson extends Lesson {
-  promptText() { return 'Coming soon!'; }
-  autoStep() {} // called once a second by tools/autoplay.js: do the next right thing (autoStep(true) = try a wrong one first)
+  get totalRounds() { return 5; }
+
+  // ================================================================ the scene
+  build() {
+    const lv = this.level;
+    this.meadow.visible = false;
+    S.light(lv);
+    this.root.add((this.room = S.makeRoom(lv)));
+    const F = (this.F = S.makeFurniture());
+    this.root.add(F.group);
+    this.board = new S.Board();
+    this.root.add(this.board.group);
+    // Penguin keeps the till
+    const pg = (this.penguin = makeAnimal('penguin'));
+    pg.position.copy(S.PENGUIN); pg.rotation.y = -0.22; pg.userData.noWalk = true; pg.scale.setScalar(1); pg.userData.baseScale = 1;
+    this.root.add(pg);
+    const stool = bake('prop_shopk_stool'); stool.position.set(S.PENGUIN.x, 0, S.PENGUIN.z); this.root.add(stool);
+    const cap = bake('prop_shopk_cap', { ink: 0.018 });
+    cap.position.set(0.02, 2.67, -0.02); cap.rotation.set(-0.1, 0, -0.07); cap.scale.setScalar(1.12);
+    pg.add(cap); pg.updateMatrixWorld(true); pg.userData.head.attach(cap);
+    // Pip has the best seat in the cosy corner
+    this.pip.position.set(S.CORNER_X + 3.9, 0, -0.5); this.pip.rotation.y = -0.42;
+    this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72; this.pip.userData.noWalk = true;
+    this.finaleRain = false;
+
+    this.plan = plan(lv);
+    this.friends = this.plan.map((r, i) => new Friend(this, r.who, i));
+    this.goods = []; this.coins = []; this.phase = 'open';
+    this.held = null; this.trail = null;
+    this.taught = new Set(); this.gapT = 0; this.gapMax = 0;
+    this.crumbPool = [];
+    this.views();
+    setCamera(this.view.shop.pos, this.view.shop.look);
+    this.camAt = 'shop';
+    for (const R of this.plan) for (const id of [...R.list, ...(R.shelf || [])]) { photoOf(id); makeGood(id); }     // everything is ready before the curtain opens
+    this.setOut(0);
+    this.newBag(true);
+    if (lv === 0) for (const [x, k] of [[-1.25, 1.15], [1.2, 1.15]]) { const j = bake('prop_k_jars', { ink: 0.018, scale: k }); j.position.set(x, S.SHELF_Y[1], S.SHELF_Z - 0.1); this.root.add(j); }
+    const bit = makeGood('apple'); biteOut(bit); bit.position.set(-30, 0, 0); bit.traverse((o) => { o.frustumCulled = false; }); this.root.add(bit); this.wait(0.6).then(() => this.root.remove(bit));
+    // the first customer is already at the counter
+    const f = this.friends[0]; f.g.position.copy(S.CUSTOMER); f.g.rotation.y = 0.42; f.g.visible = true; f.state = 'here';
+    this.hands();
+    const rs = () => { this.views(); if (this.view[this.camAt]) this.look(this.camAt, 0.01); };
+    window.addEventListener('resize', rs);
+    this.offs.push(() => window.removeEventListener('resize', rs));
+  }
+
+  // Camera framings, worked out from the real field of view and shape of the window; the top eighth is the caption's.
+  views() {
+    const tan = Math.tan((camera.fov * Math.PI) / 360), asp = camera.aspect;
+    const fit = (x0, x1, y0, y1, cap = 0.125) => {
+      const H = (y1 - y0) / (1 - cap), d = Math.max(H / (2 * tan), (x1 - x0) / (2 * tan * asp)), h = 2 * tan * d, cx = (x0 + x1) / 2;
+      const cy = y0 - (h - H) * 0.4 + h / 2;
+      return { pos: V(cx, cy + d * 0.1, d), look: V(cx, cy, 0) };
+    };
+    this.view = {
+      shop: fit(-5.05, 4.35, -0.42, 5.75, 0.1),
+      pay: fit(-3.1, 4.4, -0.42, 4.6),
+      give: fit(-5.6, -1.3, -0.5, 3.0),
+      corner: fit(S.CORNER_X - 4.6, S.CORNER_X + 4.6, -0.3, 3.7, 0.1),
+    };
+  }
+  look(name, dur = 0.75) { this.camAt = name; const v = this.view[name]; return this.glideCamera(v.pos, v.look, dur); }
+
+  // ================================================================ a round
+  get R() { return this.plan[Math.min(this.cur_r, this.plan.length - 1)]; }
+  // Lays out round r: its list, the goods on the shelf (the ones still there stay where they are).
+  setOut(r) {
+    this.cur_r = r;
+    const R = this.R, lv = this.level;
+    this.board.turn.rotation.x = 0; this.board.side = 'list';
+    this.board.setList(R.list);
+    const all = [...R.list, ...(R.shelf || [])];
+    const keep = this.goods.filter((g) => g.state === 'shelf' && all.includes(g.userData.id));
+    for (const g of this.goods) if (g.state === 'shelf' && !keep.includes(g)) this.leaveShelf(g);
+    this.goods = keep.slice();
+    // places: one big row for Level 1, two rows of three for the others
+    const big = lv === 0 ? 1.16 : 1;
+    const spots = lv === 0 ? (all.length === 1 ? [[0.0, 0]] : [[-0.98, 0], [0.98, 0]]) : [[-1.52, 0], [0, 0], [1.52, 0], [-1.52, 1], [0, 1], [1.52, 1]];
+    const free = spots.filter((p) => !keep.some((g) => g.spot && g.spot[0] === p[0] && g.spot[1] === p[1]));
+    const need = all.filter((id) => !keep.some((g) => g.userData.id === id));
+    if (r === 0 || lv === 0) shuffleIn(need); else shuffleIn(need);
+    need.forEach((id, i) => {
+      const p = free[i], g = makeGood(id, big), u = g.userData;
+      g.spot = p;
+      g.home = V(p[0], S.SHELF_Y[p[1]] + u.hh + 0.005, S.SHELF_Z);
+      g.position.copy(g.home);
+      g.state = 'shelf'; g.beeped = false; g.want = false; g.z = g.home.z; g.lean = 0;
+      this.root.add(g);
+      this.goods.push(g);
+      if (r > 0) { u.turn.scale.setScalar(0.001); this.wait(0.05 + i * 0.07).then(() => this.s.anim(0.34, (_, q) => { const k = q < 0.6 ? Ease.out(q / 0.6) * 1.06 : 1.06 - 0.06 * ((q - 0.6) / 0.4); u.turn.position.y = -u.hh * (1 - k); u.turn.scale.setScalar(Math.max(0.001, k)); })); }
+    });
+    for (const g of this.goods) { g.want = R.list.includes(g.userData.id); g.beeped = false; }
+    this.nBeep = 0; this.paid = 0; this.showT = lv === 2 ? LOOK_T : 0;
+  }
+  leaveShelf(g) { const t = g.userData.turn; g.state = 'gone'; this.s.anim(0.25, (e) => { t.position.y = -g.userData.hh * e; t.scale.setScalar(Math.max(0.001, 1 - e)); }).then(() => this.root.remove(g)); }
+  newBag(now = false) {
+    const b = (this.bag = S.makeBag());
+    b.position.copy(BAG); b.userData.home = BAG.clone(); b.userData.full = 0;
+    this.root.add(b);
+    if (now) return;
+    // it is shaken open: flat first, then full height
+    b.scale.set(1.12, 0.02, 0.5);
+    snd.rustle(0.6);
+    this.s.anim(0.42, (_, p) => { const k = p < 0.55 ? Ease.out(p / 0.55) * 1.05 : 1.05 - 0.05 * Ease.inOut((p - 0.55) / 0.45); b.scale.set(1.12 - 0.12 * k, Math.max(0.02, k), 0.5 + 0.5 * Math.min(1, k)); }).then(() => b.scale.setScalar(1));
+  }
+
+  startRound(r) {
+    if (r > 0) {
+      this.look('shop', 0.8);
+      this.newBag();
+      const old = this.friends[r - 1];
+      old.leave();
+      this.wait(0.25).then(() => this.friends[r].arrive());
+    }
+    this.phase = 'shop';
+    this.stuck = 0;
+    console.log('ROUND READY r' + r + ' touch after ' + Math.round(performance.now() - this.cur.t0) + 'ms');
+    this.cue();
+  }
+
+  // the next thing to do, in words and with the hand
+  next() { return this.goods.find((g) => g.want && !g.beeped); }
+  promptText() {
+    const lv = this.level;
+    if (this.phase === 'shop') {
+      const id = this.R.list.find((q) => this.goods.some((g) => g.userData.id === q && !g.beeped));
+      if (!id) return '';
+      if (lv === 2) return this.showT > 0 ? 'Look at the list!' : this.stuck ? 'Tap the list!' : 'Now find them!';
+      return (lv === 0 ? 'Beep the ' : 'Find the ') + GOODS[id].say + '!';
+    }
+    if (this.phase === 'pay') return lv === 0 || this.R.pay === 1 ? 'Put the coin in!' : `Put in ${WORD[this.R.pay - 1]} coins!`;
+    if (this.phase === 'give') return 'Give the bag!';
+    return '';
+  }
+  // Each new kind of action is shown by the hand once, the first time it comes up; again only when she is stuck.
+  cue() {
+    if (this.dead) return;
+    this.prompt();
+    if (this.taught.has(this.phase)) return;
+    this.taught.add(this.phase);
+    this.wait(0.35).then(() => { if (!this.dead && !this.held) this.showHint(false); });
+  }
+  showHint() {
+    fx.clearHands();
+    if (this.held) return;
+    if (this.phase === 'shop') {
+      if (this.level === 2 && this.stuck && this.showT <= 0) { fx.ghostPath([this.board.group.localToWorld(V(0, -0.1, 0.1))], { mode: 'tap' }); return; }
+      const g = this.next(); if (!g) return;
+      const a = g.position.clone();
+      fx.ghostPath([a, V(0.35, GLASS + g.userData.hh, 0.3), V(-0.75, GLASS + g.userData.hh, 0.3)], { mode: 'drag', maxDur: 2.3 });
+    } else if (this.phase === 'pay') {
+      const c = this.coins.find((q) => q.state === 'rail' || q.state === 'roll'); if (!c) return;
+      fx.ghostPath([V(c.home.x, c.home.y, c.home.z), V(SLOT.x, SLOT.y + 0.35, SLOT.z)], { mode: 'drag', maxDur: 2.1 });
+    } else if (this.phase === 'give' && this.bag) {
+      fx.ghostPath([this.bag.position.clone().add(V(0, 0.65, 0.3)), this.friend.at(0.1, 1.05, 0.7)], { mode: 'drag', maxDur: 2.1 });
+    }
+  }
+  get friend() { return this.friends[Math.min(this.cur_r, this.friends.length - 1)]; }
+  nudge(step) {
+    this.stuck = step;
+    // what to touch gives a small shiver; the second time it also glows
+    const o = this.phase === 'shop' ? (this.level === 2 ? null : this.next()) : this.phase === 'pay' ? this.coins.find((c) => c.state === 'rail') : this.phase === 'give' ? this.bag : null;
+    if (this.level === 2 && this.phase === 'shop') { this.shiver(this.board.turn, 0.02); return; }
+    if (!o) return;
+    this.shiver(o.userData.turn || o, 0.09);
+    if (step >= 2) this.glow(o, 3);
+  }
+  glow(o, sec) { const u = o.userData, stop = fx.halo(o, u.hh ? Math.max(u.hh, u.hw) * 1.25 : o === this.bag ? 1 : 0.5); this.stopHints.push(stop); this.wait(sec).then(stop); }
+  shiver(t, amt) { if (t.userData.shiver) return; t.userData.shiver = true; const z = t.rotation.z; this.s.anim(0.6, (_, p) => { t.rotation.z = z + Math.sin(p * Math.PI * 5) * amt * (1 - p); }).then(() => { t.rotation.z = z; t.userData.shiver = false; }); }
+  makeErrorless() {
+    if (this.phase !== 'shop') return;
+    if (this.level === 2) { this.peek(); }
+    // the other things step back into the shelf; what she wants stays at the front and glows
+    for (const g of this.goods) {
+      if (g.want || g.state !== 'shelf' || g.back) continue;
+      g.back = true; const t = g.userData.turn; this.s.anim(0.5, (e) => { t.scale.setScalar(1 - 0.24 * e); t.position.set(0, -g.userData.hh * 0.24 * e, -0.16 * e); }, Ease.inOut);
+    }
+    const n = this.next(); if (n) this.glow(n, 6);
+  }
+
+  // ================================================================ her hand
+  hands() {
+    const cv = document.getElementById('c');
+    const on = { pointerdown: (e) => this.handDown(e), pointermove: (e) => this.handMove(e), pointerup: (e) => this.handUp(e), pointercancel: (e) => this.handUp(e) };
+    for (const [k, f] of Object.entries(on)) cv.addEventListener(k, f, true);
+    this.offs.push(() => { for (const [k, f] of Object.entries(on)) cv.removeEventListener(k, f, true); });
+  }
+  awake() { return !this.dead && (this.phase === 'shop' || this.phase === 'pay' || this.phase === 'give'); }
+  // the nearest thing she can take hold of, measured on the screen, with a generous edge
+  hit(x, y, tight = 1) {
+    if (!this.awake()) return null;
+    const min = Math.min(innerWidth, innerHeight);
+    let best = null, bd = 1;
+    const test = (o, p, r) => { const c = project(p), d = Math.hypot(c.x - x, c.y - y) / (Math.max(screenRadius(p, r) * 1.2, min * 0.075) * tight); if (d < bd) { bd = d; best = o; } };
+    if (this.phase === 'shop') { for (const g of this.goods) if (g.state === 'shelf' ? !g.back : g.state === 'wait' || g.state === 'belt' || (g.state === 'home' && !g.no)) test(g, g.position, Math.max(g.userData.hh, g.userData.hw)); }
+    else if (this.phase === 'pay') { for (const c of this.coins) if (c.state === 'rail' || c.state === 'roll' || c.state === 'near') test(c, c.position, COIN_R * 1.15); }
+    else if (this.phase === 'give' && this.bag && this.bag.userData.free) test(this.bag, _v.copy(this.bag.position).setY(this.bag.position.y + 0.7), 0.85);
+    return best;
+  }
+  onBoard(x, y) {
+    const b = this.board.group, a = project(b.localToWorld(_v.set(-1.75, 0.64, 0.05))), c = project(b.localToWorld(_v.set(1.75, -0.64, 0.05)));
+    return x > a.x && x < c.x && y > a.y - 6 && y < c.y + 12;
+  }
+  claim(e) { e.stopImmediatePropagation(); e.preventDefault(); this.idle = 0; this.ladder = 0; this.stuck = 0; fx.clearHands(); this.clearHints(); this.demoing = false; }
+  handDown(e) {
+    if (this.held) { e.stopImmediatePropagation(); return; }                       // one thing at a time
+    if ((e.width || 0) > 70 || (e.height || 0) > 70) return;                        // a palm
+    if (!this.awake()) return;
+    const o = this.hit(e.clientX, e.clientY);
+    if (o) { this.claim(e); this.take(o, e.pointerId, e.clientX, e.clientY); try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* */ } return; }
+    if (this.onBoard(e.clientX, e.clientY)) { this.claim(e); this.tapBoard(e.clientX); return; }
+    this.trail = { id: e.pointerId, y: e.clientY };                                 // she may slide onto something
+  }
+  handMove(e) {
+    const h = this.held;
+    if (h && h.id === e.pointerId) {
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > Math.min(innerWidth, innerHeight) * 0.022) h.moved = true;
+      h.vx = e.clientX - h.px; h.px = e.clientX; h.py = e.clientY;
+      this.follow(h);
+      return;
+    }
+    if (h) { e.stopImmediatePropagation(); return; }
+    if (this.trail && this.trail.id === e.pointerId) {
+      const o = this.hit(e.clientX, e.clientY, 0.62);
+      if (o) { this.trail = null; this.claim(e); this.take(o, e.pointerId, e.clientX, e.clientY); this.held.moved = true; try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* */ } }
+      return;
+    }
+    if (e.pointerType === 'mouse' && !e.buttons) { cursor.setOver(!!this.hit(e.clientX, e.clientY)); if (this.awake()) e.stopImmediatePropagation(); }
+  }
+  handUp(e) {
+    if (this.trail && this.trail.id === e.pointerId) this.trail = null;
+    const h = this.held;
+    if (!h || h.id !== e.pointerId) return;
+    if (e.type === 'pointerup') { h.px = e.clientX; h.py = e.clientY; if (h.moved) this.follow(h); }
+    if (this.held === h) this.letGo(!h.moved && e.type === 'pointerup');
+  }
+
+  // pick up: it is in her hand in this very event
+  take(o, id, x, y) {
+    const c = project(o.position), kind = o === this.bag ? 'bag' : o.userData.id ? 'good' : 'coin';
+    if (kind === 'bag') { const q = project(_v.copy(o.position).setY(o.position.y + 0.62)); c.x = q.x; c.y = q.y; }
+    const h = (this.held = { o, id, kind, px: x, py: y, sx: x, sy: y, ox: c.x - x, oy: c.y - y, k: 0, t: 0, moved: false, vx: 0, from: o.state, start: o.position.clone(), last: o.position.clone(), beam: false, no: false });
+    o.state = 'held'; o.move = null; o.no = false;
+    if (kind === 'good') { h.lift = o.position.z < -0.5 ? 1 : 0; }
+    cursor.setGrab(true);
+    this.idle = 0;
+    sfx.pup();
+    const t = o.userData.turn || o, k0 = 1;
+    this.s.anim(0.18, (_, p) => { if (o.userData.turn) t.scale.setScalar(k0 * (1 + 0.07 * Math.sin(p * Math.PI))); }).then(() => { if (o.userData.turn) t.scale.setScalar(1); });
+    this.follow(h);
+  }
+  // Put the held thing under the finger. Runs in the pointer event, and once a frame (the camera may be gliding and the
+  // thing is still coming forward off the shelf). Nothing here lags: the only easing is the first 0.15 s, in which the
+  // thing slides from where she caught hold of it to sit just above her fingertip.
+  follow(h) {
+    const o = h.o, u = o.userData, k = h.k, up = -Math.min(innerWidth, innerHeight) * 0.022;
+    const x = h.px + h.ox * (1 - k), y = h.py + h.oy * (1 - k) + up * k;
+    const p = screenToPlaneZ(x, y, o.position.z);
+    if (!p) return;
+    h.last.copy(o.position);
+    if (h.kind === 'good') {
+      const hw = u.hw, hh = u.hh;
+      let bottom = Math.max(p.y - hh, GLASS), X = clamp(p.x, -3.0 + hw * 0.5, 4.3);
+      bottom = Math.min(bottom, 5.35 - hh * 2);
+      const overBag = CT + BAG_H + 0.36, overTill = CT + 1.86;
+      if (X - hw < BAG_R && bottom < overBag) { if (bottom > overBag - 0.55 || h.last.y - hh >= overBag - 0.01) bottom = overBag; else X = BAG_R + hw; }
+      if (X + hw > TILL_L && bottom < overTill) { if (bottom > overTill - 0.45 || h.last.y - hh >= overTill - 0.01) bottom = overTill; else X = TILL_L - hw; }
+      o.position.x = X; o.position.y = bottom + hh;
+      this.beam(h);
+      if (this.held === h && o.beeped && Math.abs(X - BAG.x) < 0.62 && bottom < overBag + 0.18 && h.last.y >= o.position.y - 0.001 && h.t > 0.25) this.letGo(false);
+    } else if (h.kind === 'coin') {
+      o.position.x = clamp(p.x, -3.2, 4.6); o.position.y = Math.max(p.y, RAIL_Y + COIN_R);
+      this.nearSlot(h);
+    } else {
+      // the bag comes forward over the counter's edge, then goes wherever she likes
+      const top = o.position.z > 1.28 || p.x < -3.9 ? 0.02 : CT + 0.01;
+      o.position.x = clamp(p.x, -5.2, -1.2); o.position.y = Math.max(p.y - 0.62, top);
+      const c = project(this.friend.at(0, 0.95, 0.6)), r = screenRadius(this.friend.g.position, 1.05);
+      if (h.moved && h.t > 0.12 && Math.hypot(h.px - c.x, h.py - c.y) < r) this.giveBag();
+    }
+  }
+  // Has it passed through the light? The whole stroke since the last event counts, so a quick flick beeps too.
+  beam(h) {
+    const o = h.o, u = o.userData, w = 0.6 + u.hw * 0.3, top = BELT_Y + 0.62 + u.hh;
+    let inside = false;
+    const a = h.last, b = o.position, n = Math.max(1, Math.ceil(a.distanceTo(b) / 0.25));
+    for (let i = 1; i <= n && !inside; i++) { const f = i / n, x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f; inside = Math.abs(x) < w && y < top; }
+    const near = 1 - clamp(Math.hypot(b.x / 2.4, Math.max(0, b.y - top) / 2), 0, 1);
+    this.lightK = 0.5 + 0.5 * near;
+    if (inside && !h.beam) this.scan(o, h);
+    h.beam = Math.abs(b.x) < w && b.y < top + 0.1;
+  }
+  nearSlot(h) {
+    const c = project(_v.set(SLOT.x, SLOT.y + 0.12, SLOT.z)), r = screenRadius(_v, 0.62), q = project(h.o.position), l = project(h.last);
+    // closest approach of the whole stroke to the slot
+    const dx = q.x - l.x, dy = q.y - l.y, L = dx * dx + dy * dy, f = L ? clamp(((c.x - l.x) * dx + (c.y - l.y) * dy) / L, 0, 1) : 1;
+    if (h.moved && Math.hypot(l.x + dx * f - c.x, l.y + dy * f - c.y) < r) { this.held = null; cursor.setGrab(false); this.coinIn(h.o); }
+  }
+
+  letGo(tapped) {
+    const h = this.held; if (!h) return;
+    this.held = null; this.lightK = 0.5;
+    cursor.setGrab(false);
+    const o = h.o, u = o.userData;
+    if (h.kind === 'coin') {
+      if (tapped && h.from !== 'near') { o.state = 'near'; this.rollCoin(o, 2.02, 0.4); sfx.pup(); }
+      else if (tapped || project(o.position).x > project(_v.set(TILL_L + 0.05, 0, RAIL_Z)).x) this.coinIn(o);
+      else this.dropCoin(o);
+      return;
+    }
+    if (h.kind === 'bag') { if (tapped || o.position.distanceTo(h.start) > 0.45 && o.position.x < h.start.x - 0.25) this.giveBag(); else this.bagBack(); return; }
+    const low = o.position.y - u.hh < S.SHELF_Y[0] - 0.12, far = h.start.distanceTo(o.position);
+    if (o.beeped) { if (Math.abs(o.position.x - BAG.x) < 0.75 && o.position.y - u.hh > CT + BAG_H) this.intoBag(o); else this.onBelt(o); }
+    else if (h.no) this.goHome(o);
+    else if (tapped) { if (h.from === 'shelf' || h.from === 'home') this.hopDown(o); else this.onBelt(o); }
+    else if (h.from === 'wait' || h.from === 'belt') this.onBelt(o);
+    else if (low || (far > 0.9 && o.position.y < h.start.y - 0.35)) this.onBelt(o);
+    else this.goHome(o);
+  }
+
+  // ================================================================ goods
+  // set down: straight down onto the belt (never into the bag or the till), then the belt does what belts do
+  onBelt(g) {
+    const u = g.userData, a = g.position.clone();
+    const x = clamp(a.x, g.beeped ? BAG_R + u.hw + 0.05 : 0.0, S.BELT_X[1] - Math.max(0.3, u.hw * 0.6)), b = V(x, BELT_Y + u.hh, BELT_Z);
+    const d = a.distanceTo(b), side = Math.abs(a.x - x) > 0.3;
+    g.state = 'fall';
+    this.move(g, clamp(0.12 + d * 0.1, 0.14, 0.42), (e, p) => { g.position.set(a.x + (b.x - a.x) * Ease.out(p), a.y + (b.y - a.y) * (side ? Ease.inOut(p) : p * p) + (side ? Math.sin(p * Math.PI) * 0.35 : 0), a.z + (b.z - a.z) * p); }).then((ok) => { if (!ok) return; snd.set(); this.squash(g); g.state = 'belt'; this.settle(); });
+  }
+  // a tap brings it halfway: it hops down off the shelf and waits on the belt, right by the scanner
+  hopDown(g) {
+    const other = this.goods.find((o) => o !== g && o.state === 'wait'); if (other) this.goHome(other);
+    const u = g.userData, a = g.position.clone(), b = V(WAIT_X, BELT_Y + u.hh, BELT_Z);
+    g.state = 'fall';
+    this.move(g, 0.5, (e, p) => { g.position.lerpVectors(a, b, Ease.inOut(p)); g.position.z = a.z + (b.z - a.z) * Ease.out(Math.min(1, p * 1.8)); g.position.y += Math.sin(p * Math.PI) * 0.3; }).then((ok) => { if (!ok) return; snd.set(); this.squash(g); g.state = 'wait'; });
+  }
+  goHome(g) {
+    const a = g.position.clone(), b = g.home;
+    g.state = 'home';
+    const d = a.distanceTo(b);
+    this.move(g, clamp(0.25 + d * 0.13, 0.28, 0.75), (e, p) => { g.position.x = a.x + (b.x - a.x) * Ease.inOut(Math.min(1, p / 0.75)); g.position.y = a.y + (b.y + 0.08 - a.y) * Ease.inOut(Math.min(1, p / 0.75)) - 0.08 * Ease.in(Math.max(0, (p - 0.75) / 0.25)); g.position.z = a.z + (b.z - a.z) * Ease.inOut(Math.max(0, (p - 0.5) / 0.5)); }).then((ok) => { if (!ok) return; g.position.copy(b); g.state = 'shelf'; g.no = false; });
+  }
+  // a tween on one thing that a new grab simply takes over
+  move(o, dur, fn) { const tok = (o.move = {}); return this.s.anim(dur, (_, p) => { if (o.move === tok) fn(p, p); }).then(() => o.move === tok); }
+  squash(g) { const t = g.userData.turn, hh = g.userData.hh; this.s.anim(0.26, (_, p) => { const q = Math.sin(p * Math.PI) * (1 - p) * 0.13; t.scale.set(1 + q * 0.5, 1 - q, 1 + q * 0.5); t.position.y = -hh * q; }).then(() => { t.scale.setScalar(1); t.position.y = 0; }); }
+
+  // through the light: the right thing beeps, anything else gets a kind "not this one"
+  scan(g, h = null) {
+    if (g.beeped) { if (performance.now() - (g.beepT || 0) > 450) { g.beepT = performance.now(); this.shine('ok', 0.3); snd.beep(g.beepI); } return; }
+    if (!g.want) {
+      if (h) { if (h.no) return; h.no = true; }
+      g.no = true;
+      this.cur.wrong++;
+      this.shine('no', 0.5); snd.no();
+      this.shiver(g.userData.turn, 0.16);
+      this.shake(this.penguin);
+      const t = this.board.tiles.find((q) => !q.done);
+      if (this.level === 1 && t) this.bump(t.group);
+      this.stuck = 1;
+      this.prompt();
+      this.stuck = 0;
+      if (this.level === 2) this.peek();
+      if (this.cur.wrong >= 2) this.makeErrorless();
+      if (!h) { g.state = 'home'; this.wait(0.45).then(() => { if (g.state === 'home') this.goHome(g); }); }
+      return;
+    }
+    g.beeped = true; g.beepT = performance.now(); g.beepI = this.nBeep++;
+    this.shine('ok', 0.55); snd.beep(g.beepI);
+    const u = g.userData; if (!h) this.squash(g); else this.s.anim(0.22, (_, p) => u.turn.scale.setScalar(1 + 0.1 * Math.sin(p * Math.PI))).then(() => u.turn.scale.setScalar(1));
+    const t = this.board.tiles.find((q) => q.id === u.id && !q.done);
+    if (t) this.tickOff(t);
+    this.nod(this.penguin);
+    this.idle = 0;
+    if (this.next()) this.wait(0.5).then(() => { if (this.phase === 'shop' && this.next() && !this.held) this.prompt(); });
+  }
+  settle() { /* the belt takes over in update() */ }
+  shine(k, sec) { const l = this.F.light; l.want.setHex(LIT[k]); l.col.setHex(LIT[k]); l.kWant = 1; l.k = 1; l.until = performance.now() + sec * 1000; }
+  tickOff(t) {
+    t.done = true;
+    if (!t.up) this.flip(t, true);
+    const k = t.tick; k.visible = true; k.scale.setScalar(0.01);
+    this.s.anim(0.3, (_, p) => k.scale.setScalar(Math.max(0.01, p < 0.6 ? Ease.out(p / 0.6) * 1.15 : 1.15 - 0.15 * ((p - 0.6) / 0.4))));
+    this.bump(t.group);
+  }
+  bump(g) { this.s.anim(0.3, (_, p) => g.scale.setScalar(1 + 0.08 * Math.sin(p * Math.PI))).then(() => g.scale.setScalar(1)); }
+  flip(t, up) {
+    if (t.up === up) return Promise.resolve();
+    t.up = up;
+    const a = t.flip.rotation.y, b = up ? 0 : Math.PI, z = t.flip.position.z;
+    return this.s.anim(0.36, (e, p) => { t.flip.rotation.y = a + (b - a) * e; t.flip.position.z = z + Math.sin(p * Math.PI) * 0.42; }, Ease.inOut).then(() => { t.flip.position.z = z; });
+  }
+  // Level 3: the pictures turn face up again for a moment
+  peek(sec = 2.4) {
+    if (this.phase !== 'shop') return;
+    const l = this.board.tiles.filter((t) => !t.done);
+    if (this.showT <= 0) { snd.card(); l.forEach((t, i) => this.wait(i * 0.07).then(() => this.flip(t, true))); }
+    this.showT = Math.max(this.showT, sec);
+  }
+  tapBoard(x) {
+    if (this.phase === 'pay') { const c = this.coins.find((q) => q.state === 'rail'); if (c) this.shiver(c.userData.turn, 0.12); return; }
+    if (this.phase !== 'shop') return;
+    if (this.level === 2 && this.showT <= 0) { this.peek(); return; }
+    // tapping a picture makes the picture and the real thing on the shelf answer together
+    let best = null, bd = 1e9;
+    for (const t of this.board.tiles) { const d = Math.abs(project(t.group.getWorldPosition(_v)).x - x); if (d < bd) { bd = d; best = t; } }
+    if (!best) return;
+    this.bump(best.group); sfx.tap();
+    const g = this.goods.find((q) => q.userData.id === best.id && q.state === 'shelf'); if (g) this.shiver(g.userData.turn, 0.1);
+  }
+
+  intoBag(g) {
+    const b = this.bag, u = g.userData, a = g.position.clone();
+    g.state = 'bagging';
+    const k1 = Math.min(0.92, 0.72 / (2 * u.hd), 1.08 / (2 * u.hw)), n = b.userData.full++;
+    const rim = CT + BAG_H + 0.1, top = Math.max(a.y, rim + u.hh + 0.18), end = CT + 0.08 + u.hh * k1, X = BAG.x + [0, -0.1, 0.1][n % 3];
+    let rus = false;
+    this.move(g, 0.62, (_, p) => {
+      const q = Math.min(1, p / 0.52), r = Math.max(0, (p - 0.52) / 0.48);
+      g.position.x = a.x + (X - a.x) * Ease.inOut(q); g.position.z = a.z + (BAG.z - a.z) * q;
+      g.position.y = r > 0 ? top + (end - top) * r * r : a.y + (top - a.y) * Math.sin((q * Math.PI) / 2);
+      g.scale.setScalar(1 + (k1 - 1) * Ease.inOut(q)); u.turn.rotation.z = 0;
+      if (r > 0.45 && !rus) { rus = true; snd.rustle(1); }
+    }).then((ok) => {
+      if (!ok) return;
+      g.visible = false; g.state = 'bag';
+      this.s.anim(0.34, (_, p) => { const q = Math.sin(p * Math.PI * 1.5) * (1 - p) * 0.09; b.scale.set(1 + q, 1 - q, 1 + q); }).then(() => b.scale.setScalar(1));
+      if (this.phase === 'give') this.bagReady();
+    });
+    if (this.phase === 'shop' && !this.next() && !this.goods.some((q) => q.want && !['bagging', 'bag'].includes(q.state))) this.startPay();
+  }
+
+  // ================================================================ paying
+  async startPay() {
+    this.phase = 'pay'; this.clearHints(); fx.clearHands();
+    const R = this.R, lv = this.level;
+    this.board.setPrice(R.pay, { number: lv > 0, ids: lv === 1 ? R.list : null });
+    this.turnBoard(true);
+    this.wait(0.12).then(() => this.look('pay', 0.8));
+    // the coins come from the friend, roll along the rail and stop by the till: exactly as many as she needs in
+    // Levels 1 and 2, always five in Level 3
+    const n = lv === 2 ? 5 : R.pay, f = this.friend;
+    f.reach(0.8, 0.25).then(() => this.wait(0.5)).then(() => f.reach(0, 0.4));
+    snd.roll(0.7);
+    this.coins = [];
+    for (let i = 0; i < n; i++) {
+      const c = S.makeCoin(); c.state = 'roll'; c.home = V(1.86 - i * 0.72, RAIL_Y + COIN_R, RAIL_Z);
+      const a = f.at(0.55, 1.05, 0.95), m = V(-1.7, c.home.y, RAIL_Z), t = c.userData.turn;
+      c.position.copy(a); c.scale.setScalar(0.01); this.root.add(c); this.coins.push(c);
+      const T1 = 0.34, T2 = 0.3 + (c.home.x - m.x) * 0.14;
+      this.wait(0.04 + i * 0.1).then(() => { if (c.state !== 'roll') return; this.move(c, T1 + T2, (_, p) => {
+        const q = p * (T1 + T2);
+        c.scale.setScalar(Math.min(1, 0.01 + q / 0.14));
+        if (q < T1) { const e = q / T1; c.position.lerpVectors(a, m, e); c.position.y += Math.sin(e * Math.PI) * 0.55; } else { const e = Ease.out((q - T1) / T2), x = m.x + (c.home.x - m.x) * e; t.rotation.z = -(x - c.home.x) / COIN_R; c.position.set(x, c.home.y, RAIL_Z); }
+      }).then((ok) => { if (ok) { t.rotation.z = 0; c.scale.setScalar(1); c.position.copy(c.home); if (c.state === 'roll') c.state = 'rail'; } }); });
+    }
+    this.cue();
+  }
+  turnBoard(price) {
+    const t = this.board.turn, a = t.rotation.x, b = price ? Math.PI : Math.PI * 2;
+    this.board.side = price ? 'price' : 'list';
+    snd.card();
+    return this.s.anim(0.55, (e, p) => { t.rotation.x = a + (b - a) * e; t.position.z = Math.sin(p * Math.PI) * 0.62; t.position.y = Math.sin(p * Math.PI) * 0.12; }, Ease.inOut).then(() => { t.rotation.x = price ? Math.PI : 0; t.position.set(0, 0, 0); });
+  }
+  rollCoin(c, x, dur) { const a = c.position.clone(), t = c.userData.turn, r0 = t.rotation.z, y = RAIL_Y + COIN_R; return this.move(c, dur, (_, p) => { const e = Ease.inOut(p); c.position.set(a.x + (x - a.x) * e, a.y + (y - a.y) * Math.min(1, p * 2), a.z + (RAIL_Z - a.z) * p); t.rotation.z = r0 - (c.position.x - a.x) / COIN_R; }); }
+  // let go too early: it drops onto the rail and rolls back to its place
+  dropCoin(c) {
+    c.state = 'rail';
+    const a = c.position.clone(), h = c.home, t = c.userData.turn;
+    const d = clamp((a.y - h.y) * 0.13, 0.05, 0.4), D = d + 0.3;
+    this.move(c, D, (_, p) => { const q = p * D; if (q < d) { const e = q / d; c.position.y = a.y + (h.y - a.y) * e * e; c.position.z = a.z + (h.z - a.z) * e; } else { const e = Ease.inOut((q - d) / 0.3); c.position.set(a.x + (h.x - a.x) * e, h.y, h.z); t.rotation.z = -(c.position.x - h.x) / COIN_R; } }).then((ok) => { if (ok) { c.position.copy(h); t.rotation.z = 0; } });
+    this.wait(d).then(() => snd.set());
+  }
+  coinIn(c) {
+    if (c.state === 'in') return;
+    c.state = 'in';
+    const i = this.paid++, need = this.R.pay, a = c.position.clone(), t = c.userData.turn, r0 = t.rotation.z;
+    const m = V(SLOT.x, SLOT.y + COIN_R + 0.1, SLOT.z), e1 = SLOT.y - COIN_R - 0.16;
+    let rang = false;
+    this.move(c, 0.4, (_, p) => {
+      if (p < 0.55) { const e = Ease.out(p / 0.55); c.position.lerpVectors(a, m, e); c.position.y += Math.sin(Math.min(1, p / 0.55) * Math.PI) * 0.12; c.position.z = a.z + (m.z - a.z) * Ease.in(p / 0.55); t.rotation.z = r0 * (1 - e); } else { const e = (p - 0.55) / 0.45; c.position.set(m.x, m.y + (e1 - m.y) * e * e, m.z); if (e > 0.5 && !rang) { rang = true; snd.clink(i); } }
+    }).then(() => { c.visible = false; });
+    const last = this.paid >= need;
+    this.wait(0.3).then(() => {
+      const r = this.board.rings[i]; if (r) { const k = r.coin; k.visible = true; const s = 0.255 / COIN_R; this.s.anim(0.3, (_, p) => k.scale.setScalar(s * Math.max(0.01, p < 0.6 ? Ease.out(p / 0.6) * 1.15 : 1.15 - 0.15 * ((p - 0.6) / 0.4)))); }
+      if (need > 1) this.say(COUNT[i], { voice: false });
+      this.nod(this.penguin);
+      this.s.anim(0.22, (_, p) => { const q = Math.sin(p * Math.PI) * 0.03; this.F.till.scale.set(1 + q * 0.5, 1 - q, 1 + q * 0.5); }).then(() => this.F.till.scale.setScalar(1));
+    });
+    this.idle = 0;
+    if (last) this.paidUp();
+  }
+  async paidUp() {
+    this.phase = 'give'; this.bagReady();
+    for (const c of this.coins) if (c.state !== 'in') { if (this.held && this.held.o === c) { this.held = null; cursor.setGrab(false); } c.state = 'spare'; }
+    await this.wait(0.3);
+    snd.drawer();
+    const d = this.F.drawer, z = TILL.z;
+    this.s.anim(0.34, (_, p) => { d.position.z = z + 0.46 * (p < 0.7 ? Ease.out(p / 0.7) * 1.04 : 1.04 - 0.04 * ((p - 0.7) / 0.3)); });
+    setFace(this.penguin.userData.face, 'joy');
+    this.wait(1.6).then(() => setFace(this.penguin.userData.face, 'happy'));
+    await this.wait(0.36);
+    if (this.phase === 'give') this.look('give', 0.75);
+    if (this.phase === 'give') this.cue();
+    this.wait(0.7).then(() => this.s.anim(0.4, (e) => { d.position.z = z + 0.46 * (1 - e); }, Ease.inOut));
+    // coins that were not needed roll back to the friend
+    this.coins.filter((c) => c.state === 'spare').reverse().forEach((c, i) => this.wait(i * 0.09).then(() => this.rollCoin(c, -1.7, 0.5)).then(() => { const a = c.position.clone(), b = this.friend.at(0.55, 1.0, 0.95); return this.move(c, 0.3, (_, p) => { c.position.lerpVectors(a, b, p); c.position.y += Math.sin(p * Math.PI) * 0.5; c.scale.setScalar(Math.max(0.01, 1 - Math.max(0, p - 0.7) / 0.3)); }); }).then(() => { c.visible = false; }));
+  }
+  bagReady() { const b = this.bag; if (b) b.userData.free = !this.goods.some((g) => g.state === 'bagging'); }
+
+  // ================================================================ the bag
+  bagBack() { const b = this.bag, a = b.position.clone(), h = b.userData.home; b.state = 'home'; this.move(b, 0.4, (_, p) => { const e = Ease.inOut(p); b.position.lerpVectors(a, h, e); b.position.y += Math.sin(p * Math.PI) * 0.25; b.position.y = Math.max(b.position.y, b.position.z < 1.3 && b.position.x > -3.7 ? CT : 0); }).then((ok) => { if (ok) snd.set(); }); }
+  giveBag() {
+    if (this.phase !== 'give') return;
+    if (this.held) { this.held = null; cursor.setGrab(false); }
+    const b = this.bag, f = this.friend, R = this.R;
+    b.state = 'given'; b.move = null;
+    this.phase = 'enjoy'; this.clearHints(); fx.clearHands();
+    if (this.camAt !== 'give') this.look('give', 0.6);
+    const goods = R.list.map((id) => this.goods.find((g) => g.userData.id === id));
+    this.goods = this.goods.filter((g) => !goods.includes(g));
+    const joy = f.take(b, goods);
+    // while the friend enjoys it, the next list and the next goods are already going out
+    const last = this.round + 1 >= this.totalRounds;
+    this.wait(0.7).then(() => {
+      for (const c of this.coins) this.root.remove(c); this.coins = [];
+      if (last) return;
+      const r = this.round + (this.busy ? 0 : 1);
+      this.turnBoard(false).then(() => { });
+      this.wait(0.27).then(() => this.setOutKeepingTurn(this.cur_r + 1));
+      void r;
+    });
+    this.success(f.g.position, '', { payoff: joy, still: 0 });
+  }
+  setOutKeepingTurn(r) { const t = this.board.turn, x = t.rotation.x, side = this.board.side; this.setOut(r); t.rotation.x = x; this.board.side = side; }
+
+  // ================================================================ little answers
+  nod(g) { const o = g.userData.pose; if (!o || g.userData.poking) return; this.s.anim(0.42, (_, p) => { o.hx = Math.sin(p * Math.PI) * 0.2; o.upR = Math.sin(p * Math.PI) * 0.35; }).then(() => { o.hx = 0; o.upR = 0; }); }
+  shake(g) { const o = g.userData.pose; if (!o || g.userData.poking) return; this.s.anim(0.6, (_, p) => { o.hy = Math.sin(p * Math.PI * 4) * 0.24 * (1 - p); }).then(() => { o.hy = 0; }); }
+  bite(o) { biteOut(o); }
+  // a few crumbs that fall and are gone
+  crumbs(at) {
+    for (let i = 0; i < 5; i++) {
+      const m = this.crumbPool.find((q) => !q.visible) || (() => { const q = new T.Mesh(geo.sphere(0.045, 8, 6), basic(0xf0c583)); this.root.add(q); this.crumbPool.push(q); return q; })();
+      const a = at.clone().add(V((i - 2) * 0.09, 0, 0)), vx = (i - 2) * 0.35, vy = 1 + (i % 3) * 0.4;
+      m.visible = true; m.scale.setScalar(0.7 + (i % 3) * 0.3);
+      this.s.anim(0.55, (_, p) => { const t = p * 0.55; m.position.set(a.x + vx * t, a.y + vy * t - 6 * t * t, a.z + 0.3 * t); if (p > 0.8) m.scale.setScalar((1 - p) * 4); }).then(() => { m.visible = false; });
+    }
+  }
+
+  // ================================================================ every frame
+  update(dt, t) {
+    this.room.userData.update(dt, t);
+    const h = this.held;
+    if (h) {
+      this.idle = 0; h.t += dt; h.k = Ease.out(Math.min(1, h.t / 0.15));
+      const zt = h.kind === 'good' ? HAND_Z : h.kind === 'coin' ? RAIL_Z : 1.4, o = h.o;
+      o.position.z += (zt - o.position.z) * (1 - Math.exp(-dt * (h.kind === 'bag' ? 12 : 26)));
+      if (h.moved || h.k < 1 || Math.abs(zt - o.position.z) > 0.004 || this.camAt) this.follow(h);
+      // a little swing from the wrist, on top of the exact position
+      h.lean = (h.lean || 0) * Math.exp(-dt * 9) - (h.vx || 0) * 0.004; h.vx = 0;
+      const tn = o.userData.turn; if (tn && !tn.userData.shiver && h.kind === 'good') tn.rotation.z = clamp(h.lean, -0.35, 0.35);
+    }
+    for (const g of this.goods) if (g !== (h && h.o) && g.userData.turn.rotation.z && !g.userData.turn.userData.shiver) g.userData.turn.rotation.z *= Math.exp(-dt * 12);
+    // the belt runs while something is on it
+    let run = 0;
+    for (const g of this.goods) {
+      if (g.state !== 'belt') continue;
+      const u = g.userData; run = 1;
+      g.position.x -= dt * 2.1;
+      if (!g.beeped && g.position.x < 0.12) { this.scan(g); if (!g.beeped) continue; }
+      if (g.beeped && g.position.x - u.hw < BAG_R + 0.04) this.intoBag(g);
+    }
+    this.beltV = (this.beltV || 0) + (run * 2.1 - (this.beltV || 0)) * Math.min(1, dt * 14);
+    if (this.beltV > 0.01) this.F.belt.userData.run(-this.beltV * dt);
+    // the scanner's light
+    const l = this.F.light, now = performance.now();
+    if (!l.until || now > l.until) { const ready = this.phase === 'shop' && (h || this.next()); l.want.setHex(h && h.kind === 'good' && !h.o.beeped ? LIT.ready : LIT.idle); l.kWant = this.phase !== 'shop' ? 0.18 : h ? this.lightK ?? 0.6 : ready ? 0.5 + 0.12 * Math.sin(t * 3) : 0.3; }
+    l.col.lerp(l.want, Math.min(1, dt * 14)); l.k += (l.kWant - l.k) * Math.min(1, dt * 12);
+    l.mat.color.copy(l.col); l.fan.color.copy(l.col); l.fan.opacity = l.k * 0.85; l.group.scale.y = 0.8 + l.k * 0.35;
+    // Level 3: the list turns over once she has had her look
+    if (this.phase === 'shop' && this.showT > 0) {
+      this.showT -= dt;
+      if (this.showT <= 0) { this.showT = 0; snd.card(); this.board.tiles.filter((q) => !q.done).forEach((q, i) => this.wait(i * 0.07).then(() => { if (!q.done && this.showT <= 0) this.flip(q, false); })); this.prompt(); }
+    }
+    for (const f of this.friends) f.update(dt);
+    this.t0 = (this.t0 || 0) + dt;
+    this.unseen();
+    // how long there was nothing to touch (for the test log)
+    const can = this.awake() && (this.held || this.anyFree());
+    if (this.phase === 'open' || this.phase === 'end') this.gapT = 0;
+    else if (can) { if (this.gapT > 0.25) { this.gapMax = Math.max(this.gapMax, this.gapT); console.log('GAP ' + Math.round(this.gapT * 1000) + 'ms before ' + this.phase + ' (max ' + Math.round(this.gapMax * 1000) + ')'); } this.gapT = 0; } else this.gapT += dt;
+  }
+  anyFree() { return this.phase === 'shop' ? this.goods.some((g) => g.want ? ['shelf', 'wait', 'belt'].includes(g.state) : false) || this.goods.some((g) => g.state === 'belt' || g.state === 'bagging') : this.phase === 'pay' ? this.coins.some((c) => c.state !== 'in') : !!(this.bag && this.bag.userData.free); }
+  // friends in the cosy corner are not drawn while the camera is at the counter
+  unseen() {
+    const w = innerWidth;
+    for (const o of [this.pip, this.penguin, ...this.friends.map((f) => f.g)]) {
+      const f = this.friends.find((q) => q.g === o);
+      if (f && (f.path || this.t0 < 0.5)) { o.visible = true; continue; }        // (all are drawn once behind the curtain, so nobody's first step stutters)
+      if (f && f.state === 'away') { o.visible = false; continue; }
+      _w.copy(o.position); _w.y += 1; const c = project(_w), r = screenRadius(_w, 2.2);
+      o.visible = c.x > -r && c.x < w + r;
+    }
+  }
+
+  // ================================================================ the end
+  onFinale() {
+    this.phase = 'end';
+    const f = this.friends[this.friends.length - 1]; f.leave();
+    console.log('SHOP longest wait ' + Math.round(this.gapMax * 1000) + 'ms');
+  }
+  creationView() { return { ...this.view.corner, dur: 1.5 }; }
+  creationObjects() { return this.friends.map((f) => f.g); }
+  onAdmirePoke(o) { const f = this.friends.find((q) => q.g === o); if (f) f.again(); }
+
+  // ================================================================ tools/autoplay.js
+  // Plays with a real hand: takes hold at the thing's place on the screen, drags, lets go.
+  autoStep(wrongFirst) {
+    if (this.held || this.autoing || !this.awake()) return;
+    if (this.phase === 'shop') {
+      const bad = wrongFirst && this.goods.find((g) => !g.want && g.state === 'shelf');
+      const g = bad || this.next();
+      if (g && (g.state === 'shelf' || g.state === 'wait')) this.autoDrag(g, () => project(V(0, GLASS + g.userData.hh, HAND_Z)), !bad);
+    } else if (this.phase === 'pay') {
+      const c = this.coins.find((q) => q.state === 'rail'); if (c) this.autoDrag(c, () => project(V(SLOT.x, SLOT.y + 0.3, SLOT.z)));
+    } else if (this.phase === 'give' && this.bag.userData.free) this.autoDrag(this.bag, () => project(this.friend.at(0, 0.95, 0.6)));
+  }
+  async autoDrag(o, to) {
+    this.autoing = true;
+    const a = project(o === this.bag ? V(o.position.x, o.position.y + 0.6, o.position.z) : o.position);
+    this.take(o, -1, a.x, a.y);
+    const h = this.held;
+    await this.s.anim(0.5, (e) => { if (this.held !== h) return; const b = to(); h.moved = true; h.vx = 0; h.px = a.x + (b.x - a.x) * e; h.py = a.y + (b.y - a.y) * e; this.follow(h); }, Ease.inOut);
+    if (this.held === h) this.letGo(false);
+    this.autoing = false;
+  }
 }
+function shuffleIn(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+void showGo; void photoOf;
