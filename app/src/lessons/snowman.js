@@ -1,6 +1,925 @@
-// Snow friends (snow island). Design: docs/design/ISLANDS.md. Placeholder until the game is built.
-import { Lesson } from '../engine/lesson.js';
+// Snow friends (Snow Island, design: docs/design/ISLANDS.md no. 6). Topics mt_NtJYlJdUe9 (measurable attributes: big,
+// middle, small), mt_KaF0SQvaiu (height: taller, shorter), mt_SrmHaJXKrX (ice and snow).
+//
+// Roll a snowball and watch it grow, sit it on the stack, then give the snowman a face and clothes: he wakes and does
+// what she does.
+//   Level 1  two snowmen, three rounds each: roll the big and the middle ball / roll his head and give him a face / clothes
+//   Level 2  three snowmen: stack three finished balls, big one first (the wrong one wobbles and rolls back) / dress him,
+//            choosing his scarf and his hat
+//   Level 3  a snow family: heads, eyes, noses, scarves and hats in three sizes, each to the one it fits (she sees why a
+//            wrong one doesn't: Daddy's hat drops over Baby's eyes)
+//
+// The gesture (this file, "her finger"): whatever she holds stays exactly under her fingertip, moved in the same frame as
+// the touch. A snowball rolls on the snow, turning by the distance it covers, presses a track and grows with every
+// centimetre; once big enough it can be lifted, and slides up and over the balls it touches (never through them). A touch
+// anywhere on the snow brings the ball to her finger, so a tap works too; a lifted finger never loses anything.
+// Nothing moves by itself to do her job: hints and demos are only the hand.
+//
+// Autoplay / QA hooks: autoStep(wrongFirst) drags a virtual finger through the same code; canTouch(); want().
+import * as T from '../three.js';
+import { Lesson, shuffle } from '../engine/lesson.js';
+import { makeScenery } from '../engine/scenery.js';
+import { THEMES } from '../engine/theme.js';
+import { camera, project, screenRadius } from '../engine/stage.js';
+import { input } from '../engine/input.js';
+import { cursor } from '../engine/cursor.js';
+import { sfx } from '../engine/audio.js';
+import { fx } from '../engine/fx.js';
+import { Ease } from '../engine/tween.js';
+import { blobShadow } from '../engine/toon.js';
+import { makeTracks, makePuffs, makeBubble, makeSled, DECK } from './snowman-snow.js';
+import { Snowman, makeBall, makePart } from './snowman-body.js';
+import { snd } from './snowman-sound.js';
+
+const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const LINE = -1.2;                       // the snowmen stand in a row here (z)
+const START_R = 0.36;                    // a new snowball
+const SINK = 0.95;                       // a ball sits this deep in the snow (its centre is 0.95 r up)
+const ROLL = [11, 8, 6];                 // how far she rolls the big, the middle and the small ball until it is ready
+const BACK = -2.6;                       // the snow she can roll on goes back to here (z); its front edge is the picture's (viewOf)
+const SLED_Z = 0.78;
+const STUCK_TAU = 0.05, FAR_TAU = 0.15;  // how quickly a ball touched off-centre / far away comes to her finger (s)
+
+const RED = 0xff5d68, BLUE = 0x4aa3e8, GREEN = 0x58b98a, YELLOW = 0xffc94a, PURPLE = 0xa981f0, PLUM = 0x4b4478, PINK = 0xff8fc0, ORANGE = 0xff9a3d;
+const FACE = [['eyeL'], ['eyeR'], ['nose']];
+// what each snowman may wear: [kind, model, colour]
+const L1 = [
+  { x: -1.75, things: [['armL'], ['scarf', 1, RED], ['hat', 2, BLUE], ['armR']] },
+  { x: 1.75, things: [['armL'], ['scarf', 3, PURPLE], ['hat', 1, PLUM], ['armR']] },
+];
+const L2 = [
+  { x: -3, things: [['hat', 2, RED], ['scarf', 1, BLUE], ['scarf', 3, YELLOW], ['hat', 3, YELLOW]] },
+  { x: 0, things: [['hat', 1, PLUM], ['scarf', 2, GREEN], ['scarf', 3, PINK], ['hat', 2, PURPLE]] },
+  { x: 3, things: [['hat', 3, ORANGE], ['scarf', 3, RED], ['scarf', 1, GREEN], ['hat', 2, BLUE]] },
+];
+const FAMILY = [['Daddy', 1, -2.75], ['Mummy', 0.8, 0.1], ['Baby', 0.6, 2.5]];
+const SIZE = ['Big', 'Middle', 'Little'];
+
 export default class SnowmanLesson extends Lesson {
-  promptText() { return 'Coming soon!'; }
-  autoStep() {} // called once a second by tools/autoplay.js: do the next right thing (autoStep(true) = try a wrong one first)
+  get totalRounds() { return this.level === 2 ? 5 : 6; }
+
+  // ================================================================ building the place
+  build() {
+    const lv = this.level;
+    // until the Snow Island scenery exists, play in the snowy meadow (delete with the placeholder)
+    if (!THEMES.snow) { this.root.remove(this.meadow); this.meadow = makeScenery('meadow', 2); this.root.add(this.meadow); }
+    this.clearStage();
+    this.finaleRain = lv === 0;
+    this.admireTime = 6;
+    this.tracks = makeTracks(lv); this.puffs = makePuffs(lv); this.root.add(this.tracks.mesh, this.puffs.mesh);
+    this.bubbles = [0, 1, 2].map(() => { const b = makeBubble(lv); this.root.add(b.mesh); return b; });
+    this.balls = []; this.items = []; this.men = [];
+    this.hold = null; this.sel = null; this.taught = new Set(); this.steps = []; this.step = null;
+    this.ptr = { x: innerWidth / 2, y: innerHeight / 2, t: -99 };
+    this.pip.scale.setScalar(0.62); this.pip.userData.baseScale = 0.62;
+    if (lv === 2) {
+      for (const [, k, x] of FAMILY) {
+        const m = this.addMan(k, x);
+        for (const i of [0, 1]) m.setBall(i, makeBall(lv));
+        for (const a of ['armL', 'armR']) m.fit(a, makePart(a));
+      }
+      this.pip.position.set(-5.2, 0, -2.6); this.pip.rotation.y = 0.5;
+    } else {
+      this.plan = lv === 0 ? L1 : L2;
+      for (const p of this.plan) this.addMan(1, p.x);
+      this.pip.position.set(lv === 0 ? 0 : -1.5, 0, -3.5); this.pip.rotation.y = 0;
+    }
+    this.sleds = [];
+    this.setView('roll', 0.01);
+    if (lv === 0) this.layStarters(this.men[0], true); else if (lv === 1) this.layBalls(this.men[0], true); else this.layHeads(true);
+    const cv = document.getElementById('c');
+    const on = (n, f) => { cv.addEventListener(n, f); this.offs.push(() => cv.removeEventListener(n, f)); };
+    on('pointerdown', (e) => this.onDown(e)); on('pointermove', (e) => this.onMove(e));
+    on('pointerup', (e) => this.onUp(e)); on('pointercancel', (e) => this.onUp(e)); on('lostpointercapture', (e) => this.onUp(e));
+    const rs = () => this.setView(this.viewName, 0.01);
+    window.addEventListener('resize', rs); this.offs.push(() => window.removeEventListener('resize', rs));
+    this.offs.push(() => cursor.setGrab(false));
+  }
+  // small scenery standing where she plays would poke up through the game: put it away
+  clearStage() {
+    const b = new T.Box3(), s = V(), w = THEMES.snow ? 6.4 : 11;
+    this.meadow.updateMatrixWorld(true);
+    for (const o of this.meadow.children) {
+      b.setFromObject(o); if (b.isEmpty()) continue;
+      b.getSize(s);
+      if (Math.max(s.x, s.z) < 7 && b.max.x > -w && b.min.x < w && b.max.z > -4.6 && b.min.z < 8 && b.min.y < 1.5) o.visible = false;
+    }
+  }
+  addMan(k, x) {
+    const m = new Snowman({ k, level: this.level, x, z: LINE });
+    this.root.add(m.g); this.men.push(m);
+    return m;
+  }
+
+  // ================================================================ the camera
+  // roll: the whole row and the snow in front · dress: one snowman, close · all: everybody, for the family and the photo
+  viewOf(name) {
+    const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), asp = camera.aspect;
+    // (closer while there is only one snowman to build)
+    if (name === 'roll') return this.level === 0 && !this.men[0].alive ? { pos: V(-0.25, 3.75, 9.3), look: V(-0.25, 1.3, 0) } : { pos: V(0, 4.1, 10.9), look: V(0, 1.35, 0) };
+    if (name.startsWith('dress')) {
+      const m = this.men[+name.slice(5)];
+      return { pos: V(m.g.position.x * 0.94, 3.5, 8.0), look: V(m.g.position.x, 2.12, LINE) };
+    }
+    const xs = this.men.map((m) => [m.g.position.x - m.R[0] - 0.75 * m.pk, m.g.position.x + m.R[0] + 0.75 * m.pk]);
+    const a = Math.min(...xs.map((q) => q[0])), b = Math.max(...xs.map((q) => q[1])), mid = (a + b) / 2;
+    const family = name === 'family';
+    const d = Math.max((b - a) / (2 * tan * asp * 0.93), (this.men[0].h + (family ? 1.15 : 0.7)) / (2 * tan * 0.8));
+    return family ? { pos: V(mid, 3.6, LINE + d), look: V(mid, 1.95, LINE) } : { pos: V(mid, 2.9, LINE + d), look: V(mid, 1.95, LINE) };
+  }
+  setView(name, dur = 0.9) {
+    this.viewName = name;
+    const v = this.viewOf(name), dz = v.pos.z - v.look.z, dy = v.pos.y - v.look.y;
+    this.front = v.pos.z - v.pos.y / Math.tan(Math.atan2(dy, dz) + T.MathUtils.degToRad(camera.fov * 0.41));     // a ball here still shows whole
+    return this.glideCamera(v.pos, v.look, dur);
+  }
+
+  // ================================================================ the rounds
+  startRound(r) {
+    this.payoffP = null;
+    if (this.level === 0) {
+      const m = this.men[r / 3 | 0], q = r % 3;
+      if (q === 0) this.steps = [{ do: 'roll', m, i: 0 }, { do: 'roll', m, i: 1 }];
+      else if (q === 1) this.steps = [{ do: 'roll', m, i: 2 }, { do: 'dress', m, things: FACE }];
+      else this.steps = [{ do: 'dress', m, things: this.plan[r / 3 | 0].things }];
+    } else if (this.level === 1) {
+      const m = this.men[r / 2 | 0];
+      this.steps = r % 2 === 0 ? [{ do: 'stack', m }] : [{ do: 'dress', m, things: [['armL'], ...FACE, ['armR']] }, { do: 'dress', m, things: this.plan[r / 2 | 0].things }];
+    } else this.steps = [[{ do: 'heads' }], ...['eye', 'nose', 'scarf', 'hat'].map((kind) => [{ do: 'family', kind }])][r];
+    this.nextStep();
+  }
+  nextStep() {
+    const s = this.step = this.steps.shift();
+    this.sel = null; this.idle = 0; this.ladder = 0;
+    this.stepT = performance.now();
+    if (s.do === 'roll') {
+      this.setView('roll');
+      if (!this.balls.length) this.layStarters(s.m);
+      this.ask(s.i === 0 ? 'Roll the snowball!' : s.i === 1 ? 'Roll another one!' : 'Now roll his head!');
+      this.teach('roll');
+    } else if (s.do === 'stack') {
+      this.setView('roll');
+      if (!this.balls.length) this.layBalls(s.m);
+      this.askStack();
+      this.teach('stack');
+    } else if (s.do === 'heads') {
+      this.askFamily(); this.teach('stack');
+    } else if (s.do === 'dress') {
+      this.setView('dress' + this.men.indexOf(s.m));
+      const face = s.things.some((t) => t[0] === 'nose');
+      this.bringSled(s.m.g.position.x, s.things.map(([key, look, tint]) => ({ key, look, tint, k: 1 })), face ? 1 : 1.18);
+      this.ask(face ? 'Put on his face!' : 'Now dress him up!');
+      this.teach('dress');
+    } else {
+      this.setView('family');
+      const n = s.kind === 'eye' ? [0, 1, 2, 0, 1, 2] : shuffle([0, 1, 2]);
+      const look = { hat: 2, scarf: 1 }[s.kind], tint = { hat: [BLUE, PURPLE, YELLOW], scarf: [RED, ORANGE, GREEN] }[s.kind];
+      this.bringSled(-0.1, n.map((i, j) => ({ key: s.kind === 'eye' ? (j < 3 ? 'eyeL' : 'eyeR') : s.kind, look, tint: tint && tint[i], k: FAMILY[i][1], own: i, any: s.kind === 'eye' })), 1.25);
+      this.askFamily(); this.teach('dress');
+    }
+  }
+  async stepDone(line = '') {
+    if (this.steps.length) { this.nextStep(); return; }
+    const s = this.step;
+    this.step = null;
+    for (const b of this.bubbles) b.show(false);
+    this.endTime = performance.now();
+    if (s.do === 'dress' || s.do === 'family') this.sledAway();
+    // the finished work is what she looks at; whoever is awake keeps answering her finger all the while
+    this.success(s.m ? s.m.slot(1) : V(0, 2, LINE), line, { still: 0.15 });
+  }
+  async afterSuccess() {
+    if (this.round >= this.totalRounds) return;
+    this.tracks.soften(1.4);
+    // the next snowballs come up out of the snow while the camera is still turning to them
+    if (this.level === 0 && this.round === 3) { this.setView('roll'); this.layStarters(this.men[1]); }
+    if (this.level === 1 && this.round % 2 === 0) { this.setView('roll'); this.layBalls(this.men[this.round / 2]); }
+  }
+  ask(line) { this.line = line; this.say(line); }
+  promptText() { return this.line || ''; }
+  askStack() { const n = this.step.m.next(); this.ask(['Big one first!', 'Now the middle one!', 'Now the small one!'][n]); }
+  familyKind() { return this.step.do === 'heads' ? 'head' : this.step.kind; }
+  familyNext() { const k = this.familyKind(); return this.men.findIndex((m) => (k === 'head' ? !m.balls[2] : m.wants(k))); }
+  askFamily() {
+    const k = this.familyKind();
+    if (k === 'eye') { this.ask('Give them all eyes!'); return; }
+    const i = this.familyNext();
+    if (i >= 0) this.ask(`${SIZE[i]} ${k} for ${FAMILY[i][0]}!`);
+  }
+
+  // ================================================================ snowballs
+  newBall(r, x, z, now) {
+    const b = { o: makeBall(this.level), r, home: V(x, r * SINK, z), grown: false, state: 'rest', v: V(), roll: 0, wob: 0, rise: now ? 1 : 0 };
+    b.o.position.copy(b.home); b.o.scale.setScalar(now ? r : 0.001);
+    b.o.quaternion.setFromEuler(new T.Euler(Math.random() * 6, Math.random() * 6, 0));
+    this.root.add(b.o); this.balls.push(b);
+    if (!now) {      // it swells up out of the snow, pushing crumbs aside
+      const d = 0.08 * this.balls.length;
+      this.s.wait(d).then(() => { this.puffs.burst(x, 0.05, z, 7, { ring: r * 0.8, size: 0.06, speed: 0.7, up: 1.2 }); return this.s.anim(0.38, (e) => { b.rise = e; b.o.scale.setScalar(Math.max(0.001, b.r * e)); }, Ease.back); }).then(() => { b.rise = 1; b.o.scale.setScalar(b.r); });
+    }
+    return b;
+  }
+  layStarters(m, now) {
+    const s = m.g.position.x > 0 ? -1 : 1;
+    [[1.0, 2.0], [3.2, 1.9], [2.2, 2.7]].forEach(([x, z]) => this.newBall(START_R, x * s, z, now));
+  }
+  // Level 2: three finished balls in front of the row, clear of the place where he will stand
+  layBalls(m, now) {
+    const x = m.g.position.x, R = m.R;
+    let at;
+    if (Math.abs(x) < 1) { const s = Math.random() < 0.5 ? -1 : 1; at = Math.random() < 0.5 ? [2.75 * s, -1.95 * s, -3.45 * s] : [2.75 * s, -3.3 * s, -1.75 * s]; }
+    else {
+      const order = shuffle([0, 1, 2]), s = x < 0 ? 1 : -1, w = R.reduce((a, r) => a + 2 * r, 0) + 0.7;
+      let c = 1.15 - w / 2; at = [];
+      for (const i of order) { at[i] = (c + R[i]) * s; c += 2 * R[i] + 0.35; }
+    }
+    R.forEach((r, i) => { const b = this.newBall(r, at[i], 2.0, now); b.i = i; b.grown = true; });
+  }
+  layHeads(now) {
+    const xs = shuffle([-2.1, 0.1, 2.2]);
+    this.men.forEach((m, j) => { const b = this.newBall(m.R[2], xs[j], 1.9, now); b.own = j; b.i = 2; b.grown = true; });
+  }
+  // put a ball somewhere: it turns by the way it went, and presses the snow if it lies on it
+  moveBall(b, p) {
+    const o = b.o, dx = p.x - o.position.x, dz = p.z - o.position.z, d = Math.hypot(dx, dz);
+    const ground = p.y < b.r * SINK + 0.02 && o.position.y < b.r * SINK + 0.05;
+    if (d > 1e-5) {
+      _ax.set(dz / d, 0, -dx / d);
+      o.quaternion.premultiply(_q.setFromAxisAngle(_ax, (d / b.r) * (ground ? 1 : 0.7)));
+      if (ground) {
+        this.tracks.press(o.position.x, o.position.z, p.x, p.z, b.r * 0.55);
+        b.roll += d;
+        if (b.roll > 0.42 + 0.2 * b.r) { b.roll = 0; snd.roll(b.speed || 3, b.r); this.puffs.burst(p.x - dx / d * b.r * 0.5, 0.06, p.z + b.r * 0.35, 2, { ring: b.r * 0.5, size: 0.045 + 0.03 * b.r, speed: 0.7, up: 1.1 }); }
+      }
+    }
+    o.position.copy(p);
+    return ground ? d : 0;
+  }
+  // the size it should grow to: whatever he needs next
+  goalR() { const s = this.step; return s && s.do === 'roll' ? s.m.R[s.i] : 0; }
+  grow(b, d) {
+    if (b.grown || d <= 0 || !this.step || this.step.do !== 'roll') return;
+    const to = this.goalR();
+    b.r = Math.min(to, b.r + (d * (to - START_R)) / ROLL[this.step.i]);
+    b.o.scale.setScalar(b.r);
+    if (b.r < to - 1e-4) return;
+    b.grown = true; b.i = this.step.i;
+    this.idle = 0; this.ladder = 0;
+    snd.ready();
+    b.pulse = 0;
+    if (this.hold && this.hold.b === b) this.hold.fresh = true;     // from now on she can lift it: no jump on the way
+    this.ask(this.step.i === 0 ? 'Put it here!' : 'Put it on top!');
+    this.teach('stack');
+  }
+
+  // ---------------------------------------------------------------- where a ball is, for a finger at (x, y)
+  ray(x, y) {
+    const t = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+    _d.set(((x / innerWidth) * 2 - 1) * t * camera.aspect, (1 - (y / innerHeight) * 2) * t, -1).applyQuaternion(camera.quaternion).normalize();
+    return _d;
+  }
+  // how far left and right a ball may go and still be wholly in the picture
+  halfW(z, r) { _a.set(0, r, z).applyMatrix4(camera.matrixWorldInverse); return Math.max(0.5, -_a.z * Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * camera.aspect - r * 1.08); }
+  onGround(b, x, y, out) {
+    const d = this.ray(x, y), h = b.r * SINK, back = this.men.some((m) => m.balls[0]) ? LINE : BACK, o = camera.position;
+    let t = d.y < -0.02 ? (h - o.y) / d.y : 1e3;
+    t = Math.min(t, (back - o.z) / d.z);
+    out.copy(d).multiplyScalar(t).add(o); out.y = h;
+    return this.keepIn(b, out);
+  }
+  keepIn(b, p) {
+    p.z = clamp(p.z, BACK, this.front - b.r * 0.35);
+    // round the front of whoever stands there
+    for (const m of this.men) {
+      if (!m.balls[0]) continue;
+      const need = 2 * Math.sqrt(m.R[0] * b.r) + 0.05, dx = p.x - m.g.position.x;
+      if (Math.abs(dx) < need) p.z = Math.max(p.z, LINE + Math.sqrt(need * need - dx * dx));
+    }
+    const w = this.halfW(p.z, b.r);
+    p.x = clamp(p.x, camera.position.x - w, camera.position.x + w);
+    return p;
+  }
+  // A finished ball: along her line of sight as far as it goes, until it meets the snow, the row's own upright plane, or
+  // one of the snowmen's balls. So it is always under her finger, and it climbs over what it touches.
+  inHand(b, x, y, out) {
+    const mx = screenRadius(b.o.position, b.r) * 1.02;
+    x = clamp(x, mx, innerWidth - mx); y = clamp(y, mx * 0.6, innerHeight - mx * 0.8);
+    const d = this.ray(x, y), o = camera.position, h = b.r * SINK;
+    let t = (LINE - o.z) / d.z;
+    if (d.y < -0.01) t = Math.min(t, (h - o.y) / d.y);
+    for (const m of this.men) for (let i = 0; i < 3; i++) {
+      if (!m.balls[i]) continue;
+      m.slot(i, _c); _c.sub(o);
+      const R = m.R[i] + b.r * 0.985, p = _c.dot(d), q = _c.lengthSq() - p * p;
+      if (q < R * R) t = Math.min(t, p - Math.sqrt(R * R - q));
+    }
+    const H = this.hold;
+    if (H && H.b === b) { H.t = H.t === undefined || H.t < 0 ? t : H.t + (t - H.t) * Math.min(1, 0.45 + (t < H.t ? 0.3 : 0)); t = H.t; }
+    out.copy(d).multiplyScalar(t).add(o);
+    if (out.y < h) out.y = h;
+    return out;
+  }
+
+  // ================================================================ her finger
+  playing() { return !this.dead && !!this.step && !this.busy; }
+  canTouch() { return this.playing() && (this.hold || (this.step.do === 'roll' || this.step.do === 'stack' || this.step.do === 'heads' ? this.balls.some((b) => b.rise > 0.4 && b.state === 'rest') : this.items.some((i) => i.ready && i.state === 'rest'))); }
+  // what a touch at (x, y) would pick up
+  grabAt(x, y) {
+    if (!this.playing()) return null;
+    const near = Math.min(innerWidth, innerHeight), S = this.step;
+    let best = null, bd = 1;
+    const list = S.do === 'roll' || S.do === 'stack' || S.do === 'heads' ? this.balls : this.items;
+    for (const q of list) {
+      if (q.state !== 'rest' || q.rise < 0.35 || q.ready === false) continue;
+      const c = q.o.getWorldPosition(_a), r = q.key ? screenRadius(c, q.size) + near * 0.045 : screenRadius(c, q.r) + near * 0.05;
+      const p = project(q.key ? q.centre(_a) : c), d = Math.hypot(p.x - x, p.y - y) / Math.max(r, near * 0.085);
+      if (d < bd) { bd = d; best = q; }
+    }
+    if (S.do === 'roll') {        // one ball at a time: a touch anywhere on the snow brings the one she is making
+      const mine = this.balls.find((b) => b.state === 'rest' && (b.grown || b.r > START_R + 0.05));
+      if (mine) best = mine;
+      else if (!best && this.balls.length) best = this.balls.filter((b) => b.state === 'rest' && b.rise > 0.35).sort((a, b) => this.far(a, x, y) - this.far(b, x, y))[0] || null;
+      if (best && y < innerHeight * 0.3 && this.far(best, x, y) > near * 0.2 && !(best.grown)) return null;     // (the sky is not snow)
+    }
+    // something she tapped before follows her next touch (tap the hat, tap his head)
+    if (!best && this.sel && this.sel.state === 'rest') best = this.sel;
+    return best;
+  }
+  far(b, x, y) { const p = project(b.o.position); return Math.hypot(p.x - x, p.y - y); }
+
+  onDown(e) {
+    if (this.hold || this.ghost || (e.width || 0) > 70 || (e.height || 0) > 70) return;
+    this.down(e.clientX, e.clientY, e.pointerId);
+  }
+  onMove(e) {
+    if (e.buttons || e.pointerType === 'mouse') { this.ptr.x = e.clientX; this.ptr.y = e.clientY; this.ptr.t = this.clock || 0; }
+    const H = this.hold;
+    if (!H) { if (e.pointerType === 'mouse') cursor.setOver(!!this.grabAt(e.clientX, e.clientY)); return; }
+    if (e.pointerId !== H.id) return;
+    const all = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    if (all.length > 1 && H.b && !H.b.grown) for (const q of all) this.move(q.clientX, q.clientY); // (a fast curve keeps its shape in the snow)
+    this.move(e.clientX, e.clientY);
+  }
+  onUp(e) { if (this.hold && e.pointerId === this.hold.id) this.up(e.type === 'pointercancel' || e.type === 'lostpointercapture'); }
+
+  down(x, y, id = 1) {
+    const q = this.grabAt(x, y);
+    this.ptr.x = x; this.ptr.y = y; this.ptr.t = this.clock || 0;
+    if (!q) return false;
+    this.idle = 0; this.ladder = 0; this.clearHints();
+    const H = this.hold = { id, x, y, x0: x, y0: y, t0: performance.now(), moved: false, q };
+    cursor.setGrab(true);
+    if (q.key) {
+      H.i = q; q.state = 'held'; this.sel = null;
+      snd.lift();
+      q.grabFrom(this.root);
+      H.off = V().copy(q.o.position).sub(this.partAt(q, x, y, _p)); H.tau = H.off.length() > 1.2 ? 0.13 : 0.06;
+      this.markSpots(q);
+    } else {
+      H.b = q; q.state = 'held'; q.v.set(0, 0, 0); q.speed = 0;
+      const P = q.grown ? this.inHand(q, x, y, _p) : this.onGround(q, x, y, _p);
+      H.off = V().copy(q.o.position).sub(P); H.tau = H.off.length() > q.r * 1.6 ? FAR_TAU : STUCK_TAU;
+      if (q.grown) { snd.lift(); this.markSlots(); }
+    }
+    return true;
+  }
+  move(x, y) {
+    const H = this.hold;
+    if (Math.hypot(x - H.x0, y - H.y0) > 10) H.moved = true;
+    H.x = x; H.y = y;
+    this.follow(0);
+  }
+  follow(dt) {
+    const H = this.hold;
+    if (H.i) { this.followPart(H, dt); return; }
+    const b = H.b;
+    if (H.fresh) {                 // it has just grown big enough: carry on from exactly where it is
+      H.fresh = false; H.t = undefined;
+      this.inHand(b, H.x, H.y, _p); H.off.copy(b.o.position).sub(_p); H.tau = 0.09;
+      this.markSlots();
+    }
+    if (dt) H.off.multiplyScalar(Math.exp(-dt / H.tau));
+    if (b.grown) this.inHand(b, H.x, H.y, _p); else this.onGround(b, H.x, H.y, _p);
+    _p.add(H.off);
+    if (b.grown) { if (_p.y < b.r * SINK) _p.y = b.r * SINK; this.pushOut(b, _p); } else this.keepIn(b, _p);
+    const was = _w.copy(b.o.position), d = this.moveBall(b, _p);
+    H.gone = (H.gone || 0) + d;
+    this.grow(b, d);
+    if (!b.grown) this.shove(b);
+    if (dt) {
+      _w.subVectors(b.o.position, H.last || was).divideScalar(dt); H.last = (H.last || V()).copy(b.o.position);
+      b.v.lerp(_w, Math.min(1, dt * 14)); b.speed = b.v.length();
+    }
+  }
+  // out of any ball it has slid into (only ever a hair)
+  pushOut(b, p) {
+    for (const m of this.men) for (let i = 0; i < 3; i++) {
+      if (!m.balls[i]) continue;
+      m.slot(i, _c); const R = m.R[i] + b.r * 0.985; _c.subVectors(p, _c); const d = _c.length();
+      if (d < R && d > 1e-4) p.addScaledVector(_c, (R - d) / d);
+    }
+  }
+  // other snowballs in the way are nudged along, rolling
+  shove(b) {
+    for (const o of this.balls) {
+      if (o === b || o.state !== 'rest') continue;
+      const need = 2 * Math.sqrt(o.r * b.r) + 0.01;
+      let dx = o.o.position.x - b.o.position.x, dz = o.o.position.z - b.o.position.z, d = Math.hypot(dx, dz);
+      if (d >= need) continue;
+      if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
+      for (let n = 0; n < 6; n++) {        // against the edge of the picture it slips round
+        const a = (n % 2 ? -1 : 1) * Math.ceil(n / 2) * 0.55, c = Math.cos(a), s = Math.sin(a);
+        _g.set(b.o.position.x + (dx * c - dz * s) / d * need, o.r * SINK, b.o.position.z + (dx * s + dz * c) / d * need);
+        const x = _g.x, z = _g.z; this.keepIn(o, _g);
+        if (Math.hypot(x - _g.x, z - _g.z) < 0.02 || n === 5) break;
+      }
+      o.speed = 2; this.moveBall(o, _g);
+      o.v.set(dx / d, 0, dz / d).multiplyScalar(Math.min(1.6, (b.speed || 0) * 0.3));
+    }
+  }
+
+  up(cancel = false) {
+    const H = this.hold;
+    this.hold = null; cursor.setGrab(false);
+    this.idle = 0;
+    if (H.i) { this.dropPart(H, cancel); return; }
+    const b = H.b;
+    b.state = 'rest';
+    if (b.grown) { this.dropBall(b, H); return; }
+    b.pull = H.off.length() > 0.05 ? { x: H.x, y: H.y, off: H.off, tau: H.tau } : null;     // a tap: it still rolls to where she touched
+    b.v.clampLength(0, 4.5); b.v.y = 0;
+  }
+
+  // ---------------------------------------------------------------- a finished ball let go
+  slots() {            // the places it could go: [snowman, which ball]
+    const S = this.step;
+    if (S.do === 'heads') return this.men.filter((m) => !m.balls[2]).map((m) => [m, 2]);
+    return S.m ? [[S.m, S.m.next()]] : [];
+  }
+  markSlots() {
+    this.slots().forEach(([m, i], j) => this.bubbles[j].show(true, m.slot(i, _a), m.R[i] * 0.99));
+  }
+  hideMarks() { for (const b of this.bubbles) b.show(false); }
+  dropBall(b, H) {
+    let to = null, bd = 1;
+    const pos = H.tau === FAR_TAU ? null : project(b.o.position);
+    for (const [m, i] of this.slots()) {
+      const c = m.slot(i, _a), p = project(c), r = Math.max(screenRadius(c, m.R[i]) * 1.35, Math.min(innerWidth, innerHeight) * 0.17);
+      const d = Math.min(Math.hypot(p.x - H.x, p.y - H.y), pos ? Math.hypot(p.x - pos.x, p.y - pos.y) : 1e9) / r;
+      if (d < bd) { bd = d; to = [m, i]; }
+      // resting anywhere on the pile counts too
+      else if (i > 0 && !to && Math.abs(b.o.position.x - m.g.position.x) < m.R[i - 1] + b.r * 0.6 && b.o.position.y > m.R[0] * 1.3) to = [m, i];
+    }
+    if (to) { this.sitBall(b, to[0], to[1]); return; }
+    if (b.o.position.y > b.r * SINK + 0.05) this.fallBall(b);
+    else {
+      if (H.off.length() > 0.05) b.pull = { x: H.x, y: H.y, off: H.off, tau: H.tau };
+      b.v.clampLength(0, 3); b.v.y = 0;
+    }
+    if (this.step.do !== 'roll') this.hideMarks();
+  }
+  async sitBall(b, m, i) {
+    const right = this.step.do === 'heads' ? b.own === this.men.indexOf(m) : b.i === i;
+    b.state = 'busy'; b.pull = null;
+    const from = b.o.position.clone(), q0 = b.o.quaternion.clone(), to = m.slot(i, V());
+    // a ball that is too big or too small sits on top, not in his place
+    if (!right && i > 0) { m.slot(i - 1, _c); const lo = m.R[i - 1]; to.y = _c.y + Math.sqrt(Math.max(0.01, (lo + b.r) ** 2 * 0.86)); }
+    if (!right && i === 0) to.y = b.r * SINK;
+    const up = Math.max(0, 0.3 - (from.y - to.y)) * (i ? 1 : 0.2), dur = clamp(0.2 + from.distanceTo(to) * 0.07, 0.22, 0.42);
+    const Q = right ? _qi : q0;
+    this.hideMarks();
+    await this.s.anim(dur, (_, p) => {
+      const e = p * p * (3 - 2 * p), f = p * p;
+      b.o.position.set(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * f + Math.sin(p * Math.PI) * up, from.z + (to.z - from.z) * e);
+      b.o.quaternion.slerpQuaternions(q0, Q, e);
+    });
+    snd.pomf(b.r);
+    this.puffs.burst(to.x, i ? to.y - b.r * 0.75 : 0.06, to.z + b.r * 0.3, i ? 12 : 18, { ring: b.r * 0.75, size: 0.075, speed: 1.3, up: 1.3 });
+    if (right) this.ballSits(b, m, i); else this.ballSaysNo(b, m, i);
+  }
+  ballSits(b, m, i) {
+    this.balls.splice(this.balls.indexOf(b), 1);
+    m.setBall(i, b.o);
+    b.state = 'gone';
+    m.bump(2.1);
+    if (i > 0) m.nod[1] += 0.5;
+    const S = this.step;
+    if (S.do === 'heads') {
+      if (this.familyNext() < 0) this.stepDone('Tall, middle, short!'); else this.askFamily();
+      return;
+    }
+    if (S.do === 'roll') { this.stepDone(i === 0 ? '' : i === 1 ? 'He is getting taller!' : ''); return; }
+    if (m.next() < 0) this.stepDone('Big, middle, small!');
+    else { this.askStack(); this.errorlessOn = false; }
+  }
+  // the wrong one: it wobbles there, everyone can see it doesn't fit, and it rolls home
+  async ballSaysNo(b, m, i) {
+    const want = m.R[i];
+    if (this.step.do === 'heads') this.wrong(b.r > want ? 'Too big!' : 'Too small!');
+    else this.wrong(['Big one first!', 'The middle one!', 'The small one!'][i], true);
+    m.bump(1.0);
+    const p0 = b.o.position.clone(), q0 = b.o.quaternion.clone();
+    sfx.nope();
+    await this.s.anim(0.62, (_, p) => {
+      const a = Math.sin(p * Math.PI * 4) * 0.2 * (1 - p * 0.4);
+      b.o.quaternion.copy(q0).premultiply(_q.setFromAxisAngle(_z, a)); b.o.position.x = p0.x - a * b.r * 0.55;
+    });
+    await this.goHome(b);
+  }
+  // over the front and down onto the snow, then rolling to where it lay
+  async goHome(b) {
+    const from = b.o.position.clone(), to = this.freeHome(b), high = from.y > b.r * 1.3, dur = high ? 0.85 : 0.7, p = V();
+    await this.s.anim(dur, (_, k) => {
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      p.lerpVectors(from, to, e);
+      const f = Math.min(1, k / 0.72);
+      p.y = high ? Math.max(b.r * SINK, from.y + (to.y - from.y) * f * f + Math.sin(Math.min(1, f) * Math.PI) * 0.35) : b.r * SINK;
+      b.speed = 3;
+      this.moveBall(b, p);
+    });
+    b.state = 'rest';
+  }
+  freeHome(b) {        // its old place, unless another ball has rolled there
+    const p = b.home.clone(); p.y = b.r * SINK;
+    for (let n = 0; n < 12; n++) {
+      const o = this.balls.find((q) => q !== b && Math.hypot(q.o.position.x - p.x, q.o.position.z - p.z) < 2 * Math.sqrt(q.r * b.r));
+      if (!o) break;
+      p.x += (p.x >= o.o.position.x ? 0.4 : -0.4) * (n > 5 ? -1 : 1); this.keepIn(b, p);
+    }
+    return p;
+  }
+  async fallBall(b) {
+    b.state = 'busy';
+    const p = b.o.position.clone(), to = this.keepIn(b, p.clone()); to.y = b.r * SINK;
+    for (const o of this.balls) if (o !== b && o.state === 'rest') { const need = 2 * Math.sqrt(o.r * b.r); const d = to.x - o.o.position.x; if (Math.abs(d) < need && Math.abs(to.z - o.o.position.z) < need) to.x = o.o.position.x + (d < 0 ? -1 : 1) * need; }
+    const from = p.clone();
+    await this.s.anim(clamp(Math.sqrt((from.y - to.y) / 6), 0.14, 0.5), (_, k) => { p.set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k * k, from.z + (to.z - from.z) * k); this.moveBall(b, p); });
+    this.moveBall(b, to);
+    snd.pomf(b.r * 0.8); this.puffs.burst(to.x, 0.05, to.z + b.r * 0.4, 9, { ring: b.r * 0.7, size: 0.06, speed: 1, up: 1.1 });
+    b.v.set(0, 0, 0); b.state = 'rest';
+  }
+
+  // ================================================================ the sledge and what lies on it
+  bringSled(x, list, size) {
+    this.sledAway();
+    const g = new T.Group(), sled = makeSled(size), sh = blobShadow(1);
+    sh.scale.set(1.75 * size, 0.62 * size, 1); g.add(sh); if (sled) g.add(sled);
+    this.root.add(g);
+    const S = { g, items: [] }, top = DECK * size, n = list.length;
+    this.sleds.push(S);
+    // widths, so that nothing on the deck touches its neighbour
+    const wide = { eyeL: 0.36, eyeR: 0.36, nose: 0.75, armL: 0.72, armR: 0.72, scarf: 1.06, hat: 1.24 };
+    const W = list.map((t) => wide[t.key] * (0.25 + 0.75 * t.k)), room = 3.36 * size, sum = W.reduce((a, b) => a + b, 0), gap = Math.min(0.42, (room - sum) / Math.max(1, n - 1));
+    let c = -(sum + gap * (n - 1)) / 2;
+    list.forEach((t, j) => {
+      const it = this.newItem(t, S);
+      it.lie(c + W[j] / 2, top, W[j]);
+      c += W[j] + gap;
+    });
+    // it glides in along its runners from the left of the picture, front first
+    const x0 = x - this.halfW(SLED_Z, 0) - 2.2 * size, puffs = this.puffs;
+    g.position.set(x0, 0, SLED_Z);
+    this.s.anim(0.75, (e, p) => {
+      g.position.x = x0 + (x - x0) * e;
+      for (const it of S.items) if (it.state === 'rest') it.o.rotation.z = it.rz - 0.1 * Math.sin(p * Math.PI) * (1 - p);
+      if (p > 0.55) for (const it of S.items) it.ready = true;
+      if (p < 0.6 && Math.random() < 0.3) puffs.burst(g.position.x + 1.6 * size, 0.05, SLED_Z + 0.4 * size, 1, { ring: 0.1, size: 0.05, speed: 0.5, up: 0.9 });
+    }, Ease.out).then(() => { for (const it of S.items) { it.ready = true; if (it.state === 'rest') it.o.rotation.z = it.rz; } });
+    snd.roll(5, 0.6);
+    this.items = S.items;
+  }
+  // The empty sledge goes on its way to the right, with whatever she didn't choose
+  sledAway() {
+    for (const S of this.sleds.splice(0)) {
+      const x0 = S.g.position.x, far = camera.position.x + this.halfW(SLED_Z, 0) + 3.2 - x0;
+      this.s.anim(0.8, (e) => { S.g.position.x = x0 + far * e; }, Ease.in).then(() => { this.root.remove(S.g); });
+    }
+    this.items = [];
+  }
+  newItem({ key, look, tint, k, own, any }, S) {
+    const o = makePart(key, { look, tint }), pk = (this.men[own ?? 0].R[2] / 0.5);
+    const it = {
+      key, o, own, any, state: 'rest', ready: false, pk, rz: 0, S,
+      worn: pk * (key.startsWith('eye') ? 1.28 : 1),
+      // how it lies on the deck (x = middle of its place there)
+      lie(x, top, w) {
+        const s = pk;
+        if (key.startsWith('eye')) { it.s = s * 2.05; it.p = V(x, top + 0.083 * it.s, 0.2); it.r = [-0.15, 0, 0]; it.size = 0.16; }
+        else if (key === 'nose') { it.s = s * 1.42; it.p = V(x - w * 0.36, top + 0.1 * it.s, 0.16); it.r = [0, Math.PI / 2 - 0.35, 0]; it.size = 0.34 * k + 0.1; it.mid = [0, 0, 0.24]; }
+        else if (key.startsWith('arm')) { const d = key === 'armL' ? -1 : 1; it.s = s * 0.92; it.p = V(x - d * w * 0.42, top + 0.09, 0.1); it.r = [-0.62, 0, d * 0.34]; it.size = 0.46; it.mid = [d * 0.4, 0.2, 0]; }
+        else if (key === 'scarf') { it.s = s * 0.9; it.p = V(x, top + 0.115 * it.s, 0.13); it.r = [0, 0, 0]; it.size = 0.5 * k + 0.08; it.mid = [0, -0.1, 0.3]; }
+        else { it.s = s * 0.9; it.p = V(x, top + 0.012, 0.02); it.r = [0, 0, 0]; it.size = 0.52 * k + 0.08; it.mid = [0, 0.32, 0]; }
+        it.rz = it.r[2];
+        S.g.add(o); it.settle();
+      },
+      settle() { o.position.copy(it.p); o.rotation.set(...it.r); o.scale.setScalar(it.s); },
+      centre(out) { const m = it.mid || [0, 0, 0]; return o.localToWorld(out.set(...m)); },
+      grabFrom(root) {
+        o.updateWorldMatrix(true, false);
+        it.q0 = o.getWorldQuaternion(new T.Quaternion());
+        root.attach(o); it.carry = 0;
+      },
+    };
+    S.items.push(it);
+    return it;
+  }
+  // Where a part is for a finger at (x, y): on a slope from the sledge up to his face, so it is under her finger all the
+  // way and never passes through his tummy. It rides a little above the fingertip, so she can see it.
+  partAt(it, x, y, out) {
+    const s = Math.min(innerWidth, innerHeight), pad = s * 0.05;
+    x = clamp(x, pad, innerWidth - pad); y = clamp(y - s * 0.045, pad, innerHeight - pad);
+    const d = this.ray(x, y), o = camera.position;
+    // the plane through (y 0.55, z SLED_Z + 0.25) and (y 3.4, z LINE + 1.05), level in x
+    const y0 = 0.55, z0 = SLED_Z + 0.3, ty = 2.85, tz = LINE + 1.05 - z0, ny = -tz, nz = ty;
+    const t = ((y0 - o.y) * ny + (z0 - o.z) * nz) / (d.y * ny + d.z * nz);
+    out.copy(d).multiplyScalar(t).add(o);
+    const m = it.mid || [0, 0, 0];
+    out.x -= m[0] * it.worn; out.y -= m[1] * it.worn;
+    return out;
+  }
+  followPart(H, dt) {
+    const it = H.i, o = it.o;
+    if (dt) { H.off.multiplyScalar(Math.exp(-dt / H.tau)); it.carry = Math.min(1, it.carry + dt / 0.18); }
+    this.partAt(it, H.x, H.y, _p).add(H.off);
+    if (dt) { const vx = (_p.x - (H.px ?? _p.x)) / dt; H.px = _p.x; H.lean = (H.lean || 0) + (clamp(-vx * 0.035, -0.3, 0.3) - (H.lean || 0)) * Math.min(1, dt * 9); }
+    o.position.copy(_p);
+    // upright and at its true size in her hand, leaning a touch into the move
+    const near = this.nearestMan(it, H.x), e = it.carry * it.carry * (3 - 2 * it.carry);
+    const a = near.place(it.key);
+    _qb.setFromEuler(_e.set(...a.r));
+    o.quaternion.slerpQuaternions(it.q0, _qb, e).premultiply(_q.setFromAxisAngle(_z, H.lean || 0));
+    o.scale.setScalar(it.s + (it.worn * (it.key.startsWith('eye') ? 1.25 : 1.04) - it.s) * e);
+  }
+  nearestMan(it, x) {
+    if (this.step?.m) return this.step.m;
+    let best = this.men[0], bd = 1e9;
+    for (const m of this.men) { const d = Math.abs(project(_g.copy(m.g.position)).x - x); if (d < bd) { bd = d; best = m; } }
+    return best;
+  }
+  // which of his places this part would take: an eye goes to the empty eye nearest her finger
+  keyFor(it, m, x) {
+    if (!it.key.startsWith('eye')) return m.wants(it.key) ? it.key : null;
+    const open = ['eyeL', 'eyeR'].filter((k) => m.wants(k));
+    if (open.length < 2) return open[0] || null;
+    return x < project(m.slot(2, _g)).x ? 'eyeL' : 'eyeR';
+  }
+  markSpots(it) {
+    const list = this.step.m ? [this.step.m] : this.men;
+    let j = 0;
+    const r = { eyeL: 0.13, eyeR: 0.13, nose: 0.14, armL: 0.15, armR: 0.15, scarf: 0.3, hat: 0.36 }[it.key];
+    for (const m of list) {
+      const k = it.key.startsWith('eye') ? (m.wants('eyeL') ? 'eyeL' : 'eyeR') : it.key;
+      if (!m.wants(k) || j > 2) continue;
+      if (this.errorlessOn && it.own !== undefined && !it.any && this.men.indexOf(m) !== it.own) continue;
+      m.spot(k, _a); if (k === 'hat') _a.y += 0.12 * m.pk; if (k === 'scarf') _a.z += 0.36 * m.pk;
+      this.bubbles[j++].show(true, _a, r * m.pk);
+    }
+  }
+  dropPart(H, cancel) {
+    const it = H.i, far = Math.min(innerWidth, innerHeight);
+    this.hideMarks();
+    if (!H.moved && !cancel && H.off.length() < 0.9) {      // a tap: it hops, and waits for her to show where
+      this.sel = it; it.state = 'busy';
+      this.markSpots(it); this.s.wait(3).then(() => { if (this.sel === it && !this.hold) this.hideMarks(); });
+      this.backToSled(it, 0.45, 0.5); return;
+    }
+    const m = this.nearestMan(it, H.x), key = this.keyFor(it, m, H.x);
+    let ok = false;
+    if (key) {
+      const sp = project(m.spot(key, _a)), top = project(_a.copy(m.g.position).setY(m.top + 0.5 * m.pk)), foot = project(_a.copy(m.g.position).setY(0.7 * m.k)), cx = project(m.slot(0, _a));
+      const w = screenRadius(m.slot(0, _a), m.R[0]);
+      ok = Math.hypot(sp.x - H.x, sp.y - H.y) < Math.max(far * 0.17, screenRadius(m.spot(key, _a), 0.8 * m.pk))     // near its place
+        || (Math.abs(H.x - cx.x) < w * 1.15 && H.y > top.y - far * 0.06 && H.y < foot.y);                               // or anywhere on him
+    }
+    if (!ok || cancel) { it.state = 'busy'; this.backToSled(it); return; }
+    this.giveTo(it, m, key);
+  }
+  async giveTo(it, m, key) {
+    it.state = 'busy';
+    const right = it.own === undefined || it.any || this.men.indexOf(m) === it.own;
+    const o = it.o, p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x, p = V(), q = new T.Quaternion();
+    const drop = key === 'hat' ? 0.35 : 0, s1 = right ? m.place(key).s : it.worn;
+    const fits = right ? 0 : it.pk / m.pk;                     // > 1 too big, < 1 too small
+    const land = () => {
+      m.pose(key, p, q);
+      if (fits && key === 'hat') p.y += fits > 1 ? -0.34 * m.pk * Math.min(1, fits - 1) - 0.1 * m.pk : 0.13 * m.pk;     // over his eyes / perched on top
+      if (fits && key === 'scarf') p.y += fits > 1 ? -0.16 * m.pk : 0.02;
+    };
+    await this.s.anim(clamp(0.16 + p0.distanceTo(m.spot(key, _a)) * 0.07, 0.18, 0.34), (_, k) => {
+      land();
+      const e = k * k * (3 - 2 * k);
+      o.position.lerpVectors(p0, p, e); o.position.y += Math.sin(e * Math.PI) * drop * 0.5;
+      o.quaternion.slerpQuaternions(q0, q, e); o.scale.setScalar(s0 + (s1 - s0) * e);
+    });
+    snd.pat();
+    if (right) {
+      m.fit(key, o); it.state = 'gone'; this.items.splice(this.items.indexOf(it), 1);
+      this.puffs.burst(o.getWorldPosition(_a).x, _a.y, _a.z + 0.1, 4, { ring: 0.08, size: 0.035, speed: 0.6, up: 0.7 });
+      m.bump(key === 'hat' ? 1.3 : 0.8); if (key.startsWith('arm')) m.bend[1] += key === 'armL' ? 0.5 : -0.5; else m.nod[1] += 0.5;
+      this.errorlessOn = false;
+      this.partOn(it, m, key);
+      return;
+    }
+    // it doesn't fit, and she can see it; a small shake of the head, and it goes back to the sledge
+    this.wrong(fits > 1 ? 'Too big!' : 'Too small!');
+    m.shake(); m.bump(fits > 1 ? 1.2 : 0.4); m.feel('surprise', this.s, 0.9); sfx.nope();
+    await this.s.anim(0.85, () => { land(); o.position.copy(p); o.quaternion.copy(q); });
+    m.feel('joy', this.s, 0.8);
+    await this.backToSled(it, 0.55, 0.7);
+  }
+  async backToSled(it, dur = 0.42, arc = 0.35) {
+    const o = it.o, S = it.S;
+    S.g.attach(o);
+    const p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x;
+    _qb.setFromEuler(_e.set(...it.r)); const q1 = _qb.clone();
+    await this.s.anim(dur, (_, k) => {
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      o.position.lerpVectors(p0, it.p, e); o.position.y += Math.sin(k * Math.PI) * arc; o.position.z += Math.sin(k * Math.PI) * arc * 0.5;
+      o.quaternion.slerpQuaternions(q0, q1, e); o.scale.setScalar(s0 + (it.s - s0) * e);
+    });
+    it.settle(); it.state = 'rest'; snd.lift();
+  }
+  partOn(it, m, key) {
+    const S = this.step;
+    if (m.hasFace() && !m.alive) { this.payoffP = m.wake(this.s); }
+    else if (m.alive) { if (key === 'hat') m.feel('joy', this.s, 1); else m.tickle(this.s); }
+    if (S.do === 'dress') {
+      const more = S.things.some(([k]) => m.wants(k));
+      if (more) return;
+      if (!S.things.some(([k]) => k === 'nose')) { this.payoffP = this.showOffNew(m); this.stepDone(''); } else this.s.wait(this.steps.length ? 0.9 : 0).then(() => this.stepDone('Hello!'));
+      return;
+    }
+    const left = this.men.some((q) => (S.kind === 'eye' ? q.wants('eyeL') || q.wants('eyeR') : q.wants(S.kind)));
+    if (left) { if (S.kind !== 'eye') this.askFamily(); return; }
+    const line = { eye: 'They can see!', nose: 'Hello, family!', scarf: 'Nice and warm!', hat: 'Daddy is tall. Baby is short!' }[S.kind];
+    if (S.kind === 'hat') this.payoffP = Promise.all(this.men.map((q, i) => this.s.wait(0.25 + i * 0.16).then(() => this.showOffNew(q))));
+    this.stepDone(line);
+  }
+  // dressed: he lifts his hat to her and waves
+  async showOffNew(m) {
+    m.feel('joy', this.s, 1.6); m.liftHat();
+    await this.s.wait(0.35); m.copy(1); m.copy(0, 0.12);
+    await this.s.wait(0.65);
+  }
+
+  // ================================================================ not that one (never a failure)
+  wrong(line, speak = false) {
+    this.cur.wrong++; this.cur.miss = (this.cur.miss || 0) + 1;
+    this.say(line, { voice: speak });
+    if (this.cur.miss >= 2) { this.cur.miss = 0; this.errorlessOn = true; this.s.wait(0.9).then(() => { if (this.playing()) this.glowRight(); }); }
+  }
+  want() {              // the next right thing: { q: ball or part, to: world point, m, key }
+    const S = this.step;
+    if (!S) return null;
+    if (S.do === 'roll') { const b = this.balls.find((q) => q.grown || q.r > START_R + 0.05) || this.balls[0]; return b && { q: b, to: b.grown ? S.m.slot(S.i, V()) : null, m: S.m }; }
+    if (S.do === 'stack') { const i = S.m.next(), b = this.balls.find((q) => q.i === i); return b && { q: b, to: S.m.slot(i, V()), m: S.m }; }
+    if (S.do === 'heads') { const j = this.familyNext(), b = this.balls.find((q) => q.own === j); return b && { q: b, to: this.men[j].slot(2, V()), m: this.men[j] }; }
+    const list = this.items.filter((i) => i.state === 'rest' && i.ready);
+    if (S.do === 'dress') { const it = list.find((i) => S.m.wants(i.key) || (i.key.startsWith('eye') && (S.m.wants('eyeL') || S.m.wants('eyeR')))); if (!it) return null; const key = S.m.wants(it.key) ? it.key : S.m.wants('eyeL') ? 'eyeL' : 'eyeR'; return { q: it, m: S.m, key, to: S.m.spot(key, V()) }; }
+    if (S.kind === 'eye') { const m = this.men.find((q) => q.wants('eyeL') || q.wants('eyeR')), it = list[0]; if (!m || !it) return null; const key = m.wants('eyeL') ? 'eyeL' : 'eyeR'; return { q: it, m, key, to: m.spot(key, V()) }; }
+    const j = this.familyNext(), it = list.find((i) => i.own === j);
+    return it ? { q: it, m: this.men[j], key: S.kind, to: this.men[j].spot(S.kind, V()) } : null;
+  }
+  glowRight() { this.clearHints(); const w = this.want(); if (w) this.addHalo(w.q.o, w.q.key ? 0.62 : w.q.r * 1.55); }
+  makeErrorless() { this.glowRight(); }
+
+  // ================================================================ showing how (only ever the hand)
+  teach(what) {
+    if (this.taught.has(what)) return;
+    this.taught.add(what);
+    this.demoing = true;
+    const st = this.step;
+    this.s.wait(what === 'dress' ? 0.8 : 0.35).then(() => {
+      if (this.hold || this.step !== st || !this.playing()) { this.demoing = false; return; }
+      this.playDemo();
+    });
+  }
+  demoL3() { this.showHint(false); }
+  showHint() {
+    const w = this.want();
+    if (!w) return;
+    const a = w.q.key ? w.q.centre(V()) : w.q.o.position.clone();
+    if (w.to) { fx.ghostPath([a, a.clone().lerp(w.to, 0.5), w.to], { mode: 'drag', maxDur: 2.4 }); if (!w.q.key) this.markSlots(); return; }
+    const s = a.x > 0 ? -1 : 1, y = 0.3;
+    fx.ghostPath([a, V(a.x + s * 2.6, y, 2.6), V(a.x + s * 3.4, y, 1.2), V(a.x + s * 0.7, y, 1.5)], { mode: 'drag', maxDur: 2.5 });
+  }
+  nudge(step) {
+    const w = this.want();
+    if (!w) return;
+    if (w.q.key) { const it = w.q; this.s.anim(0.55, (_, p) => { if (it.state === 'rest') it.o.position.y = it.p.y + Math.sin(p * Math.PI) * 0.22; }).then(() => { if (it.state === 'rest') it.o.position.y = it.p.y; }); }
+    else w.q.wob = 1;
+    if (step >= 2) { const stop = fx.halo(w.q.o, w.q.key ? 0.62 : w.q.r * 1.5); this.stopHints.push(stop); this.s.wait(3).then(stop); }
+  }
+
+  // ================================================================ his answers: he does what she does
+  pokeAt(x, y) {
+    if (this.dead) return false;
+    if (this.grabAt(x, y)) return true;                       // (her finger is picking something up: that is the answer)
+    let hit = null, bd = 1;
+    for (const m of this.men) {
+      if (!m.balls[0]) continue;
+      const n = m.balls.filter(Boolean).length;
+      for (let i = 0; i < n; i++) {
+        const c = m.slot(i, _a), p = project(c), r = screenRadius(c, m.R[i] * (i === 2 && m.parts.hat ? 1.35 : 1.12));
+        const d = Math.hypot(p.x - x, p.y - y) / r;
+        if (d < bd) { bd = d; hit = [m, i, x < p.x ? 0 : 1]; }
+      }
+    }
+    if (hit) {
+      const [m, i, side] = hit;
+      if (i === 2 && m.parts.hat && y < project(m.slot(2, _a)).y) { m.liftHat(); m.feel('joy', this.s, 0.9); snd.pat(); }
+      else if (i === 1 && Math.abs(x - project(m.slot(1, _a)).x) < screenRadius(_a, m.R[1] * 0.45)) { m.tickle(this.s); snd.pat(); }
+      else { m.bump(1.2); snd.pat(); }
+      m.copy(side);
+      this.men.forEach((q, j) => { if (q !== m && q.alive) q.copy(side, 0.14 + 0.1 * Math.abs(j - this.men.indexOf(m))); });   // the others join in, a moment later
+      return true;
+    }
+    if (super.pokeAt(x, y)) return true;
+    let any = false;
+    for (const m of this.men) if (m.alive) { m.copy(x < project(m.slot(1, _a)).x ? 0 : 1); any = true; }
+    return any;
+  }
+
+  // ================================================================ every frame
+  update(dt, t) {
+    this.clock = t;
+    if (this.hold) { this.idle = 0; this.follow(dt); }
+    for (const b of this.balls) {
+      if (b.state !== 'rest' || b.rise < 1) continue;
+      if (b.pull) {                    // she tapped the snow: it is on its way there
+        const u = b.pull; u.off.multiplyScalar(Math.exp(-dt / u.tau));
+        if (b.grown) { this.inHand(b, u.x, u.y, _p).add(u.off); _p.y = Math.max(_p.y, b.r * SINK); this.pushOut(b, _p); } else this.keepIn(b, this.onGround(b, u.x, u.y, _p).add(u.off));
+        b.speed = 5;
+        const d = this.moveBall(b, _p); this.grow(b, d); this.shove(b);
+        if (u.off.length() < 0.03) { b.pull = null; if (b.grown && b.o.position.y > b.r) this.dropBall(b, { x: u.x, y: u.y, off: u.off, tau: 0 }); }
+        continue;
+      }
+      if (b.v.lengthSq() > 0.004) {    // let go while moving: it rolls on a little
+        _p.copy(b.o.position).addScaledVector(b.v, dt); _p.y = b.r * SINK;
+        const x = _p.x, z = _p.z; this.keepIn(b, _p);
+        if (Math.abs(x - _p.x) > 1e-4) b.v.x = 0; if (Math.abs(z - _p.z) > 1e-4) b.v.z = 0;
+        b.speed = b.v.length();
+        const d = this.moveBall(b, _p); this.grow(b, d); this.shove(b);
+        b.v.multiplyScalar(Math.exp(-dt / 0.28));
+      }
+      if (b.wob > 0) { const k = b.wob; b.wob = Math.max(0, k - dt / 0.8); b.o.quaternion.premultiply(_q.setFromAxisAngle(_z, (Math.sin((1 - b.wob) * 12.56) - Math.sin((1 - k) * 12.56)) * 0.16)); }
+    }
+    for (const b of this.balls) if (b.pulse !== undefined && b.pulse < 1) { b.pulse += dt / 0.45; const k = Math.sin(Math.min(1, b.pulse) * Math.PI); b.o.scale.setScalar(b.r * (1 + 0.05 * k)); }
+    // the bubble answers when her ball comes near it
+    const near = this.hold && this.hold.b ? clamp(1.6 - this.hold.b.o.position.distanceTo(this.bubbles[0].mesh.position) / 1.4, 0, 1) : 0;
+    for (const b of this.bubbles) b.update(dt, t, near);
+    this.tracks.update(dt); this.puffs.update(dt);
+    // whoever is awake follows her finger
+    const fresh = t - this.ptr.t < 3;
+    for (const m of this.men) {
+      const x = fresh && m.alive ? clamp((this.ptr.x - project(m.slot(1, _a)).x) / (innerWidth * 0.42), -1, 1) : 0;
+      m.update(dt, t, x);
+    }
+  }
+
+  // ================================================================ the ending: everybody together, just as she made them
+  onFinale() { this.step = null; this.hold = null; this.hideMarks(); this.sledAway(); this.men.forEach((m, i) => this.s.wait(0.9 + i * 0.18).then(() => { m.feel('joy', this.s, 1.4); m.copy(1); m.copy(0, 0.1); })); }
+  creationView() { return { ...this.viewOf('all'), dur: 0.9 }; }
+  creationObjects() { return this.men.map((m) => m.g); }
+  async admire() {       // (the snowmen answer pokes themselves: pokeAt above)
+    this.pokeables = [];
+    const list = this.creationObjects; this.creationObjects = () => [];
+    await super.admire();
+    this.creationObjects = list;
+  }
+
+  // ================================================================ autoplay: a virtual finger through the same code
+  drag(pts, sec) {
+    this.ghost = true;
+    const n = pts.length - 1;
+    this.down(pts[0].x, pts[0].y, 'auto');
+    if (!this.hold) { this.ghost = false; return Promise.resolve(); }
+    return this.s.anim(sec, (_, p) => {
+      if (!this.hold) return;
+      const f = Math.min(n - 1e-6, p * n), i = f | 0, k = f - i;
+      this.move(pts[i].x + (pts[i + 1].x - pts[i].x) * k, pts[i].y + (pts[i + 1].y - pts[i].y) * k);
+    }).then(() => { if (this.hold) this.up(); this.ghost = false; });
+  }
+  autoStep(wrongFirst) {
+    if (this.ghost || this.hold || !this.canTouch()) return;
+    const w = this.want();
+    if (!w || w.q.state !== 'rest') return;
+    const at = (v) => project(v), from = at(w.q.key ? w.q.centre(V()) : w.q.o.position);
+    if (!w.to) {
+      const H = innerHeight, W = innerWidth, y = [0.86, 0.72, 0.8];
+      const s = from.x > W / 2 ? -1 : 1, c = W / 2;
+      this.drag([from, { x: c + s * W * 0.28, y: H * y[0] }, { x: c + s * W * 0.3, y: H * y[1] }, { x: c - s * W * 0.28, y: H * y[1] }, { x: c - s * W * 0.3, y: H * y[2] }], 1.5);
+      return;
+    }
+    let to = at(w.to), start = from;
+    if (wrongFirst) {
+      const bad = (w.q.key ? this.items : this.balls).find((q) => q !== w.q && q.state === 'rest' && (q.own !== undefined && !q.any ? q.own !== w.q.own : q.i !== w.q.i));
+      if (bad) start = at(bad.key ? bad.centre(V()) : bad.o.position);
+    }
+    if (w.q.key) to = { x: to.x, y: to.y + Math.min(innerWidth, innerHeight) * 0.045 };
+    this.drag([start, { x: (start.x + to.x) / 2, y: Math.min(start.y, to.y) + Math.abs(start.y - to.y) * 0.35 }, to, to], 0.75);
+  }
 }
+const _a = V(), _c = V(), _d = V(), _p = V(), _g = V(), _w = V(), _ax = V(), _z = V(0, 0, 1);
+const _q = new T.Quaternion(), _qb = new T.Quaternion(), _qi = new T.Quaternion(), _e = new T.Euler();
