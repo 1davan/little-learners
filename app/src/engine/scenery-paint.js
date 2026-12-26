@@ -137,13 +137,13 @@ export function paintedCloth(tex, { scale = 0, shadow = 0xb7a8b8 } = {}) {
 // One rolling ridge across the whole view: hills = [[x, width, height]...], feet at z, rising over `depth` to the
 // crest. fade 0..1 = how far it has sunk into the air. rows: ploughed / planted stripes following the slope.
 // userData.at(x, s) → a point on it (s 0 foot .. 1 crest), for planting things on the slope.
-export function paintHills({ z, depth = 9, hills, base, light, shade, haze, fade = 0, rows = 0, low = 0.5 }) {
+export function paintHills({ z, depth = 9, hills, base, light, shade, haze, fade = 0, rows = 0, low = 0.5, detail = 1 }) {
   const H = (x) => { let h = low; for (const [hx, hw, hh] of hills) h += hh * Math.exp(-(((x - hx) / hw) ** 2)); return h; };
   const at = (x, s) => {
     const k = Math.min(s, 1), up = Math.sin(k * Math.PI * 0.5) ** 0.85, over = Math.max(0, s - 1);
     return [x, -0.35 + (H(x) + 0.35) * (up - over * over * 1.6), z - s * depth + Math.sin(x * 0.23 + z) * 0.8 * (1 - k)];
   };
-  const NX = 150, NS = 18, X = 78, pos = [], uv = [], idx = [];
+  const NX = Math.round(150 * detail), NS = Math.round(18 * detail), X = 78, pos = [], uv = [], idx = [];
   for (let i = 0; i <= NX; i++) for (let j = 0; j <= NS; j++) {
     const s = (j / NS) * 1.5;
     pos.push(...at(-X + (2 * X * i) / NX, s)); uv.push(i / NX, s);

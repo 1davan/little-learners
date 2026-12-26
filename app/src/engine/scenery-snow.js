@@ -98,12 +98,12 @@ const quiet = (g) => { g.traverse((o) => { o.userData.flat = true; o.castShadow 
 export function snowLook(level) {
   const L = LOOKS[level], g = world(), night = level === 2;
   g.add(paintGround('snow', L.ground));
-  const ridge = addHills(g, L.hills, { near: [[-22, 12, 2.6], [23, 12, 2.9]], mid: [[-4, 17, 2.6], [34, 14, 2.8], [-38, 12, 2.6]], far: [[-30, 14, 2.8], [40, 14, 2.8]] });
-  addCopse(g, ridge.near, [[-21, 0.78, 0.5], [-19.4, 0.7, 0.38], [16.4, 0.74, 0.42], [18, 0.84, 0.52], [21, 0.76, 0.42]], 0xffffff, 0xffffff, 'prop_scene_pine');
-  addCopse(g, ridge.mid, [[-2.6, 0.84, 0.46], [-1.0, 0.78, 0.38]], 0xffffff, 0xffffff, 'prop_scene_pine');
+  const ridge = addHills(g, L.hills, { near: [[-22, 12, 2.6], [23, 12, 2.9]], mid: [[-4, 17, 2.6], [34, 14, 2.8], [-38, 12, 2.6]], far: [[-30, 14, 2.8], [40, 14, 2.8]], detail: 0.5 });
+  quiet(addCopse(g, ridge.near, [[-21, 0.78, 0.5], [-19.4, 0.7, 0.38], [16.4, 0.74, 0.42], [18, 0.84, 0.52], [21, 0.76, 0.42]], 0xffffff, 0xffffff, 'prop_scene_pine'));
+  quiet(addCopse(g, ridge.mid, [[-2.6, 0.84, 0.46], [-1.0, 0.78, 0.38]], 0xffffff, 0xffffff, 'prop_scene_pine'));
   // rounded mountains on the skyline, low behind the middle so heads keep calm hills behind them
   const peaks = [[-17.5, -34, 1.2, 0.3], [-8.6, -36, 0.85, 2.1], [11.5, -35, 1.05, 1.1], [23.5, -34, 1.4, 4.0]].map(([x, z, s, ry]) => ({ x, y: 0, z, s, ry }));
-  g.add(scInstances(KIND, 'peak', peaks, { tint: L.peak, ink: 0.03 }), scInstances(KIND, 'peaksnow', peaks, { tint: L.snow, ink: 0.022 }));
+  g.add(quiet(scInstances(KIND, 'peak', peaks, { tint: L.peak, ink: 0.03 })), quiet(scInstances(KIND, 'peaksnow', peaks, { tint: L.snow, ink: 0.022 })));
   // the igloo at the left, its lamp beside the door
   place(g, makeIgloo(1.2, { snow: L.snow, joint: L.peak, lit: L.lit }), -11.9, 0, -9.6, 0.3);
   const lamps = [place(g, makeSnowLamp(1.15, { snow: L.snow, lit: L.lit }), -6.35, 0, -5.0), place(g, makeSnowLamp(1.05, { snow: L.snow, lit: L.lit }), 9.2, 0, -4.7, Math.PI)];
@@ -113,7 +113,7 @@ export function snowLook(level) {
   const ice = paintPool(7.6, 3.7, { ...L.pond, ice: true }); ice.position.set(PX, 0.02, PZ); g.add(ice);
   place(g, makeIce(1.15, L.ice), PX + 3.9, 0, PZ - 0.9, -0.3);
   place(g, makeIce(0.75, L.ice), PX - 3.6, 0, PZ - 1.1, 0.7);
-  g.add(scInstances(KIND, 'slab', [[PX - 2.7, PZ + 1.3, 0.62, 0.4], [PX + 2.9, PZ + 1.35, 0.75, 1.9], [PX + 0.4, PZ - 1.75, 0.6, 3.2]].map(([x, z, s, ry]) => ({ x, y: 0, z, s, ry })), { tint: L.ice, ink: 0.02 }));
+  g.add(quiet(scInstances(KIND, 'slab', [[PX - 2.7, PZ + 1.3, 0.62, 0.4], [PX + 2.9, PZ + 1.35, 0.75, 1.9], [PX + 0.4, PZ - 1.75, 0.6, 3.2]].map(([x, z, s, ry]) => ({ x, y: 0, z, s, ry })), { tint: L.ice, ink: 0.02 })));
   // pines at the sides and soft drifts at their feet
   for (const [x, z, s, ry] of [[-16.4, -11.6, 1.4, 0], [-8.0, -14.6, 0.95, 1], [12.6, -5.2, 1.18, 2], [15.4, -8.8, 1.4, 3], [10.8, -10.6, 0.85, 4], [-4.2, -13.2, 0.7, 5]]) place(g, makeSnowPine(s, { pine: L.pine, snow: L.snow }), x, 0, z, ry);
   g.add(quiet(scInstances(KIND, 'drift', [[-10.4, -3.2, 0.9, 0.2], [11.0, -3.2, 1.05, 2.9], [14.4, -4.2, 1.3, 0.3], [-14.6, -2.2, 1.1, 3.3], [-0.6, -12.2, 0.95, 0.1], [9.4, -12.4, 1.2, 3.0]].map(([x, z, s, ry]) => ({ x, y: 0, z, s, ry })), { tint: L.snow, ink: 0.018 })));

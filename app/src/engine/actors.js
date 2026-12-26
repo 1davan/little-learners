@@ -20,10 +20,11 @@ import { orCreature } from './creature.js';
 const makePipAny = orCreature('pip', makePip);
 export { C, makeFace, setFace, makePipAny as makePip, makeDinoBaby, makeDinoEgg, makeDinoNest, makeDinoPrint };
 const MAKERS = Object.fromEntries(Object.entries({ bear: makeBear, bunny: makeBunny, cat: makeCat, frog: makeFrog, elephant: makeElephant, hedgehog: makeHedgehog, cow: makeCow, pig: makePig, sheep: makeSheep, horse: makeHorse }).map(([k, f]) => [k, orCreature(k, f)]));
-for (const k of SNOWPALS) MAKERS[k] = orCreature(k, makeBear); // penguin, polarbear, seal, fox, owl
+for (const k of SNOWPALS) MAKERS[k] = orCreature(k, () => MAKERS.bear()); // penguin, polarbear, seal, fox, owl
 for (const k of DINOS) MAKERS[k] = () => makeDino(k);
 MAKERS.dinobaby = () => makeDinoBaby();
-export function makeAnimal(kind = 'bear') { return (MAKERS[kind] || makeBear)(); }
+// (a kind nobody has modelled yet is a bear)
+export function makeAnimal(kind = 'bear') { return (MAKERS[kind] || MAKERS.bear)(); }
 
 // ---------- reusable animations (all take a tween scope) ----------
 // These move the character itself (games wait for them); the motion layer in creature.js adds the arms, legs, ears
