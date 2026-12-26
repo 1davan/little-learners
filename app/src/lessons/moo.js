@@ -22,8 +22,8 @@ import { physics } from '../engine/physics.js';
 import { voiceIdle } from '../engine/speech.js';
 import { makeTray } from '../engine/keepsake.js';
 import { disposeTree } from '../engine/toon.js';
-import { SPOT_POOLS, makeSpot, makeSoundBubble, setBubble, SIGNATURE, makeTreat, makeBackdrop, makeFeedBowl, makeHayStack, HAY_STACK } from './moo-farm.js';
-import { calmBackdrop } from './view-tools.js';
+import { SPOT_POOLS, makeSpot, makeSoundBubble, setBubble, takePicture, SIGNATURE, makeTreat, makeBackdrop, makeFeedBowl, makeHayStack, HAY_STACK } from './moo-farm.js';
+import { calmBackdrop, isTree } from './view-tools.js';
 import { camera } from '../engine/stage.js';
 import { makeHay } from '../engine/scenery.js';
 
@@ -38,13 +38,14 @@ const BUBBLE_AT = new T.Vector3(-3.6, 4.4, -3.4);
 // The four-animal rows of Level 3 glide back out a little.
 const VIEWS = {
   2: { pos: new T.Vector3(-1.2, 3.05, 9.7), look: new T.Vector3(-1.2, 1.95, 0) },
-  3: { pos: new T.Vector3(-0.8, 3.15, 10.5), look: new T.Vector3(-0.8, 2.0, 0) },
-  4: { pos: new T.Vector3(-0.6, 3.4, 11.6), look: new T.Vector3(-0.6, 2.1, 0) },
+  3: { pos: new T.Vector3(-0.42, 3.17, 10.7), look: new T.Vector3(-0.42, 2.0, 0) },
+  4: { pos: new T.Vector3(-0.4, 3.4, 11.7), look: new T.Vector3(-0.4, 2.1, 0) },
 };
 // The hay stack by the fence where every animal she found stays (the farm chorus): up above the row's heads, so the
 // chorus never peeks out from behind the animals she is choosing between, and well right of Pip. The found animal walks
-// straight back to the lane behind the row (STACK_Z + LANE), along it, and hops up the step onto the top.
-const STACK_X = 1.9, STACK_Z = -2.55, LANE = 0.32;
+// back to the hay, up onto its step, along the step (above the next round's props, which are already popping in), and up.
+const STACK_X = 1.9, STACK_Z = -2.55;
+const STEP_Z = STACK_Z - 0.2;   // the walk along the step: clear of the top row behind it
 const TRAY_AT = [STACK_X, HAY_STACK.top.y - 0.07, STACK_Z + HAY_STACK.top.z];   // (the tray's rug top is 0.07 up)
 // Pip's feed bowl, on the grass in front of the middle of the row
 const BOWL_AT = new T.Vector3(0.45, 0, 2.55);
@@ -64,6 +65,13 @@ function makeOne(kind) {
 }
 const NOT_FIRST = ['barn', 'tree']; // tall spots never stand in slot 0, right beside Pip's bale
 
+// a hop up onto a bale: up first, then over, so the feet and chest never cut its edge
+function hopUp(a, from, to, p, arc) {
+  const up = Ease.out(Math.min(1, p / 0.6)), over = Ease.inOut(Math.max(0, Math.min(1, (p - 0.3) / 0.7)));
+  a.position.lerpVectors(from, to, over);
+  a.position.y = from.y + (to.y - from.y) * up + Math.sin(p * Math.PI) * arc;
+}
+
 export default class MooLesson extends Lesson {
   build() {
     this.plan = PLANS[this.level];
@@ -82,7 +90,9 @@ export default class MooLesson extends Lesson {
     this.setView(this.plan[0].length, 0);
     // farm flowers and sunflowers in the scenery stay out of the band around the animals; the dirt path across the
     // front is hidden too (with the close camera it was a flat tan band along the bottom of the screen: grass instead)
-    calmBackdrop(this.meadow, { hide: (o) => (o.userData.flower && o.position.z > -5 && Math.abs(o.position.x) < 11) || (o.isMesh && Math.abs(o.position.z - 4.4) < 0.01 && o.position.y < 0.05) });
+    calmBackdrop(this.meadow, { hide: (o) => (o.userData.flower && o.position.z > -5 && Math.abs(o.position.x) < 11) || (o.isMesh && Math.abs(o.position.z - 4.4) < 0.01 && o.position.y < 0.05)
+      || (o.isGroup && o.position.x > 8.5 && o.position.x < 10.5 && Math.abs(o.position.z + 3.4) < 0.1)
+      || (o.isGroup && isTree(o) && o.position.z < -13 && Math.abs(o.position.x) < 6) }); // (also the round bales half cut off by the right edge, and the trees that stood right behind the chorus)
     this.bubble = makeSoundBubble();
     this.bubble.position.copy(BUBBLE_AT);
     this.root.add(this.bubble);
@@ -136,7 +146,7 @@ export default class MooLesson extends Lesson {
     do { kinds = shuffle([target, ...others]); } while (kinds.indexOf(target) === this.lastIdx && kinds.length > 1 && Math.random() < 0.85);
     this.lastIdx = kinds.indexOf(target);
     // new farm spots every round: none of last round's spots come back
-    const pool = kinds.length === 4 ? this.pool.filter((k) => k !== 'tree') : this.pool;
+    const pool = this.pool;
     const fresh = shuffle(pool.filter((k) => !this.lastSpots.includes(k)));
     const spots = fresh.length >= kinds.length ? fresh.slice(0, kinds.length) : fresh.concat(shuffle(pool.filter((k) => !fresh.includes(k)))).slice(0, kinds.length);
     // tall spots (barn door, tree) never stand in the slot right beside Pip's bale
@@ -145,7 +155,7 @@ export default class MooLesson extends Lesson {
     const xs = XS[kinds.length];
     const four = kinds.length === 4;
     this.spots = spots.map((k, i) => {
-      const sp = makeSpot(k, { side: -1 }); // (the tree goes on the side toward the middle: never cut by the frame edge)
+      const sp = makeSpot(k, { side: i === kinds.length - 1 || k === 'tree' ? -1 : 1, back: four ? 0.42 : 0 }); // (tall things toward the middle: never cut by the frame edge)
       sp.position.set(xs[i], 0, 0.4 - Math.abs(xs[i]) * 0.08 - 0.05);
       sp.scale.setScalar(four ? 0.72 : 1);
       this.root.add(sp);
@@ -161,6 +171,7 @@ export default class MooLesson extends Lesson {
       a.userData.baseScale = a.userData.baseScale ?? 1;
       a.userData.spot = spots[i];
       this.root.add(a);
+      if (k === target && this.level < 2) takePicture(k, a);
       this.s.wait(0.1 + i * 0.15).then(() => popIn(this.s, a, a.userData.baseScale, 0.5, { sound: false }));
       a.scale.setScalar(0.001);
       a.userData.tap = input.addTap(a, { radius: 1.3, offset: new T.Vector3(0, 1.2, 0), onTap: () => this.tapAnimal(a) });
@@ -196,6 +207,7 @@ export default class MooLesson extends Lesson {
   voice(a, { note = true } = {}) {
     const k = a.userData.kind;
     sfx[SOUND[k]]();
+    a.userData.talk?.(0.6);
     if (note) {
       const s = a.getWorldScale(new T.Vector3()).y;
       fx.float(this.headPos(a).add(new T.Vector3(0.75 * s, 0.85 * s, 0)), '♪', { color: COL[k], size: 6 });
@@ -319,23 +331,26 @@ export default class MooLesson extends Lesson {
     const bx = new T.Box3().setFromObject(a), sz = bx.getSize(new T.Vector3());
     return a.scale.x * Math.min(1, (1.4 * 0.85) / (Math.max(sz.x, sz.z) || 1));
   }
-  // straight back from its spot to the lane behind the row, shrinking a little toward its size on the stack
+  // back from its spot to the hay and up onto the step, shrinking a little toward its size on the stack
   async walkBack(a, i) {
-    const from = a.position.clone(), to = new T.Vector3(from.x, 0, STACK_Z + LANE);
+    const from = a.position.clone(), x = Math.max(from.x, STACK_X - HAY_STACK.w / 2 + 0.65);
+    const to = new T.Vector3(x, 0, STACK_Z + 0.75), up = new T.Vector3(x, HAY_STACK.step.y, STEP_Z);
     a.userData.chorusK = this.chorusScale(a);
-    const k0 = a.scale.x, k1 = k0 + (a.userData.chorusK - k0) * 0.5;
-    const dur = Math.max(0.6, from.distanceTo(to) / 2.6);
-    const yaw0 = a.rotation.y;
+    const k0 = a.scale.x, k1 = k0 + (a.userData.chorusK - k0) * 0.7, k2 = a.userData.chorusK;
+    const dur = Math.max(0.5, from.distanceTo(to) / 3);
     this.s.tween(a.rotation, { y: Math.PI * (from.x < this.tray.spot(i).x ? 0.85 : -0.85) }, 0.3, Ease.inOut);
     await this.s.anim(dur, (e) => { a.position.lerpVectors(from, to, e); a.scale.setScalar(k0 + (k1 - k0) * e); }, Ease.inOut);
-    a.userData.baseScale = k1;
-    void yaw0;
+    // sideways as it hops up, its full depth never reaching the bales behind the step
+    const y0 = a.rotation.y, y1 = Math.PI * (up.x <= this.tray.spot(i).x ? 0.5 : -0.5);
+    await this.s.anim(0.42, (e, p) => { hopUp(a, to, up, p, 0.3); a.rotation.y = y0 + (y1 - y0) * Math.min(1, e * 1.8); a.scale.setScalar(k1 + (k2 - k1) * e); }, Ease.inOut);
+    a.position.copy(up);
+    a.userData.baseScale = k2;
   }
-  // along the lane to below its place, two hops up (the step, then the top), turn to face her, settle into the chorus
+  // along the step to below its place, a hop up onto the top, turn to face her, settle into the chorus
   async climb(a, i, chew) {
     const spot = this.tray.spot(i);
     const k0 = a.scale.x, k1 = a.userData.chorusK ?? k0;
-    const p0 = a.position.clone(), p1 = new T.Vector3(spot.x, 0, STACK_Z + LANE);
+    const p0 = a.position.clone(), p1 = new T.Vector3(spot.x, HAY_STACK.step.y, STEP_Z);
     const along = Math.abs(p1.x - p0.x);
     if (along > 0.05) {
       await this.s.tween(a.rotation, { y: Math.sign(p1.x - p0.x) * Math.PI / 2 }, 0.25, Ease.inOut);
@@ -345,10 +360,9 @@ export default class MooLesson extends Lesson {
     await this.s.tween(a.rotation, { y: Math.PI }, 0.2, Ease.inOut);
     const hopTo = async (to) => {
       const from = a.position.clone();
-      await this.s.anim(0.5, (e, p) => { a.position.lerpVectors(from, to, e); a.position.y += Math.sin(p * Math.PI) * 0.55; }, Ease.inOut);
+      await this.s.anim(0.5, (e, p) => hopUp(a, from, to, p, 0.4), Ease.inOut);
       a.position.copy(to);
     };
-    await hopTo(new T.Vector3(spot.x, HAY_STACK.step.y, STACK_Z + HAY_STACK.step.z));
     await hopTo(new T.Vector3(spot.x, HAY_STACK.top.y, STACK_Z + HAY_STACK.top.z));
     await this.s.tween(a.rotation, { y: 0 }, 0.35, Ease.inOut);
     await chew;
@@ -418,10 +432,13 @@ export default class MooLesson extends Lesson {
   // the treat reaches the mouth (it hops over at walking pace when it was tapped) and rides on the head from then on
   async land(a, t, how) {
     this.feedTap = null;
-    // held at the lips: its middle just below and in front of the mouth, a little smaller (never over the eyes)
+    // held at the lips: its top edge at the mouth and the rest under the chin, in front of the chest, smaller than the
+    // muzzle (never over the mouth, nose or eyes)
     const bb = new T.Box3().setFromObject(t), ht = bb.max.y - bb.min.y;
-    const s0 = t.scale.clone(), s1 = s0.clone().multiplyScalar(0.75);
-    const to = this.mouthPos(a).add(new T.Vector3(0, -ht * 0.3, 0.14));
+    const k1 = Math.min(0.75, 0.46 / ht, 0.66 / (bb.max.x - bb.min.x));
+    const s0 = t.scale.clone(), s1 = s0.clone().multiplyScalar(k1);
+    const to = this.mouthPos(a).add(new T.Vector3(0, -ht * k1 * 0.8, (bb.max.z - bb.min.z) * k1 * 0.5));
+    t.userData.h = ht * k1;
     const from = t.position.clone();
     const f = a.userData.face;
     if (f) setFace(f, 'joy');
@@ -434,7 +451,7 @@ export default class MooLesson extends Lesson {
       await this.s.anim(dur, (e, p) => {
         t.position.lerpVectors(from, to, e);
         t.scale.lerpVectors(s0, s1, e);
-        t.position.y += Math.abs(Math.sin(p * Math.PI * hops)) * 0.55 * (1 - p * 0.5);
+        t.position.y += Math.abs(Math.sin(p * Math.PI * hops)) * 0.55 * (1 - p); // (the last hops are low: it comes up to the mouth, never over the face)
       }, Ease.inOut);
     } else {
       await this.s.anim(0.3, (e) => { t.position.lerpVectors(from, to, e); t.scale.lerpVectors(s0, s1, e); }, Ease.out);
@@ -446,7 +463,8 @@ export default class MooLesson extends Lesson {
   async chew(a, t) {
     const f = a.userData.face;
     const h = a.userData.head && a.userData.head !== a ? a.userData.head : null;
-    const k0 = t.scale.clone();
+    const k0 = t.scale.clone(), y0 = t.position.y;
+    const hLocal = (t.userData.h || 0.4) / (t.parent ? t.parent.getWorldScale(new T.Vector3()).y : 1);
     sfx.chomp();
     const x0 = h ? 0.16 : 0;
     for (let i = 0; i < 3; i++) {
@@ -454,7 +472,7 @@ export default class MooLesson extends Lesson {
       let bit = false;
       await this.s.anim(0.42, (_, p) => {
         if (h) h.rotation.x = x0 + 0.12 + Math.sin(p * Math.PI) * 0.12;
-        if (p > 0.45 && !bit) { bit = true; t.scale.copy(k0).multiplyScalar(kk); if (f) setFace(f, 'happy'); }
+        if (p > 0.45 && !bit) { bit = true; t.scale.copy(k0).multiplyScalar(kk); t.position.y = y0 + hLocal * (1 - kk); if (f) setFace(f, 'happy'); }
       });
       if (f && i < 2) setFace(f, 'joy');
     }

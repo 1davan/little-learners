@@ -9,13 +9,14 @@ import { Ease } from '../engine/tween.js';
 import { makeCarrot, stillProp } from '../engine/farm.js';
 import { makeApple, makeCorn } from './share-props.js';
 import { propModel } from '../engine/prop-models.js';
+import { photoCanvas } from './words-scene.js';
 
 export const SPOTS = ['pen', 'hay', 'barn', 'pond', 'mud', 'tree', 'flowers', 'trough', 'hedge', 'pumpkins', 'cart'];
 // each level has its own kind of places: a sunny meadow, the barnyard, and the garden with hedges and pumpkins
 export const SPOT_POOLS = [
   ['flowers', 'tree', 'pond', 'hay'],
   ['pen', 'trough', 'barn', 'mud', 'hay', 'pond'],
-  ['pumpkins', 'cart', 'tree', 'flowers', 'pond', 'barn', 'trough'], // (no hedge spot: it vanished against the garden hedge)
+  ['pumpkins', 'cart', 'flowers', 'pond', 'barn', 'trough'], // (no hedge spot: it vanished against the garden hedge; no tree: its crown reached into the next spot)
 ];
 
 // a still Blender prop placed in a spot (null when it isn't built: the caller keeps its code version)
@@ -43,12 +44,14 @@ function straw(g, sx = 1, sz = 1, col = 0xf0d070) {
 }
 
 // A farm spot centred on the animal's feet. Props stay low in front and tall behind, so the animal is never hidden;
-// side props stay within |x| <= 1.5 of the animal so neighbouring spots never touch, and nothing reaches further back
+// everything stays within |x| <= 1.84 of the animal (rows of 3 and 4) so neighbouring spots never touch, and nothing reaches further back
 // than z -1.95 (behind the row is the lane the found animal walks along to the hay stack).
 // opts.side: which side tall things (the tree) go: +1 right (the last slot), -1 left.
-export function makeSpot(kind, { side = -1 } = {}) {
+// back: how much further behind the animal its standing things go (a row of four draws the spots smaller, but the
+// animals keep their size: without it the barn door and the cart cut into their backs)
+export function makeSpot(kind, { side = -1, back = 0 } = {}) {
   const g = new T.Group();
-  const pen = kind === 'pen' && prop('prop_penfence', 0, 0, -0.1);
+  const pen = kind === 'pen' && prop('prop_penfence', 0, 0, -0.27, [0.94, 1, 1]);
   if (pen) { straw(g, 1.05, 1.1, 0xd9b27a); g.add(pen); }
   else if (kind === 'pen') {
     const wood = 0xc98a50;
@@ -58,12 +61,12 @@ export function makeSpot(kind, { side = -1 } = {}) {
     for (const x of [-1.85, 1.85]) { g.add(box(0.08, 0.12, 1.5, wood, x, 0.75, -0.15), box(0.08, 0.12, 1.5, wood, x, 0.4, -0.15)); }
   } else if (kind === 'hay') {
     // two round bales behind and to the sides: the animal stands clear between them, hooves never on a bale
-    const h = makeHay(0.85); h.position.set(1.45, 0, -1.3); h.rotation.y = 0.5;
-    const h2 = makeHay(0.7); h2.position.set(-1.45, 0, -1.35); h2.rotation.y = -0.4;
+    const h = makeHay(0.85); h.position.set(1.15, 0, -1.3); h.rotation.y = 0.5;
+    const h2 = makeHay(0.7); h2.position.set(-1.2, 0, -1.35); h2.rotation.y = -0.4;
     g.add(h, h2);
     straw(g);
   } else if (kind === 'barn' && propModel('prop_barnwall')) {
-    g.add(prop('prop_barnwall', 0, 0, -1.25));
+    g.add(prop('prop_barnwall', 0, 0, -1.25, [0.94, 1, 1]));
     straw(g, 1.1, 0.95);
   } else if (kind === 'barn') {
     const wall = box(2.8, 2.6, 0.2, 0xd94f3d, 0, 1.3, -1.2);
@@ -91,14 +94,14 @@ export function makeSpot(kind, { side = -1 } = {}) {
     }
   } else if (kind === 'tree') {
     // a proper tree, taller than the animal, off to one side and back, its canopy clear of the animal's head
-    const t = makeTree(0.8); t.position.set(side * 2.45, 0, -0.9); g.add(t); // (its crown stays clear of the lane behind the row)
+    const t = makeTree(0.62); t.position.set(side * 2.3, 0, -0.95); g.add(t); // (low enough that the chorus on the stack shows over it)
     const apple = makeApple(0.45); apple.position.set(side * 1.25, 0.13, 0.55); apple.rotation.set(0.2, 0.6, -0.3); g.add(apple);
   } else if (kind === 'flowers') {
     const cols = [0xff8fc0, 0xffd23f, 0xffffff, 0xa77bff, 0xff5a5a];
     for (let i = 0; i < 7; i++) { const f = makeFlower(cols[i % 5]); const a = Math.PI * (0.05 + i * 0.15); f.position.set(-Math.cos(a) * 1.6, 0, -Math.sin(a) * 0.7 - 0.6); f.scale.setScalar(1.15); g.add(f); } // behind the feet, never in front
   } else if (kind === 'trough' && propModel('prop_trough')) {
     // the trough stands behind, to one side (nothing else beside it to bump into a neighbour)
-    g.add(prop('prop_trough', 0.95, 0, -1.45));
+    g.add(prop('prop_trough', side * 0.7, 0, -1.45));
   } else if (kind === 'trough') {
     const t = box(1.6, 0.55, 0.6, 0xa0623a, 0.95, 0.3, -1.45);
     const w = new T.Mesh(geo.box(1.45, 0.05, 0.45), toon(0x6fd0f0)); w.position.set(0.95, 0.56, -1.45);
@@ -115,7 +118,7 @@ export function makeSpot(kind, { side = -1 } = {}) {
     for (const x of [-1.5, 1.5]) { const b = mesh(geo.sphere(0.45, 12, 10), 0x5cc45a, { outline: 0.016 }); b.position.set(x, 0.35, -0.3); g.add(b); }
     g.add(h);
   } else if (kind === 'pumpkins') {
-    for (const [x, z, r] of [[-1.25, -1.3, 0.42], [1.3, -1.4, 0.5], [1.15, 0.75, 0.3]]) { // clear of the animal's arms and hooves
+    for (const [x, z, r] of [[-1.25, -1.3, 0.42], [1.22, -1.4, 0.5], [side * 1.3, 0.85, 0.3]]) { // clear of the animal's arms and hooves (the front one inward at the end of the row: never cut by the frame)
       const big = makePumpkin(r / 0.45); // the farm's pumpkin
       if (big) { big.position.set(x, 0, z); big.rotation.y = x * 1.3; g.add(big); continue; }
       const pk = new T.Group(); pk.position.set(x, 0, z);
@@ -124,8 +127,8 @@ export function makeSpot(kind, { side = -1 } = {}) {
       g.add(pk);
     }
   } else if (kind === 'cart' && propModel('prop_haycart')) {
-    // the hay cart stands back and to the side, its shafts pointing away to the back
-    g.add(prop('prop_haycart', 1.2, 0, -1.25, 0.85, 0.25));
+    // the hay cart stands right behind, its shafts pointing away to the back
+    g.add(prop('prop_haycart', -0.3, 0, -1.68, 0.85, 0.25));
     straw(g, 0.9, 0.9, 0xe8c878);
   } else if (kind === 'cart') {
     // a hay cart behind
@@ -134,6 +137,7 @@ export function makeSpot(kind, { side = -1 } = {}) {
     for (const x of [-0.9, 0.9]) { const w = mesh(geo.cyl(0.55, 0.55, 0.12, 16), 0x8a5228, { outline: 0.02 }); w.rotation.x = Math.PI / 2; w.position.set(x, 0.55, -0.68); g.add(w); const hub = mesh(geo.sphere(0.12, 8, 6), 0xffd23f, { outline: 0.01 }); hub.position.set(x, 0.55, -0.6); g.add(hub); }
     g.add(bed, hay, disc(1.0, 0xd9b27a, 0.025, 1.4, 0.8));
   }
+  if (back) for (const o of g.children) if (o.position.z < -0.2) o.position.z -= back;   // (the ground patches stay under the feet)
   g.userData.kind = kind;
   return g;
 }
@@ -150,26 +154,25 @@ export function makeFeedBowl() {
   return g;
 }
 // The hay stack the farm chorus stands on (in front of the farm fence): a front step one bale high and a back row two
-// bales high, square bales (prop_hay) laid end to end. Origin on the ground at the centre of its front face; it reaches
+// bales high, square bales (prop_moo_bale) laid end to end. Origin on the ground at the centre of its front face; it reaches
 // back to z -1.52. HAY_STACK = { w, step: { y, z }, top: { y, z } } (top = where the chorus stands, step = the hop up).
 export const HAY_STACK = { w: 9.0, step: { y: 1.08, z: -0.39 }, top: { y: 2.16, z: -1.15 } };
 export function makeHayStack() {
   const g = new T.Group();
-  const bale = (x, y, z, sz, ry, straws) => {
-    const pm = propModel('prop_hay');
+  const STRAW = [0xffffff, 0xfff1d8, 0xf6ead0];   // neighbouring bales differ a little
+  let n = 0;
+  const bale = (x, y, z, ry) => {
+    const pm = propModel('prop_moo_bale', { tint: STRAW[n++ % 3] });
     if (!pm) { const b = mesh(geo.box(1.48, 1.08, 0.74), 0xf0c648, { hull: 1.03 }); b.position.set(x, y + 0.54, z); return b; }
     stillProp(pm);
-    pm.scale.set(0.6, 0.6, sz);
     pm.position.set(x, y, z); pm.rotation.y = ry;
-    const l = pm.userData.model.userData.layers?.straws; // loose straws on top: only where nothing stands
-    if (l && !straws) { l.mesh.visible = false; l.outline.visible = false; }
     return pm;
   };
   for (let i = 0; i < 6; i++) {
     const x = -3.75 + i * 1.5;
-    g.add(bale(x + Math.sin(i * 2.3) * 0.03, 0, -0.39, 0.4, Math.sin(i * 1.7) * 0.02, true));   // the step
-    g.add(bale(x - Math.sin(i * 1.9) * 0.03, 1.08, -1.15, 0.4, Math.sin(i * 2.9) * 0.02, false)); // the top row (on the hidden lower row)
-    g.add(bale(x, 0, -1.15, 0.4, 0, false));
+    g.add(bale(x + Math.sin(i * 2.3) * 0.03, 0, -0.39, Math.sin(i * 1.7) * 0.02));   // the step
+    g.add(bale(x - Math.sin(i * 1.9) * 0.03, 1.08, -1.15, Math.sin(i * 2.9) * 0.02)); // the top row (on the hidden lower row)
+    g.add(bale(x, 0, -1.15, 0));
   }
   return g;
 }
@@ -260,15 +263,9 @@ export function makeBackdrop(level) {
       const f = makeFlower(cc[i % 4]); f.position.set(x, 0, z); f.scale.setScalar(1.2); g.add(f);
     }
   } else if (level === 1) {
-    // the barnyard: a packed-dirt yard with a cart wheel and a few hens' feathers
+    // the barnyard: a packed-dirt yard with a few stones round its edge
     const yard = new T.Mesh(geo.circle(1, 48), toon(0xd9b27a)); yard.rotation.x = -Math.PI / 2; yard.scale.set(8.2, 2.9, 1); yard.position.set(0, 0.012, 0.2); g.add(yard);
     for (let i = 0; i < 30; i++) { const p = mesh(geo.sphere(0.12, 6, 5), i % 2 ? 0xc9a06a : 0xb88f5a, { outline: 0 }); p.scale.y = 0.35; const a = i * 2.4, r = 0.85 + (i % 3) * 0.05; p.position.set(Math.cos(a) * 8.2 * r, 0.03, 0.2 + Math.sin(a) * 2.9 * r); g.add(p); }
-    const cw = prop('prop_cartwheel', 7.6, 1.0, -2.6, 1.05, -0.5);
-    if (cw) { cw.rotation.z = 0.15; g.add(cw); }
-    const wheel = new T.Group(); wheel.position.set(7.6, 1.0, -2.6); wheel.rotation.y = -0.5;
-    if (!cw) wheel.add(mesh(geo.torus(0.9, 0.09, Math.PI * 2, 6, 24), 0x8a5228, { outline: 0.015 }));
-    for (let i = 0; i < 6; i++) { const sp = new T.Mesh(geo.box(0.07, 1.75, 0.07), toon(0xa0623a)); sp.rotation.z = (i / 6) * Math.PI; wheel.add(sp); }
-    if (!cw) g.add(wheel);
   } else {
     // the garden: a long trimmed hedge behind the fence (clear of the straw bed by the fence at z -3.3 and of Pip's
     // hay bale), with glowing lanterns on posts in front of it
@@ -286,25 +283,43 @@ export function makeBackdrop(level) {
   return g;
 }
 
-// ---- the sound bubble: a speech bubble by Pip with a little icon (the animal on Levels 1-2, just a note on Level 3) ----
-const ICON = { cow: '🐮', pig: '🐷', sheep: '🐑', duck: '🦆', hen: '🐔', horse: '🐴' };
+// ---- the sound bubble: a speech bubble by Pip with a picture of the animal (or just a note, on Levels 2-3) ----
+const pics = new Map();   // kind → a photo of our own model's head on white
+// takes the photo once per kind, from the animal standing ready for the round
+export function takePicture(kind, a) {
+  if (pics.has(kind)) return;
+  const an = a.userData.anchors || {}, h = a.userData.head;
+  a.updateMatrixWorld(true);
+  const c = h && h !== a ? h.getWorldPosition(new T.Vector3()) : a.localToWorld(new T.Vector3(0, 1.6, 0));
+  const box = new T.Box3().setFromObject(a), top = box.max.y;
+  if (an.mouth) c.y = a.localToWorld(new T.Vector3(...an.mouth)).y;
+  const half = (top - c.y) * 0.5 + 0.28;               // from just under the chin to the top of the ears
+  c.y = top - half + 0.06; c.x = a.position.x;
+  const cv = photoCanvas(a, { bg: 0xffffff, size: 256, focus: c, radius: half * 1.12 });
+  if (cv) pics.set(kind, cv);
+}
 const texCache = new Map();
-function bubbleTex(icon, col) {
-  const key = icon + col;
+function drawNote(x, col) {
+  x.strokeStyle = x.fillStyle = col; x.lineWidth = 11; x.lineCap = x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(110, 146); x.lineTo(110, 72); x.lineTo(158, 60); x.lineTo(158, 134); x.stroke();
+  x.lineWidth = 20; x.beginPath(); x.moveTo(111, 78); x.lineTo(157, 66); x.stroke();
+  for (const [cx, cy] of [[97, 148], [145, 136]]) { x.beginPath(); x.ellipse(cx, cy, 19, 14, -0.35, 0, Math.PI * 2); x.fill(); }
+}
+function bubbleTex(kind, col) {
+  const pic = kind && pics.get(kind), key = (pic ? kind : 'note') + col;
   if (texCache.has(key)) return texCache.get(key);
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const x = c.getContext('2d');
-  x.lineWidth = 10; x.strokeStyle = '#3a2838'; x.fillStyle = '#ffffff';
+  x.lineWidth = 10; x.lineJoin = 'round'; x.strokeStyle = '#3a2838'; x.fillStyle = '#ffffff';
   x.beginPath(); x.ellipse(128, 112, 104, 88, 0, 0, Math.PI * 2); x.fill(); x.stroke();
   // tail towards Pip (bottom-left)
   x.beginPath(); x.moveTo(52, 170); x.lineTo(22, 240); x.lineTo(96, 192); x.closePath(); x.fill(); x.stroke();
   x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(128, 112, 98, 82, 0, 0, Math.PI * 2); x.fill();
+  if (pic) { x.save(); x.beginPath(); x.ellipse(128, 112, 97, 81, 0, 0, Math.PI * 2); x.clip(); x.drawImage(pic, 128 - 74, 112 - 72, 148, 148); x.restore(); }
+  else drawNote(x, col);
   // sound waves either side
-  x.strokeStyle = col; x.lineWidth = 9; x.lineCap = 'round';
-  for (const s of [-1, 1]) for (const r of [26, 46]) { x.beginPath(); x.arc(128 + s * 52, 112, r, s < 0 ? Math.PI * 0.75 : -Math.PI * 0.25, s < 0 ? Math.PI * 1.25 : Math.PI * 0.25); x.stroke(); }
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  if (icon === '♪') { x.fillStyle = col; x.font = 'bold 110px sans-serif'; x.fillText('♪', 128, 116); }
-  else { x.font = '92px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.fillText(icon, 128, 118); }
+  x.strokeStyle = col; x.lineWidth = 8; x.lineCap = 'round';
+  for (const s of [-1, 1]) for (const r of [14, 30]) { x.beginPath(); x.arc(128 + s * 58, 112, r, s < 0 ? Math.PI * 0.75 : -Math.PI * 0.25, s < 0 ? Math.PI * 1.25 : Math.PI * 0.25); x.stroke(); }
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
   texCache.set(key, t);
   return t;
@@ -318,7 +333,7 @@ export function makeSoundBubble() {
   return sp;
 }
 export function setBubble(sp, kind, col, soundOnly) {
-  sp.material.map = bubbleTex(soundOnly ? '♪' : ICON[kind], col);
+  sp.material.map = bubbleTex(soundOnly ? null : kind, col);
   sp.material.needsUpdate = true;
 }
 
@@ -352,6 +367,28 @@ function puddle(s, root, a, kind) {
   return q;
 }
 
+// A tilted or rolling animal must rest on the ground, never go through it: groundPts samples its skin once (standing,
+// in its own space); rest() then sets its height so its lowest point is at y.
+function groundPts(a) {
+  const pts = [], v = new T.Vector3();
+  a.updateMatrixWorld(true);
+  a.traverse((m) => {
+    if (!m.isMesh || !m.visible || m.userData.outline || !m.geometry.attributes.position) return;
+    const n = m.geometry.attributes.position.count, step = Math.max(1, Math.floor(n / 260));
+    for (let i = 0; i < n; i += step) { m.getVertexPosition(i, v); pts.push(a.worldToLocal(m.localToWorld(v.clone()))); }
+  });
+  return pts;
+}
+const _m = new T.Matrix4(), _v = new T.Vector3();
+function rest(a, pts, y) {
+  _m.compose(_v.set(0, 0, 0), a.quaternion, a.scale);
+  const e = _m.elements;
+  let lo = Infinity;
+  for (const p of pts) lo = Math.min(lo, e[1] * p.x + e[5] * p.y + e[9] * p.z);
+  a.position.y = y - lo;
+}
+const ramp = (p, a, b) => Ease.inOut(Math.max(0, Math.min(1, (p - a) / (b - a))));
+
 export const SIGNATURE = {
   // the cow munches a mouthful of grass
   async cow(s, a, root) {
@@ -359,7 +396,9 @@ export const SIGNATURE = {
     const tuft = new T.Group();
     for (let i = -2; i <= 2; i++) { const b = mesh(geo.cone(0.07, 0.6, 5), i % 2 ? 0x58b43a : 0x7fc24a, { outline: 0.01 }); b.position.set(0.25, i * 0.05, 0); b.rotation.z = -Math.PI / 2 + i * 0.25; tuft.add(b); }
     const fl = mesh(geo.sphere(0.07, 8, 6), 0xffd23f, { outline: 0.008 }); fl.position.set(0.55, 0.12, 0); tuft.add(fl);
-    tuft.position.set(0.1, -0.42, 0.8); h.add(tuft);
+    const mo = a.userData.anchors?.mouth;   // (the stalks are held in the mouth)
+    if (mo) { a.updateMatrixWorld(true); tuft.position.copy(h.worldToLocal(a.localToWorld(new T.Vector3(mo[0] + 0.02, mo[1] - 0.03, mo[2] + 0.06)))); } else tuft.position.set(0.1, -0.42, 0.8);
+    h.add(tuft);
     const r0 = h.rotation.z, x0 = h.rotation.x;
     sfx.crunch();
     await s.anim(1.3, (_, p) => {
@@ -370,23 +409,28 @@ export const SIGNATURE = {
     });
     h.remove(tuft); h.rotation.z = r0; h.rotation.x = x0;
   },
-  // the pig rolls over in a mud puddle and comes up muddy (and stays muddy)
+  // the pig flops onto its side in a mud puddle, rolls right over, and gets up muddy (and stays muddy)
   async pig(s, a, root) {
-    const home = a.position.clone(), base = a.userData.baseScale ?? 1, c = 0.9 * base;
+    const home = a.position.clone(), yaw = a.rotation.y, order = a.rotation.order, wet = a.userData.spot === 'pond';
+    const pts = groundPts(a), tall = pts.reduce((h, p) => Math.max(h, p.y), 0) * a.scale.y;
+    const side = home.x > 0.3 ? 1 : -1;                  // it lies with its head toward the middle of the row
     puddle(s, root, a, 'mud');
-    sfx.splash();
-    // roll over sideways around the middle of the body
-    // (a calm roll: 1.7 s on a sine ease, never a fast spin)
-    await s.anim(1.7, (_, p) => {
-      const e = (1 - Math.cos(p * Math.PI)) / 2;
-      const th = e * Math.PI * 2;
-      a.rotation.z = th;
-      a.position.set(home.x + c * Math.sin(th), home.y + c - c * Math.cos(th) + Math.sin(e * Math.PI) * 0.3, home.z);
+    a.rotation.order = 'ZYX';                             // (turns about its own length first, then tips over)
+    let down = false, dirty = false;
+    // lean away, flop over, one slow roll along its length with a wriggle, and up again
+    await s.anim(1.9, (_, p) => {
+      const tip = ramp(p, 0.08, 0.3) - ramp(p, 0.76, 1), roll = ramp(p, 0.26, 0.78);
+      const z = side * (tip * 1.5 - 0.14 * Math.sin(Math.min(1, p / 0.12) * Math.PI) + tip * Math.sin(p * 26) * 0.05);
+      a.rotation.z = z;
+      a.rotation.y = yaw + side * roll * Math.PI * 2;
+      a.position.x = home.x + Math.sin(z) * tall * 0.5;  // (it stays over the puddle)
+      rest(a, pts, home.y);
+      if (!down && p > 0.27) { down = true; sfx.splash(); bits(s, root, new T.Vector3(home.x, home.y + 0.25, home.z + 0.5), wet ? 0x7fd0ff : 0x6b4423, 9, { up: 2.6, spread: 2.0, r: 0.1 }); }
+      // the mud stays on: soft painted splats on its skin (the model's hidden 'cloth_mud' layer), all level
+      if (!dirty && !wet && p > 0.5) { dirty = true; a.userData.wear?.('cloth_mud', true); }
     });
-    a.rotation.z = 0; a.position.copy(home);
-    bits(s, root, home.clone().add(new T.Vector3(0, 0.3, 0.3)), 0x6b4423, 10, { up: 3, spread: 2.2, r: 0.11 });
-    // the mud stays on: soft painted splats on its skin (the model's hidden 'cloth_mud' layer), all level
-    a.userData.wear?.('cloth_mud', true);
+    a.rotation.order = order;
+    a.rotation.set(0, yaw, 0); a.position.copy(home);
   },
   // the sheep's wool goes POOF
   async sheep(s, a, root) {
@@ -431,17 +475,23 @@ export const SIGNATURE = {
       await s.anim(0.24, (_, p) => { a.position.y = y0 + Math.sin(p * Math.PI) * 0.18; a.rotation.z = r0 + (i % 2 ? 1 : -1) * Math.sin(p * Math.PI) * 0.08; });
     }
     a.position.y = y0; a.rotation.z = r0;
-    await s.anim(0.6, (_, p) => { a.rotation.x = x0 - Math.sin(p * Math.PI) * 0.35; });
-    a.rotation.x = x0;
+    const pts = groundPts(a);
+    await s.anim(0.7, (_, p) => { a.rotation.x = x0 - Math.sin(p * Math.PI) * 0.32; rest(a, pts, y0); }, Ease.inOut);
+    a.rotation.x = x0; a.position.y = y0;
   },
-  // the duck dunks in a puddle and splashes
+  // the duck sits down in the water like a boat, dips its bill, and shakes the drops off
   async duck(s, a, root) {
-    const home = a.position.clone();
+    const home = a.position.clone(), h = a.userData.head && a.userData.head !== a ? a.userData.head : null;
+    const hx = h ? h.rotation.x : 0, rz = a.rotation.z;
     puddle(s, root, a, 'water');
-    await s.anim(0.45, (_, p) => { a.position.y = home.y - Math.sin(p * Math.PI / 2) * 0.35; a.rotation.x = Math.sin(p * Math.PI / 2) * 0.5; });
+    await s.anim(0.5, (e) => { a.position.y = home.y - 0.2 * e; if (h) h.rotation.x = hx + 0.45 * e; }, Ease.inOut);
     sfx.splash();
-    bits(s, root, home.clone().add(new T.Vector3(0, 0.3, 0.3)), 0x7fd0ff, 14, { up: 4, spread: 2.2, r: 0.1 });
-    await s.anim(0.6, (_, p) => { a.position.y = home.y - 0.35 + Math.sin(p * Math.PI) * 0.9 + p * 0.35; a.rotation.x = 0.5 * (1 - p); }, Ease.out);
-    a.position.copy(home); a.rotation.x = 0;
+    bits(s, root, home.clone().add(new T.Vector3(0, 0.3, 0.7)), 0x7fd0ff, 12, { up: 3.4, spread: 2.0, r: 0.09 });
+    await s.anim(0.8, (e, p) => {
+      a.position.y = home.y - 0.2 * (1 - e);
+      a.rotation.z = rz + Math.sin(p * Math.PI * 5) * 0.09 * (1 - p);
+      if (h) h.rotation.x = hx + 0.45 * (1 - Math.min(1, e * 1.6));
+    }, Ease.inOut);
+    a.position.copy(home); a.rotation.z = rz; if (h) h.rotation.x = hx;
   },
 };
