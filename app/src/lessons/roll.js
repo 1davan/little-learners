@@ -91,7 +91,10 @@ export default class RollLesson extends Lesson {
     // nothing behind the track or the nest that looks like a piece or grows out of Mummy: the site cabin (blue on
     // blue behind the box), the digger and the brick stacks go too
     for (const o of this.meadow.children) if (o.isGroup && !o.userData.cloud && o.position.x > 3 && o.position.x < 16 && o.position.z > -16) o.visible = false;
+    for (const o of this.meadow.children) if (o.isGroup && o.position.x < -7 && o.position.x > -14 && o.position.z > -7) o.visible = false;   // (a cone and a barrier half cut off beside Pip)
     this.root.add(this.meadow);
+    this.sunG = this.meadow.children.find((o) => o.userData.sun) || null;
+    if (this.sunG) this.sunG.scale.setScalar(0.85);
     const st = (this.stage = new T.Group());
     this.root.add(st);
     const pl = makePlinth();
@@ -102,7 +105,7 @@ export default class RollLesson extends Lesson {
     if (typeof window !== 'undefined' && window.__rlSkip) this.round = Math.min(window.__rlSkip, this.courses.length - 1);
     const ext0 = this.extents(this.courses[this.round], parseCols(this.courses[this.round]));
     for (let ci = 0; ci <= 10; ci++) {
-      const g = makeColumn(this.tint);
+      const g = makeColumn(this.tint, ci % 2 === 1);
       g.position.set(colX(ci), BASE - ext0[ci] - (ext0[ci] > 0 ? 0.06 : 0), 0);
       st.add(g);
       this.cols.push({ ci, g, kind: 'flat', h: 0, att: [], tintNow: this.tint });
@@ -143,7 +146,8 @@ export default class RollLesson extends Lesson {
       stump.position.set(-7.15, 0, 0.35);
       stump.updateMatrixWorld(true);
       const h0 = new T.Box3().setFromObject(stump).max.y;
-      stump.scale.setScalar(BASE / Math.max(0.1, h0));
+      const k = BASE / Math.max(0.1, h0);
+      stump.scale.set(k * 0.85, k, k * 0.85);
       st.add(stump);
       stump.updateMatrixWorld(true);
       stumpTop = new T.Box3().setFromObject(stump).max.y - 0.03;
@@ -151,6 +155,8 @@ export default class RollLesson extends Lesson {
     this.pip.position.set(-7.15, stumpTop, 0.35);
     this.pip.rotation.y = 0.45;
     this.pip.userData.noWalk = true;
+    this.pip.scale.setScalar(0.74);   // (smaller than the log: it watches, the hoglet and the pieces lead)
+    this.pip.userData.baseScale = 0.74;
     this.pipTop = stumpTop;
     if (this.level === 2) this.makeLanterns();
     // state
@@ -171,7 +177,7 @@ export default class RollLesson extends Lesson {
     this.hog = null;
     this.push = null;
     this.camMode = 'log';
-    this.camC = { pos: V3(-3.4, 3.4, 7), look: V3(-3.4, 2.4, 0), vp: V3(), vl: V3() };
+    this.camC = { ...this.frame([V3(-7.8, stumpTop - 0.3, 0), V3(-3.6, topY(parseCols(this.courses[this.round])[0].h) + 1.75, 0)]), vp: V3(), vl: V3() };
     this.camT = { pos: this.camC.pos.clone(), look: this.camC.look.clone() };
     setCamera(this.camC.pos, this.camC.look);
     this.offs.push(() => rollSound.stop());
@@ -353,8 +359,9 @@ export default class RollLesson extends Lesson {
     if (body) {
       // lifts are purple; the rest wood
       const want = c.kind === 'lift' ? 0xd9c2ff : this.tint;
-      if (c.tintNow !== want) { c.g.remove(body); const nb = makeColumn(want).userData.body; if (nb) { c.g.add(nb); c.g.userData.body = nb; } c.tintNow = want; }
+      if (c.tintNow !== want) { c.g.remove(body); const nb = makeColumn(want, c.ci % 2 === 1).userData.body; if (nb) { c.g.add(nb); c.g.userData.body = nb; } c.tintNow = want; }
     }
+    if (c.g.userData.body) c.g.userData.body.position.y = c.kind === 'lift' ? -0.1 : 0;   // (its own top stays down inside the lift's cap: level, the two flickered pink and purple)
     if (c.kind === 'slope') { const cap = makeSlopeCap(this.tint); if (cap) { c.g.add(cap); c.att.push(cap); } }
     c.water = !!spec.water;
     if (spec.water) {
@@ -959,7 +966,7 @@ export default class RollLesson extends Lesson {
       P.anim = true;
       await this.beat(null, 0.15, { hush: false });
       this.note(true);
-      const y0 = P.obj.position.y, y1 = -(P.sunk + 1);
+      const y0 = P.obj.position.y, y1 = 0.012 - (P.sunk + 1);   // (a hair proud of the track: level with it the two tops flicker)
       await this.s.anim(0.4, (e) => { P.obj.position.y = y0 + (y1 - y0) * e; }, Ease.inOut);
       P.sunk++;
       P.anim = false;
@@ -1460,6 +1467,7 @@ export default class RollLesson extends Lesson {
     this.updateMum(dt, t);
     this.updateNest(dt, t);
     this.updateCamera(dt);
+    this.holdSun();
   }
 
   updateSeesaw(dt) {
@@ -1495,6 +1503,9 @@ export default class RollLesson extends Lesson {
     const N = 3, h = Math.min(dt, 0.05) / N;
     const fo = {};
     let moved = 0, lastSlope = 0;
+    // a lift or see-saw that moved under it since the last frame carries it along (taking that move for its own speed
+    // over one short step used to fling it off the top of a rising lift)
+    if (H.ground) { floorAt(polys, H.x, H.y, fo); if (!fo.wall && Math.abs(fo.y - H.y) < 0.15) H.y = fo.y; }
     for (let k = 0; k < N; k++) {
       if (H.ground) {
         floorAt(polys, H.x, H.y, fo);
@@ -1894,7 +1905,7 @@ export default class RollLesson extends Lesson {
     const d = Hh / 2 / tanV;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 + Hh * (TOP - BOT) / 2;
     const el = 0.14;
-    return { pos: V3(cx, cy + Math.sin(el) * d, Math.cos(el) * d), look: V3(cx, cy, 0) };
+    return { pos: V3(cx, cy + Math.sin(el) * d, Math.cos(el) * d), look: V3(cx, cy, 0), left: cx - W / 2 };
   }
   // everything the child may still need in this puzzle (ahead of the hoglet), as points to keep on screen
   neededPts(H) {
@@ -1937,17 +1948,27 @@ export default class RollLesson extends Lesson {
     if (this.camHold || this.camMode === 'home' || (H && (H.state === 'home' || H.state === 'nest' || H.x > 4.2))) {
       return this.frame([V3(4.6, topY(2), 0), V3(NEST_X - 2.5, 0.1, 0), V3(NEST_X + 3.4, 0.2, 0), V3(NEST_X + 1.5, this.moundTop + 1.9, 0)], 7.2);
     }
-    const pts = [];
+    const pts = [], PIP = [V3(-7.8, (this.pipTop || 0) - 0.3, 0), V3(-6.6, (this.pipTop || 0) + 1.2, 0)];   // Pip beside the log
     if (H && H.state !== 'wait') pts.push(V3(H.x - 0.6, H.y - R, 0), V3(H.x + 0.6, H.y + R + 0.3, 0));
     else {
       const y = topY(this.cols[1].h);
-      pts.push(V3(-6.3, y, 0), V3(-4.6, y + 1.4, 0));
-      if (this.choosing || !this.hog) pts.push(V3(-8.05, this.pipTop || 0, 0), V3(-6.6, (this.pipTop || 0) + 1.35, 0));   // Pip beside the log
+      pts.push(V3(-6.3, y, 0), V3(-4.6, y + 1.75, 0));
+      pts.push(...PIP);
     }
     const need = this.neededPts(H);
     pts.push(...need);
     if (!need.length && H && H.state !== 'wait') pts.push(V3(H.x + 2.2, H.y - 0.3, 0));
-    return this.frame(pts);
+    const f = this.frame(pts);
+    // Pip is in the picture whole or not at all, never cut in half by its edge
+    return f.left < -6.45 && f.left > -7.8 ? this.frame([...pts, ...PIP, V3(-5.5, topY(this.cols[0].h) + 1.75, 0)]) : f;
+  }
+  // The sun keeps its place in the picture (top right, left of the corner button and the Go! badge) wherever the camera
+  // goes, as a real far-off sun does.
+  holdSun() {
+    if (!this.sunG) return;
+    camera.updateMatrixWorld();
+    const p = V3(0.6, 0.78, 0.5).unproject(camera).sub(camera.position).normalize();
+    this.sunG.position.copy(camera.position).addScaledVector(p, 44 / Math.max(0.2, -p.z));
   }
   updateCamera(dt) {
     if (!input.dragging() && !this.finaleOn) {

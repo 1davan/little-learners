@@ -19,7 +19,7 @@ export const NEST_ROWS = [{ z: 0, y: 0.3 }, { z: -0.9, y: 0.8 }, { z: -1.8, y: 1
 export const NEST_COLS = [-0.88, 0.12, 1.12, 2.12, 3.12].map((x) => NEST_X + x);          // 1.0 apart: babies never touch
 export const PAD_X = NEST_X - 1.82;  // the landing pad / lane at the nest's left end
 export const COLORS = { red: 0xff4a4a, green: 0x3fc25a, purple: 0xa064f0 };
-export const WOOD_TINT = [0xffffff, 0xffd9a0, 0x9cb6f2];      // birch, honey oak, periwinkle (per level: Level 3 is cool so its red, orange and yellow pieces stand out at sunset)
+export const WOOD_TINT = [0xffffff, 0xffd9a0, 0xaee2f6];      // birch, honey oak, duck-egg paint (per level: Level 3 is cool so its red, orange and yellow pieces stand out at sunset)
 
 // the chute's top surface (world), from the lip at (5.0, track 1 step) curving down to its end above the nest pad
 export function chutePts() {
@@ -32,14 +32,15 @@ export function chutePts() {
 const ink = (k) => ({ ink: k });
 export function wood(kind, tint, inkW = 0.02) { return scProp(kind, {}, { tint, ink: inkW }); }
 
-export function makeColumn(tint) {
+// turned: the brick faces of the other side show, so a row of columns makes a chequer of two woods
+export function makeColumn(tint, turned = false) {
   const g = new T.Group();
-  const m = scProp('prop_rl_column', { rails: {}, lines: { ink: 0 } }, { tint, ink: 0.02 });
-  if (m) g.add(m);
+  const m = scProp('prop_rl_column', { rails: {}, faces: { ink: 0 }, lines: { ink: 0 } }, { tint, ink: 0.02 });
+  if (m) { if (turned) m.rotation.y = Math.PI; g.add(m); }
   g.userData.body = m;
   return g;
 }
-export function makeSlopeCap(tint) { return scProp('prop_rl_slope', { rails: {} }, { tint, ink: 0.02 }); }
+export function makeSlopeCap(tint) { return scProp('prop_rl_slope', { rails: {}, lines: { ink: 0 } }, { tint, ink: 0.02 }); }
 export function makeLiftCap() { return scProp('prop_rl_lifttop', { arrows: {} }, ink(0.02)); }
 export function makePlinth() { return scProp('prop_rl_plinth', { sockets: { ink: 0.012 }, foot: { ink: 0 } }, ink(0.024)); }
 export function makeLog() { return scProp('prop_rl_log', { moss: {}, leaf: { ink: 0.012 }, win: { ink: 0 }, winrim: { ink: 0.012 } }, ink(0.024)); }
