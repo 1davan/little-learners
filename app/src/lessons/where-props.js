@@ -148,24 +148,31 @@ function makeBoxProp(mode) {
 // leaning on the friend's head with its face showing underneath. It turns about its back edge.
 //   rest: the angle it leans at (measured so the friend, `fwd` in front of the middle, touches nothing);
 //   shut: the angle it first comes down at (0 = flat on the sand; the hat's crown is too shallow for that)
+// Each move takes the cover over from the last one: a move that was overtaken stops writing (an old "come down again"
+// used to flatten the cover onto a friend who had just gone back under). Each resolves to its job number, or 0 if overtaken.
 function liftCover(holder, lift, { rest, fwd, shut = 0 }) {
+  let job = 0;
+  const move = (s, y, x, dur, ease) => {
+    const me = ++job, y0 = holder.position.y, x0 = holder.rotation.x;
+    return s.anim(dur, (e) => {
+      if (me !== job) return;
+      holder.position.y = y0 + (y - y0) * e;
+      holder.rotation.x = x0 + (x - x0) * e;
+    }, ease).then(() => (me === job ? me : 0));
+  };
   return {
-    async lift(s, dur = 0.45) { await Promise.all([s.tween(holder.position, { y: lift }, dur, Ease.inOut), s.tween(holder.rotation, { x: 0 }, dur, Ease.inOut)]); },
+    lift: (s, dur = 0.45) => move(s, lift, 0, dur, Ease.inOut),
     async drop(s, dur = 0.35) {
-      await Promise.all([s.tween(holder.position, { y: 0 }, dur, Ease.in), s.tween(holder.rotation, { x: -shut }, dur, Ease.in)]);
+      if (!await move(s, 0, -shut, dur, Ease.in)) return;
       sfx.thunk();
       s.anim(0.25, (_, p) => { const k = Math.sin(p * Math.PI); holder.scale.set(1 + k * 0.08, 1 + k * 0.05, 1 + k * 0.08); });   // a little give as it lands, not waited for (never squashed flatter: the friend is right under it)
     },
-    tip(s) { return s.tween(holder.rotation, { x: -rest - 0.14 }, 0.4, Ease.inOut); },
-    settle(s) { return s.tween(holder.rotation, { x: -rest }, 0.45, Ease.inOut); },
-    // open: lifted clear, so the friend can hop out from under it without passing through it
-    open(s) { return Promise.all([s.tween(holder.position, { y: lift }, 0.25, Ease.out), s.tween(holder.rotation, { x: 0 }, 0.4, Ease.inOut)]); },
-    // with a scheduler it settles back smoothly; without one it snaps (round reset)
-    reset(s) {
-      holder.scale.setScalar(1);
-      if (!s) { holder.position.y = 0; holder.rotation.x = 0; return; }
-      return Promise.all([s.tween(holder.position, { y: 0 }, 0.45, Ease.inOut), s.tween(holder.rotation, { x: 0 }, 0.45, Ease.inOut)]).then(() => sfx.tap());
-    },
+    tip: (s) => move(s, 0, -rest - 0.14, 0.4, Ease.inOut),
+    settle: (s) => move(s, 0, -rest, 0.45, Ease.inOut),
+    // open: lifted clear, so the friend can come out from under it without passing through it
+    open: (s) => move(s, lift, 0, 0.25, Ease.out),
+    // back down on the sand; `after` = the job it follows (it stays away if the cover has been taken over since)
+    async reset(s, after = job) { if (after === job && await move(s, 0, 0, 0.45, Ease.inOut)) sfx.tap(); },
     fwd,
     hides: true,
   };

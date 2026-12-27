@@ -15,7 +15,7 @@ import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { Ease } from '../engine/tween.js';
 import { physics } from '../engine/physics.js';
-import { project, screenRadius, setCamera, camera } from '../engine/stage.js';
+import { project, screenRadius, screenToPlaneZ, setCamera, camera } from '../engine/stage.js';
 import { geo, basic } from '../engine/toon.js';
 import { makeProp, makeBit, PROP_NAME, splashCrown, zoneIds, makeRainCloud, makeRainbow, makeSoftDrop } from './where-props.js';
 
@@ -24,6 +24,7 @@ const L = -2.7, R = 3.2;   // L leaves Pip (x -6.5) room: an open box's flap or 
 // the places she has used wait at the back of the beach, small, with their friend still in / on / under them
 const KEEP_Z = -4.4, KEEP_S = 0.42, KEEP_X = [-4.9, -2.8, -0.7, 1.4, 3.5, 5.6];   // six spots, well behind the play area
 
+const HOLD_Z = 3.6;   // in the free play a friend she picks up comes out here, in front of every place, so it never passes through one
 const LANE_Z = -2.8, LANE_S = { hat: 0.45, boat: 0.6 }, KEEP_SMALL = { hat: 0.37, boat: 0.38 };   // where a finished place steps back to, and how small (the wide ones smaller, so neighbours never touch)
 
 // Who can be placed or can watch. size = scale; call = their sound.
@@ -71,13 +72,29 @@ const PLANS = [
     { want: 'in', story: 'sail', props: [['boat', null, -2.6], ['bucket', 'down', R]], twist: 'swap', bits: ['shell', 'coin'] },
   ],
 ];
+const GLIDE = (t) => 0.5 - 0.5 * Math.cos(Math.PI * t);   // an even walk: no dash in the middle
 const WORD = { in: 'In', on: 'On', under: 'Under' };
 const placeLine = (id, kind) => `${WORD[id]} the ${PROP_NAME[kind]}!`;
+
+// the thought bubble: a soft pill (a rounder corner than an oval has, so the friend's start spot fits inside), radius 1
+const PILL = 2.8;
+const pillGeo = (() => {
+  const pts = [];
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2, c = Math.cos(a), d = Math.sin(a);
+    pts.push(new T.Vector2(Math.sign(c) * Math.abs(c) ** (2 / PILL), Math.sign(d) * Math.abs(d) ** (2 / PILL)));
+  }
+  const g = new T.ShapeGeometry(new T.Shape(pts));
+  g.userData.shared = true;
+  return g;
+})();
 
 export default class WhereLesson extends Lesson {
   build() {
     // closer in: the props and the friend are big, the sand in front is used
-    setCamera(new T.Vector3(0, 3.2, 12.6), new T.Vector3(0, 1.8, 0));
+    // (on a narrow screen, 4:3, a little further back: Pip and the watching gull are whole there too)
+    const wide = Math.max(1, 0.582 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
+    setCamera(new T.Vector3(0, 3.2, 12.6 * wide), new T.Vector3(0, 1.8, 0));
     this.pip.position.set(-6.5, 0, -0.8);
     this.plan = PLANS[this.level];
     this.props = [];
@@ -203,10 +220,13 @@ export default class WhereLesson extends Lesson {
     g.position.copy(at);
     this.root.add(g);
     const ud = g.userData;
+    const box = new T.Box3().setFromObject(g);
+    ud.tall = box.max.y - box.min.y;
     // crab legs aren't in the model contract: use them if published, else find the thin low cylinders
     ud.legs = ud.legs || (ud.kind === 'crab' ? g.children.filter((m) => m.isMesh && m.geometry?.type === 'CylinderGeometry' && m.position.y < 0.4) : []);
     for (const l of ud.legs) l.userData.rx0 = l.rotation.x;
     ud.eyeQ = (ud.eyes || []).map((e) => e.quaternion.clone());
+    ud.eyeY = (ud.eyes || []).map((e) => e.scale.y);
     for (const w of [...(ud.wings || []), ...(ud.claws || [])]) w.userData.r0 = w.rotation.clone();
     return g;
   }
@@ -252,7 +272,7 @@ export default class WhereLesson extends Lesson {
       const xa = a.position.x, xb = b.position.x;
       swapP = propsP.then(() => {
         sfx.whoosh();
-        return this.s.anim(0.9, (e) => { a.position.x = xa + (xb - xa) * e; b.position.x = xb + (xa - xb) * e; a.position.z = Math.sin(e * Math.PI) * 1.2; b.position.z = -Math.sin(e * Math.PI) * 1.2; }, Ease.inOut);
+        return this.s.anim(0.9, (e) => { a.position.x = xa + (xb - xa) * e; b.position.x = xb + (xa - xb) * e; a.position.z = Math.sin(e * Math.PI) * 1.2; b.position.z = -Math.sin(e * Math.PI) * 1.2; }, GLIDE);
       });
     }
     // walks / scuttles in at an easy pace (under 5 units/s; the motion layer adds the gait); about 1.35 s
@@ -277,11 +297,15 @@ export default class WhereLesson extends Lesson {
     this.drag = input.addDrag(ch, {
       radius: 1.1 * CAST[ch.userData.who].size, minY: 0, offset: new T.Vector3(0, 0.6, 0),
       zones: () => this.zones(),
+      magnet: free ? 0.15 : 0.3,   // (in the free play ON and UNDER sit close together: a strong pull flicked the friend from one to the other)
       onPick: () => this.onPick(),
-      onMove: (_t, z) => this.onHover(z),
+      onMove: (_t, z) => { ch.position.y = Math.min(ch.position.y, this.lid(ch, ch.position.z)); this.onHover(z); },
       onDrop: (z, info) => (free ? this.freeDrop(z, info) : this.drop(z, info)),
     });
   }
+
+  // how high she can lift the friend at depth z: its head stays on screen, just under the caption
+  lid(ch, z) { return Math.max(0.5, screenToPlaneZ(innerWidth / 2, innerHeight * 0.115, z).y - ch.userData.tall * 1.16 - 0.15); }
 
   // loose bits rain in: onto the sand, or into a container that is NOT the one the friend goes into
   // (so the friend never lands on top of a shell, and nothing needs knocking out of its way)
@@ -309,16 +333,25 @@ export default class WhereLesson extends Lesson {
 
   onPick() {
     const fromUnder = this.freeOn && this.freeAt?.id === 'under' && this.freeAt.obj.userData.cover?.hides;
-    if (this.freeOn && this.freeAt) this.leaveSpot();
     const ch = this.char, base = ch.userData.baseScale;
+    this.endGag(ch);
+    if (this.freeOn && this.freeAt) this.leaveSpot();
     if (this.homeTok) this.homeTok.dead = true;   // grabbed again while hopping home: the finger wins
     ch.rotation.set(0, 0, 0);
     this.nudgeOff = true;
     this.carrying = true;
     sfx[CAST[ch.userData.who].call]();
     const grow = (dur) => this.s.tween(ch.scale, { x: base * 1.12, y: base * 1.12, z: base * 1.12 }, dur, Ease.back);
-    if (fromUnder) this.s.wait(0.18).then(() => { if (this.carrying) grow(0.22); });   // full size again only once the cover is up out of its way
+    if (fromUnder) this.s.wait(0.26).then(() => { if (this.carrying) grow(0.22); });   // full size again only once the cover is up out of its way
     else grow(0.15);
+  }
+
+  // A gag plays on a friend only until she picks it up: live(ch) gives a check that turns false at that moment.
+  live(ch) { const n = ch.userData.gagN || 0; return () => !this.dead && (ch.userData.gagN || 0) === n; }
+  endGag(ch) {
+    const ud = ch.userData;
+    ud.gagN = (ud.gagN || 0) + 1;
+    (ud.eyes || []).forEach((e, i) => { e.scale.y = ud.eyeY[i]; });
   }
 
   // a little hello from the prop when the friend is carried over it (a soft lean; no sound per hover)
@@ -348,21 +381,23 @@ export default class WhereLesson extends Lesson {
     const ch = this.char, base = ch.userData.baseScale;
     this.carrying = false;
     const tok = (this.homeTok = {});
-    this.arc(ch, this.home || SPAWN, 0.8, 0.6, tok).then((done) => { if (done) sfx.land(); });
+    this.pullDone().then(() => this.arc(ch, this.home || SPAWN, 0.8, 0.6, tok)).then((done) => { if (done) sfx.land(); });
     this.s.tween(ch.scale, { x: base, y: base, z: base }, 0.3);
   }
 
-  // A ballistic hop (constant gravity: straight-line ground speed plus a parabola), then a squashy landing.
+  // A ballistic hop (constant gravity), its top `apex` above where it lands. Let go of higher up than that, it simply
+  // falls: it never rises above her finger (it went off the top of the screen, behind the caption).
   // tok: picking the friend up again mid-hop cancels it (tok.dead), so the hop never fights the finger
   // over: the share of the time in which it has travelled all the way across (< 1 = it then comes straight down, so its
   // feet clear the wall or edge in front of the spot instead of passing through it)
   async arc(obj, to, apex = 1, dur = 0.4, tok = null, over = 1) {
+    if (tok?.dead) return false;
     const from = obj.position.clone();
-    const top = Math.max(0, Math.max(from.y, to.y) + apex - (from.y + to.y) / 2);
+    const top = Math.max(from.y, to.y + apex), up = Math.sqrt(top - from.y), k = up + Math.sqrt(top - to.y), t0 = up / k;
     await this.s.anim(dur, (_, t) => {
       if (tok?.dead) return;
       const h = over < 1 ? 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / over)) : t;
-      obj.position.set(from.x + (to.x - from.x) * h, from.y + (to.y - from.y) * t + 4 * top * t * (1 - t), from.z + (to.z - from.z) * h);
+      obj.position.set(from.x + (to.x - from.x) * h, top - (k * (t - t0)) ** 2, from.z + (to.z - from.z) * h);
     });
     if (tok?.dead) return false;
     obj.position.copy(to);
@@ -370,10 +405,10 @@ export default class WhereLesson extends Lesson {
   }
   // an arc whose length sets its time (never faster than about 5 units/s: a hop, not a throw)
   hopDur(obj, to, min = 0.6) { return Math.max(min, obj.getWorldPosition(new T.Vector3()).distanceTo(to) / 5); }
-  async squash(obj, amt = 0.25, dur = 0.16) {
-    const base = obj.userData.baseScale ?? 1;
-    await this.s.anim(dur, (_, p) => { const k = 1 - Math.sin(p * Math.PI) * amt; obj.scale.set(base / Math.sqrt(k), base * k, base / Math.sqrt(k)); });
-    obj.scale.setScalar(base);
+  async squash(obj, amt = 0.25, dur = 0.16, fit = 1) {
+    const base = (obj.userData.baseScale ?? 1) * fit, live = this.live(obj);
+    await this.s.anim(dur, (_, p) => { if (!live()) return; const k = 1 - Math.sin(p * Math.PI) * amt; obj.scale.set(base / Math.sqrt(k), base * k, base / Math.sqrt(k)); });
+    if (live()) obj.scale.setScalar(base);
   }
 
   async drop(zone, { tapped }) {
@@ -420,7 +455,7 @@ export default class WhereLesson extends Lesson {
     }
     let clear;
     this.clearP = last ? null : new Promise((res) => { clear = res; });
-    const placed = this.placeIn(ch, wz);
+    const placed = (this.placed = this.placeIn(ch, wz));
     this.station = placed.then((rest) => this.afterPlaced(ctx, rest, clear));
     await Promise.race([placed, this.wait(0.3)]);
     if (this.dead) return;
@@ -443,7 +478,7 @@ export default class WhereLesson extends Lesson {
     const p0 = prop.position.clone(), p1 = new T.Vector3(p0.x, 0, LANE_Z);
     this.s.wait(0.3).then(() => clear?.());   // the next places start growing once it is out of their way (sooner, they grew through it)
     const s1 = LANE_S[wz.prop] ?? 0.7;
-    await this.s.anim(0.48, (e) => { prop.position.lerpVectors(p0, p1, e); prop.scale.setScalar(s0 + (s1 - s0) * e); }, Ease.inOut);
+    await this.s.anim(0.48, (e) => { prop.position.lerpVectors(p0, p1, e); prop.scale.setScalar(s0 + (s1 - s0) * e); }, GLIDE);
     await this.toKeep(prop);
     await Promise.all([gag, story]);
     if (ch.userData.claws && wz.id !== 'in') this.clawsUp(ch, 0, 0.3);
@@ -478,11 +513,11 @@ export default class WhereLesson extends Lesson {
       const to = aboard ? wz.def.seat : rest, top = aboard ? wz.def.seat.y + (rimY - rest.y) : rimY;
       await this.arc(ch, to, Math.max(0.6, top + 0.8 - to.y), this.hopDur(ch, aboard ? wz.obj.userData.ride.localToWorld(to.clone()) : to, 0.75), null, 0.72);
       sfx.thunk();
-      this.squash(ch, 0.3);
+      this.squash(ch, 0.3, 0.16, fit);
       this.clawsUp(ch, 1);   // claws wave up out of the top instead of poking through the walls
     } else if (want === 'on') {
       this.s.tween(ch.scale, { x: base * fit, y: base * fit, z: base * fit }, 0.4);
-      await this.arc(ch, rest, 0.9, this.hopDur(ch, rest, 0.7), null, 0.78);
+      await this.arc(ch, rest, rest.y > 2.5 ? 0.5 : 0.9, this.hopDur(ch, rest, 0.7), null, 0.78);   // (up on the umbrella there is less room above)
       sfx.land();
     } else {
       await this.hideUnder(ch, wz, rest);
@@ -509,12 +544,13 @@ export default class WhereLesson extends Lesson {
       s.anim(1.4, (e) => { z.obj.rotation.y = r0 + e * Math.PI * 2; if (own) ch.rotation.y = e * Math.PI * 2; }, Ease.inOut).then(() => { z.obj.rotation.y = r0; if (own) ch.rotation.y = 0; });
     }
     // bob up, blink, settle back (from where it landed, in its own space)
-    const y0 = ch.position.y;
+    const y0 = ch.position.y, live = this.live(ch);
     return s.anim(1.2, (_, p) => {
+      if (!live()) return;
       ch.position.y = y0 + Math.sin(p * Math.PI * 2) * 0.25 * (1 - p);
       const k = 1 + Math.sin(p * Math.PI * 3) * 0.1 * (1 - p);
       ch.scale.set(base / Math.sqrt(k), base * k, base / Math.sqrt(k));
-    }).then(() => { ch.scale.setScalar(base); ch.position.y = y0; });
+    }).then(() => { if (live()) { ch.scale.setScalar(base); ch.position.y = y0; } });
   }
 
   // claws (crab) lifted by `amt` (0 = rest pose), tweened; they stay up until reset with amt 0
@@ -530,8 +566,10 @@ export default class WhereLesson extends Lesson {
     // land squash, wobble wobble (balancing!)… then claws up: ta-da!
     const claws = ud.claws || ud.wings || [];
     const c0 = claws.map((c) => c.rotation.z);
+    const live = this.live(ch);
     const foot = ud.claws ? 1.0 * fit : 0.4;   // how far out its outer foot is
     return s.anim(1.4, (_, p) => {
+      if (!live()) return;
       const sq = p < 0.15 ? 1 - Math.sin((p / 0.15) * Math.PI) * 0.25 : 1;
       ch.scale.set(base / Math.sqrt(sq), base * sq, base / Math.sqrt(sq));
       ch.rotation.z = p < 0.6 ? Math.sin(p * Math.PI * 3) * 0.2 * (1 - p / 0.6) : 0;
@@ -540,7 +578,7 @@ export default class WhereLesson extends Lesson {
       const up = p > 0.55 ? Ease.back(Math.min(1, (p - 0.55) / 0.2)) : 0;
       claws.forEach((c, i) => { c.rotation.z = c0[i] + (i ? -1 : 1) * up * 0.8; });
       if (p > 0.55) ch.position.y = rest.y + Math.sin(Math.min(1, (p - 0.55) / 0.3) * Math.PI) * 0.3;
-    }).then(() => { ch.rotation.z = 0; ch.scale.setScalar(base); ch.position.copy(rest); claws.forEach((c, i) => (c.rotation.z = c0[i])); });
+    }).then(() => { if (live()) { ch.rotation.z = 0; ch.scale.setScalar(base); ch.position.copy(rest); } claws.forEach((c, i) => (c.rotation.z = c0[i])); });
   }
 
   // UNDER, part 1: the friend shrinks to fit and tucks its claws in, the cover lifts, it walks under at walking pace,
@@ -553,9 +591,9 @@ export default class WhereLesson extends Lesson {
     s.tween(ch.scale, { x: base * fit, y: base * fit * (cover.low ? 0.62 : 1), z: base * fit }, 0.3, Ease.inOut);
     const lifted = cover.lift(s, 0.25);
     const from = ch.position.clone();
-    if (from.y > 0.05) await this.arc(ch, new T.Vector3(from.x, 0, from.z), 0.3, 0.3);   // down onto the sand first
+    if (from.y > 0.05) await this.arc(ch, new T.Vector3(from.x, 0, from.z), 0.2, 0.3 + 0.08 * Math.max(0, from.y - 0.5));   // down onto the sand first
     const d = Math.hypot(rest.x - ch.position.x, rest.z - ch.position.z);
-    await Promise.all([lifted, s.tween(ch.position, { x: rest.x, y: rest.y, z: rest.z }, Math.max(0.4, d / 6.5), (t) => 0.5 - 0.5 * Math.cos(Math.PI * t))]);   // (an even walk, no dash in the middle)
+    await Promise.all([lifted, s.tween(ch.position, { x: rest.x, y: rest.y, z: rest.z }, Math.max(0.4, d / 6.5), GLIDE)]);
     s.tween(ch.scale, { x: base * fit, y: base * 0.62 * fit, z: base * fit }, 0.25, Ease.inOut);
     await cover.drop(s, 0.25);
     for (const b of this.bits) if (physics.has(b) && b.position.distanceTo(z.obj.position) < 3) physics.poke(b, 0.6);
@@ -563,16 +601,20 @@ export default class WhereLesson extends Lesson {
   // UNDER, part 2: it nudges forward and peeks out, blinks and glances left and right; the cover settles back down
   async peek(ch, z, rest) {
     const s = this.s, ud = ch.userData;
-    const cover = z.obj.userData.cover;
-    const step = () => s.tween(ch.position, { z: cover.hides ? cover.fwd : rest.z + 0.12 }, 0.35, Ease.inOut);
-    if (cover.hides) { await cover.tip(s); await step(); } else { step(); await cover.tip(s); }   // the front goes up first, then it looks out
+    const cover = z.obj.userData.cover, live = this.live(ch);   // (she may pick it up at any moment: then the peek is over)
+    const z0 = ch.position.z, z1 = cover.hides ? cover.fwd : rest.z + 0.12;
+    const step = () => s.anim(0.35, (e) => { if (live()) ch.position.z = z0 + (z1 - z0) * e; }, Ease.inOut);
+    if (cover.hides) { await cover.tip(s); if (!live()) return; await step(); } else { step(); await cover.tip(s); }   // the front goes up first, then it looks out
+    if (!live()) return;
     const eyes = ud.eyes || [];
     const ey = eyes.map((e) => e.scale.y);
     await s.anim(1.0, (_, p) => {
+      if (!live()) return;
       const b = Math.abs(Math.sin(p * Math.PI * 2));
       eyes.forEach((e, i) => { e.scale.y = ey[i] * (p < 0.4 ? Math.max(0.15, 1 - b * 0.9) : 1); e.rotation.y = p > 0.4 ? Math.sin((p - 0.4) / 0.6 * Math.PI * 2) * 0.6 : 0; });
       if (ud.head && !eyes.length) ud.head.rotation.y = Math.sin(p * Math.PI * 2) * (cover.hides ? 0.22 : 0.5);   // (a bill has little room under a box)
     });
+    if (!live()) return;
     eyes.forEach((e, i) => { e.scale.y = ey[i]; e.rotation.y = 0; });
     await cover.settle?.(s);   // the cover comes to rest leaning on its head, face showing, never left hovering
   }
@@ -597,9 +639,9 @@ export default class WhereLesson extends Lesson {
       w.forEach((x, i) => this.s.tween(x.rotation, { z: x.userData.r0.z + (i ? -1 : 1) * 1.1 }, 0.5, Ease.inOut));
     } else if (k === 'sleep') {
       // a big slow yawn-stretch
-      const ch = this.char, b = ch.userData.baseScale;
+      const ch = this.char, b = ch.userData.baseScale, live = this.live(ch);
       sfx.aww();
-      this.s.wait(0.3).then(() => this.s.anim(1.2, (_, p) => { const k2 = 1 + Math.sin(p * Math.PI) * 0.1; ch.scale.set(b / Math.sqrt(k2), b * k2, b / Math.sqrt(k2)); })).then(() => { if (!this.carrying) ch.scale.setScalar(b); });
+      this.s.wait(0.3).then(() => this.s.anim(1.2, (_, p) => { if (!live()) return; const k2 = 1 + Math.sin(p * Math.PI) * 0.1; ch.scale.set(b / Math.sqrt(k2), b * k2, b / Math.sqrt(k2)); })).then(() => { if (live()) ch.scale.setScalar(b); });
     }
   }
 
@@ -630,8 +672,8 @@ export default class WhereLesson extends Lesson {
     if (k === 'sun') {   // in the shade at last: a long happy sigh
       joy(1.6);
       sfx.aww();
-      const b = ch.scale.clone();
-      return s.anim(1.2, (_, p) => { const k2 = 1 - Math.sin(p * Math.PI) * 0.08; ch.scale.set(b.x / Math.sqrt(k2), b.y * k2, b.z / Math.sqrt(k2)); }).then(() => ch.scale.copy(b));
+      const b = ch.scale.clone(), live = this.live(ch);
+      return s.anim(1.2, (_, p) => { if (!live()) return; const k2 = 1 - Math.sin(p * Math.PI) * 0.08; ch.scale.set(b.x / Math.sqrt(k2), b.y * k2, b.z / Math.sqrt(k2)); }).then(() => { if (live()) ch.scale.copy(b); });
     }
     if (k === 'hide' && ctx.pal) {
       const pal = ctx.pal, w = pal.userData.wings || [];
@@ -751,6 +793,7 @@ export default class WhereLesson extends Lesson {
     const ch = this.char;
     if (!ch || !ch.parent) return;
     const ud = ch.userData;
+    if (this.pull) this.pullOut(dt);
     const carrying = this.carrying && input.dragging();
     for (const l of ud.legs || []) l.rotation.x = l.userData.rx0 + (carrying ? Math.sin(t * 22 + l.position.z * 9) * 0.6 : 0);
     if (carrying) {
@@ -791,10 +834,10 @@ export default class WhereLesson extends Lesson {
     const g = new T.Group();
     // the bubble: a white cloud-pill with a dark edge, and two little puffs trailing down to the friend
     const W = 1.7, H = 1.2;
-    const edge = new T.Mesh(geo.circle(1, 40), basic(0x3a2838));
+    const edge = new T.Mesh(pillGeo, basic(0x3a2838));
     edge.scale.set(W + 0.07, H + 0.07, 1);
     edge.position.z = -1.0;
-    const fill = new T.Mesh(geo.circle(1, 40), basic(0xffffff));
+    const fill = new T.Mesh(pillGeo, basic(0xffffff));
     fill.scale.set(W, H, 1);
     fill.position.z = -0.98;
     g.add(edge, fill);
@@ -812,28 +855,51 @@ export default class WhereLesson extends Lesson {
     const z = prop.userData.zones[want];
     const fr = CAST[who].make();
     fr.userData.noLook = true; fr.userData.noWalk = true; fr.userData.mini = true;
-    // size everything to fit the bubble (tall umbrella vs. a flat towel); a tall prop is cropped to its top part
+    // size everything to fit the bubble (tall umbrella vs. a flat towel)
     const pb = new T.Box3().setFromObject(prop), fb = new T.Box3().setFromObject(fr);
     const cover = prop.userData.cover;
     const hides = want === 'under' && cover?.hides;
     const fh = (fb.max.y - fb.min.y) * (z.fit ?? 1);   // the friend's height as it sits there
     const lift0 = hides ? fh * 0.92 : 0;               // a covering prop hovers so the friend shows beneath it
-    const tall = want === 'on' ? Math.max(pb.max.y, z.rest.y + fh) : Math.max(Math.min(pb.max.y, 2.6) + lift0, z.rest.y + fh);
+    const tall = want === 'on' ? Math.max(pb.max.y, z.rest.y + fh) : Math.max(pb.max.y + lift0, z.rest.y + fh);
     const fw = fb.max.x - fb.min.x;
-    const k = Math.min(0.7, 1.95 / Math.max(1.2, tall), 2.5 / Math.max(1, pb.max.x - pb.min.x + fw * 0.6));
+    const tilt = scene.rotation.x, fr0 = fr.scale.x, at0 = scene.position;
+    // is a point of the mini scene inside the white? (the scene is nearer to her than the white, so it looks a little bigger)
+    const inside = (x, y, z1) => {
+      const near = 1.09 + z1 / 9.6;
+      const px = (at0.x + x) * near, py = (at0.y + y * Math.cos(tilt) - z1 * Math.sin(tilt)) * near;
+      return Math.abs(px / (W - 0.08)) ** PILL + Math.abs(py / (H - 0.05)) ** PILL < 1;
+    };
+    // Lay it out: the friend starts beside the thing, or in front of it where the bubble is too narrow. If anything would
+    // cross the edge (the friend at its start or up on top, the thing's head or foot), it all moves up a touch, then gets a little smaller.
+    let k = Math.min(0.7, 1.8 / Math.max(1.2, tall), 2.5 / Math.max(1, pb.max.x - pb.min.x + fw * 0.6)), sz, hw;
+    const start = new T.Vector3();
+    const layout = () => {
+      sz = fr0 * k * (z.fit ?? 1) * (want === 'in' ? 0.85 : 1);   // inside: a touch smaller, claws clear of the walls
+      hw = (fw / 2) * sz / fr0;
+      const hh = (fb.max.y - fb.min.y) * sz / fr0, left = pb.min.x * k, right = pb.max.x * k, front = pb.max.z * k;
+      for (let up = 0; up < 0.3; up += 0.05) {
+        at0.y = -tall * k / 2 - 0.02 + up;
+        at0.x = Math.min(-(left - 0.12 - 2 * hw + right) / 2, W * 0.8 - right);   // both in the middle, the thing never over the right edge
+        if (![left, right].every((x) => inside(x * 0.85, 0, front * 0.85))) continue;
+        if (!inside(0, Math.max(pb.max.y, want === 'on' ? z.rest.y : 0) * k, 0) || (want === 'on' && ![-hw, hw].every((dx) => inside(z.rest.x * k + dx * 0.6, z.rest.y * k + hh, 0)))) continue;   // its top; the friend on it
+        if (lift0 && ![left, right].every((x) => inside(x * 0.7, pb.max.y * k + lift0 * k, 0))) continue;
+        for (start.x = left - 0.12 - hw; start.x < 0; start.x += 0.03) {
+          start.z = start.x + hw > left ? Math.min(front + 0.25, 0.9) : 0.3 * k;
+          if ([-hw, hw].every((dx) => inside(start.x + dx, 0, start.z) && inside(start.x + dx, hh, start.z))) return true;
+        }
+      }
+      return false;
+    };
+    while (!layout() && k > 0.2) k *= 0.95;
     prop.scale.setScalar(k);
     scene.add(prop, fr);
     const lift = lift0 * k;
-    const sz = fr.scale.x * k * (z.fit ?? 1) * (want === 'in' ? 0.85 : 1);   // inside: a touch smaller, claws clear of the walls
     fr.scale.setScalar(0.001);
     const rest = z.rest.clone().multiplyScalar(k);
     if (hides) rest.z += 0.18;   // nudged forward a touch so it peeks out
-    const start = new T.Vector3(pb.min.x * k - 0.12 - fw * k * 0.35, 0, 0.5 * k);
-    const midY = Math.min(tall, pb.max.y + lift0) * k / 2;
-    // centred on the prop and the spot the friend ends up in
-    scene.position.set(-((pb.min.x + pb.max.x) / 2) * k + 0.25, -midY - 0.05, 0);
     fr.position.copy(start);   // it is made where it will appear
-    g.userData = { t: 0.3, back: rest.clone(), up: 0, out: null, prop, fr, sz, rest, start, lift, want, k, rim: (z.rim ?? 1) * k, topY: Math.max(pb.max.y * k, rest.y) };
+    g.userData = { t: 0.3, back: rest.clone(), up: 0, out: null, prop, fr, sz, rest, start, lift, want, k, rim: (z.rim ?? 1) * k };
     if (want === 'in' && fr.userData.claws) for (const [i, c] of fr.userData.claws.entries()) c.rotation.z += (i ? -1 : 1) * 1;   // mini claws up too
     const at = this.char ? this.char.position : (this.home || SPAWN);
     g.position.set(Math.max(-2.2, Math.min(2.6, at.x + 0.9)), 3.45, 3.0);
@@ -952,7 +1018,7 @@ export default class WhereLesson extends Lesson {
   // ---- finale: 10 s of free play, then the last place joins the keepsake row and the photo frames the whole row ----
   onFinale() { this.stopStory(); }
   async showOff() {
-    if (this.station) await this.alive(Promise.race([this.station, this.wait(4)]));   // the last friend has settled in
+    if (this.placed) await this.alive(Promise.race([this.placed, this.wait(4)]));   // the last friend is in its place: hers to play with at once, its little gag goes on until she takes it
     await this.freePlay(10);
     await this.finalKeep();
     await super.showOff();
@@ -964,7 +1030,8 @@ export default class WhereLesson extends Lesson {
     for (const z of this.zoneList) z.enabled = true;
     for (const p of this.props) this.s.tween(p.scale, { x: p.userData.baseS ?? 1, y: p.userData.baseS ?? 1, z: p.userData.baseS ?? 1 }, 0.3);
     this.freeAt = this.lastZone();
-    this.home = new T.Vector3(ch.getWorldPosition(new T.Vector3()).x, 0, 3.2);
+    this.home = new T.Vector3(ch.getWorldPosition(new T.Vector3()).x, 0, HOLD_Z);
+    this.gagP = this.station;
     input.unlock();
     this.freeOn = true;
     this.makeDraggable(ch, { free: true });
@@ -974,12 +1041,14 @@ export default class WhereLesson extends Lesson {
     while (t < sec && !this.dead) {
       await this.wait(0.25);
       t += 0.25;
-      if (t >= sec && (this.carrying || this.freeBusy)) t -= 0.25;   // let a move in progress finish
+      if (t >= sec && this.carrying) t -= 0.25;   // never out of her hand
     }
     this.freeOn = false;
     if (this.drag) { input.remove(this.drag); this.drag = null; }
-    if (this.carrying) { this.carrying = false; this.goHome(); await this.wait(0.65); }
     input.lock(100000);
+    while (this.freeBusy && !this.dead) await this.wait(0.05);   // the last move finishes, and its gag
+    await this.gagP;
+    await this.pullDone();
   }
   // The friend's place joins the keepsake row: the other prop fades; if the friend ended on the sand it hops back into
   // the round's place first; then the place (friend and all) glides to the last spot in the row.
@@ -987,6 +1056,7 @@ export default class WhereLesson extends Lesson {
     const ch = this.char;
     if (!ch || this.dead) return;
     let z = this.freeAt;
+    if (this.homeTok) this.homeTok.dead = true;   // (if it was still hopping home, it goes straight to its place)
     if (!z) { z = this.lastZone(); const rest = await this.placeIn(ch, z); await this.gag(ch, z, rest, this.spec); }
     const prop = z.obj;
     for (const p of this.props) if (p !== prop) { const o = p; this.fadeAway(o, 0.4).then(() => this.root.remove(o)); }
@@ -994,17 +1064,46 @@ export default class WhereLesson extends Lesson {
     this.props = [];
     this.kept.push(prop);
     const p0 = prop.position.clone(), p1 = new T.Vector3(p0.x, 0, LANE_Z), s0 = prop.scale.x, s1 = LANE_S[z.prop] ?? 0.7;
-    await this.s.anim(0.6, (e) => { prop.position.lerpVectors(p0, p1, e); prop.scale.setScalar(s0 + (s1 - s0) * e); }, Ease.inOut);
+    await this.s.anim(0.6, (e) => { prop.position.lerpVectors(p0, p1, e); prop.scale.setScalar(s0 + (s1 - s0) * e); }, GLIDE);
     await this.toKeep(prop);
   }
-  // picked up from its place: out from under a cover (it lifts clear), out of a boat, claws down
+  // Picked up from its place: out from under a cover (it lifts clear), over the rim, off the top, and forward to the
+  // open sand in front of everything, under her finger all the way (pullOut). The cover comes down behind it.
   leaveSpot() {
     const ch = this.char, wz = this.freeAt;
     this.freeAt = null;
     this.unboard(ch);
     this.clawsUp(ch, 0, 0.3);
-    if (wz && wz.id === 'under') { const c = wz.obj.userData.cover; if (c?.open) c.open(this.s).then(() => c.reset(this.s)); }
+    const cover = wz.id === 'under' ? wz.obj.userData.cover : null;
+    this.pull = {
+      t: 0, from: ch.position.clone(), wait: cover?.hides ? 0.12 : 0, dur: { in: 0.55, on: 0.42, under: 0.5 }[wz.id], low: wz.id === 'under',
+      rim: wz.id === 'in' ? wz.obj.position.y + (wz.def.rim ?? 1) * wz.obj.scale.y + 0.15 : null,
+    };
+    if (cover?.open) this.coverP = cover.open(this.s).then(async (job) => { await this.pullDone(); return cover.reset(this.s, job); });
   }
+  // One frame of the way out: from its place to where her finger's line of sight meets the plane in front of the places
+  // (on screen it stays under the finger while it comes toward her).
+  pullOut(dt) {
+    const u = this.pull, p = this.char.position, smooth = (t) => t * t * (3 - 2 * t);
+    if (!u.at || p.x !== u.at.x || p.y !== u.at.y) u.eye = p.clone();   // the finger has moved it: a new line of sight
+    const c = camera.position, q = u.eye.clone().sub(c);
+    q.multiplyScalar((HOLD_Z - c.z) / q.z).add(c);
+    q.y = Math.max(0, Math.min(q.y, this.lid(this.char, HOLD_Z)));
+    u.t += dt;
+    const b = Math.max(0, Math.min(1, (u.t - u.wait) / u.dur));
+    if (u.low) {   // out from under first, then up to the finger (never up through the brim)
+      p.lerpVectors(u.from, q, smooth(Math.min(1, b / 0.75)));
+      p.y = u.from.y + (q.y - u.from.y) * smooth(Math.max(0, (b - 0.45) / 0.55));
+    } else if (u.rim === null) p.lerpVectors(u.from, q, smooth(b));
+    else {   // up and over the rim first
+      const h = smooth(Math.max(0, (b - 0.3) / 0.7)), y1 = Math.max(u.rim, q.y);
+      p.lerpVectors(u.from, q, h);
+      p.y = b < 0.45 ? u.from.y + (y1 - u.from.y) * smooth(b / 0.45) : y1 + (q.y - y1) * smooth((b - 0.45) / 0.55);
+    }
+    u.at = p.clone();
+    if (b >= 1) this.pull = null;
+  }
+  async pullDone() { while (this.pull && !this.dead) await this.wait(0.01); }
   lastZone() { const d = this.plan[this.totalRounds - 1]; return this.zoneList.find((z) => z.id === d.want); }
   async freeDrop(z, { tapped }) {
     if (!this.freeOn || this.freeBusy) return;
@@ -1014,10 +1113,12 @@ export default class WhereLesson extends Lesson {
     input.remove(this.drag); this.drag = null;
     this.say(placeLine(z.id, z.prop), { repeat: true });   // every place says its word
     const ch = this.char;
+    await this.pullDone();
+    if (z.id !== 'under') await this.coverP;   // (the cover it just left is down again before it lands on top)
     const rest = await this.placeIn(ch, z);
-    await this.gag(ch, z, rest, this.spec);
+    this.gagP = this.gag(ch, z, rest, this.spec);   // not waited for: she can take the friend again at once
     this.freeAt = z;
-    this.home = new T.Vector3(z.obj.position.x - Math.sign(z.obj.position.x || 1) * 0.4, 0, 3.2);
+    this.home = new T.Vector3(z.obj.position.x - Math.sign(z.obj.position.x || 1) * 0.4, 0, HOLD_Z);
     if (this.freeOn && !this.dead) this.makeDraggable(ch, { free: true });
     this.freeBusy = false;
   }
