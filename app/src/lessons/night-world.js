@@ -1,6 +1,6 @@
 // Goodnight animals: the place. A snowy hollow at night with a village of animal homes around it: two homes on the floor
 // of the hollow (left and right), three on a ledge above, a hill with pines behind, stars and a moon over it.
-//   makeWorld(root, level)   -> { ground(x, z), update(dt, t), HOMES, SPOTS, CARRY_Z }
+//   makeWorld(root, level)   -> { update(dt, t), hang() }: hang() puts the moon in the open sky once the camera is set
 //   frame(points, opts)      -> { pos, look }: the closest camera that shows every point clear of the caption and buttons
 import * as T from '../three.js';
 import { scene, camera } from '../engine/stage.js';
@@ -123,12 +123,12 @@ export function makeWorld(root, level) {
   g.userData.anim = [];
   addStars(g, 110, { x: 60, y: [5, 34], z: [-62, -52] });
   // pines along the hill, none behind a doorway
-  const pines = [[-9.6, -1.2, 1.25], [-7.6, -4.4, 1.0], [-10.8, -4.6, 1.5], [-6.1, -7.0, 0.95], [-8.4, -8.2, 1.35], [-2.1, -8.2, 0.9], [2.4, -8.6, 1.1], [6.4, -6.9, 1.0], [8.7, -8.1, 1.4], [7.8, -4.3, 1.05], [10.6, -4.4, 1.5], [9.9, -1.0, 1.2], [-12.4, 0.6, 1.5], [12.6, 0.8, 1.5]]
+  const pines = [[-9.6, -1.2, 1.25], [-7.6, -4.4, 1.0], [-10.8, -4.6, 1.5], [-6.1, -7.0, 0.95], [-8.4, -8.2, 1.35], [-2.1, -8.2, 0.9], [2.4, -8.6, 1.1], [6.4, -6.9, 1.0], [8.7, -8.1, 1.4], [7.8, -4.3, 1.05], [10.6, -4.4, 1.5], [9.9, -1.0, 1.2]]
     .map(([x, z, s], i) => ({ x, z, s, y: height(x, z) - 0.3 * s, ry: i * 1.9 }));
   for (const [layer, tint] of [['prop_scene_pine', 0x9fc0d8], ['snow', 0xf2f5ff]]) { const p = scInstances('prop_scene_pine', layer, pines, { tint, ink: layer === 'snow' ? 0 : 0.03 }); if (p) g.add(night(p)); }
   const steps = propModel('prop_night_steps');
   if (steps) { steps.position.set(0, 0, edge(0) + 0.95); night(steps); g.add(steps); }
-  const moon = makeMoon(level === 1 ? -17 : 17, 14.5, -50, 0.62); g.add(moon);
+  const moon = makeMoon(0, 0, -50, 0.62); g.add(moon);
   let aur = null; if (level === 2) { aur = aurora(); g.add(aur); }
   // a few slow flakes; they brighten as they cross the beam (the shaft is drawn over them)
   const n = 46, pos = new Float32Array(n * 3), sp = [];
@@ -141,6 +141,12 @@ export function makeWorld(root, level) {
   flakes.frustumCulled = false; g.add(flakes);
   return {
     group: g, off,
+    // the moon hangs in the open sky beside the caption, whole, whatever the shape of the screen
+    hang() {
+      camera.updateMatrixWorld(true);
+      const x = camera.aspect > 1.5 ? 0.715 : 0.79;
+      moon.position.set(x * 2 - 1, 1 - 0.075 * 2, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(62).add(camera.position);
+    },
     update(dt, t) {
       for (const f of g.userData.anim) f(dt, t);
       if (aur) aur.userData.m.uniforms.t.value = t;

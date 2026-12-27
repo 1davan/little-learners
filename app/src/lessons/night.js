@@ -15,7 +15,7 @@
 //   it up without lifting   tap = the light goes there, and a found animal hops one hop toward it
 import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
-import { project, screenRadius, screenToPlaneZ, setCamera } from '../engine/stage.js';
+import { camera, project, screenRadius, screenToPlaneZ, setCamera } from '../engine/stage.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { setFace } from '../engine/actors.js';
@@ -79,7 +79,7 @@ export default class NightLesson extends Lesson {
     this.shown = {};         // which moves she has been shown
     this.finger = null; this.hold = null; this.bedded = 0;
     this.wire();
-    const v = this.view(); setCamera(v.pos, v.look);
+    this.look();
     // the light is already on, resting on the snow, before she touches anything
     const p = project(V(this.plan.rounds[0].who[0][1] === 0 ? 1.5 : -1.5, 0.2, 2.6));
     this.torch.to(p.x, p.y); this.torch.want = 1;
@@ -94,6 +94,7 @@ export default class NightLesson extends Lesson {
     if (this.pond) { const q = this.pond.at; pts.push(V(q.x + 1.9, 0, q.z + 1.6), V(q.x - 1.9, 1.7, q.z)); }
     return frame(pts);
   }
+  look() { const v = this.view(); setCamera(v.pos, v.look); this.world.hang(); this.shape = camera.aspect; }
   creationView() { return { ...this.view(), dur: 1.4 }; }
   asked(R) { return this.level === 0 ? R.who.map((w) => w[0]) : R.homes || this.homes.filter((h) => !h.busy).map((h) => h.who); }
 
@@ -414,12 +415,14 @@ export default class NightLesson extends Lesson {
 
   // ---------- every frame ----------
   update(dt, t) {
+    if (camera.aspect !== this.shape) this.look();     // the window changed shape
     const F = this.finger, H = this.hold;
     if (H) {
       H.t += dt; H.still = F.rest > 0 ? H.still + dt : 0; F.rest += dt; this.carry();
       // held still at the right door: it climbs in by itself, no need to know about letting go
       if (H.place && H.place.who === H.f.kind && !H.f.awake && H.still > 0.8) { this.up(); if (!this.closing) this.finger = { ...F, far: 1e4, rest: 0, on: 0 }; }   // (her finger is still down: it is the light again)
     } else if (F && !this.closing) {
+      this.search(F.x, F.y, F.x, F.y);     // eyes that come up under a resting finger are found too
       // a sweep that stops on someone she has found picks it up
       const f = this.friendAt(F.x, F.y, 0.9); F.rest += dt;
       F.on = f && performance.now() - f.foundAt > 450 ? (F.on || 0) + dt : 0;
