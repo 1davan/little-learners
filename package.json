@@ -6,8 +6,8 @@
   "scripts": {
     "start": "electron .",
     "serve": "python3 -m http.server 8765 -d app",
-    "package:win": "electron-packager . \"Little Learners\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --ignore=\"^/(dist|node_modules|tools|\\.claude|docs)\"",
-    "package:mac": "electron-packager . \"Little Learners\" --platform=darwin --arch=arm64 --out=dist --overwrite --asar --ignore=\"^/(dist|node_modules|tools|\\.claude|docs)\"",
+    "package:win": "electron-packager . \"Little Learners\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --ignore=\"^/(dist|node_modules|tools|\\.claude|docs|android)\"",
+    "package:mac": "electron-packager . \"Little Learners\" --platform=darwin --arch=arm64 --out=dist --overwrite --asar --ignore=\"^/(dist|node_modules|tools|\\.claude|docs|android)\"",
     "package:all": "npm run package:win && npm run package:mac"
   },
   "keywords": [],
