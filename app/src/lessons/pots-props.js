@@ -26,8 +26,8 @@ export function makeBench() {
 
 // ---------- hiding places (origin on the ground, about 1.7–1.9 tall) ----------
 function hay() {
-  const pm = propModel('prop_hay');
-  if (pm) { pm.userData.shadow = 1.4; return pm; }
+  const pm = propModel('prop_hay', { size: [0.88, 1, 0.88] }); // (two bales must pass each other in a swap)
+  if (pm) { pm.userData.shadow = 1.25; return pm; }
   const g = new T.Group();
   const b = mesh(geo.box(2.5, 1.8, 1.9), 0xf0c648, { hull: 1.03 });
   b.position.y = 0.9;
@@ -46,13 +46,13 @@ function hay() {
   return g;
 }
 function bucket(col) {
-  const pm = propModel('prop_bucket', { tint: col, size: [1.3, 1.75 / 1.3, 1.3] });
+  const pm = propModel('prop_bucket', { tint: col, size: [1.14, 1.75 / 1.3, 1.14] }); // (handles of neighbours must not touch)
   if (pm) { // Blender pail turned over (sticker still in front), handle flopped against the front
     const m = pm.userData.model;
     m.rotation.z = Math.PI; m.position.y = 1.75;
     pm.userData.bones.handle.rotation.x = BAIL_REST; // the bail hangs down against the front wall
     pm.userData.bail = pm.userData.bones.handle;
-    pm.userData.shadow = 1.35;
+    pm.userData.shadow = 1.2;
     return pm;
   }
   const g = new T.Group();
@@ -72,12 +72,12 @@ function bucket(col) {
   return g;
 }
 function box() {
-  const pm = propModel('prop_box', { size: [2.4 / 2.3, 1.86 / 1.455, 2.0 / 1.8] });
+  const pm = propModel('prop_box', { size: [2.16 / 2.3, 1.86 / 1.455, 1] });
   if (pm) { // flaps pressed shut (at rest they tent up a little, leaving a gap you could see the friend through)
     const bo = pm.userData.bones || {};
     if (bo.flapL) bo.flapL.rotation.z = -0.15;
     if (bo.flapR) bo.flapR.rotation.z = 0.15;
-    pm.userData.shadow = 1.4; return pm;
+    pm.userData.shadow = 1.25; return pm;
   }
   const g = new T.Group();
   const b = mesh(geo.box(2.4, 1.85, 2.0), 0xd2a06a, { hull: 1.03 });
@@ -185,12 +185,20 @@ export function makeHider(kind) {
   let g;
   if (kind === 'piglet') { g = makeAnimal('pig'); g.userData.baseScale = 0.5; }
   else if (kind === 'kitten') { g = makeAnimal('cat'); g.userData.baseScale = 0.5; }
-  else if (kind === 'bunny') { g = makeAnimal('bunny'); g.userData.baseScale = 0.48; }
+  else if (kind === 'bunny') { g = makeAnimal('bunny'); g.userData.baseScale = 0.44; }
   else if (kind === 'hedgehog') { g = makeAnimal('hedgehog'); g.userData.baseScale = 0.55; }
   else g = makeChick(0.6);
   g.scale.setScalar(g.userData.baseScale);
   g.userData.hider = kind;
   return g;
+}
+// Where that little bit comes out, from the middle of its cover: front right, just outside the wall.
+const WALL = { pot: 1.3, basket: 1.33, bucket: 1.24, barrel: 1.19, pumpkin: 1.22 };
+const PEEK_BACK = { chick: 0.14, piglet: 0.2, kitten: 0.13, bunny: 0.2, hedgehog: 0.2 }; // how far it reaches back
+export function peekSpot(cover, who) {
+  const back = PEEK_BACK[who] + 0.02;
+  if (!WALL[cover]) return [0.5, 0.95 + back]; // a box or a bale: from under the front edge
+  const r = WALL[cover] + back; return [r * 0.58, r * 0.815];
 }
 // The little bit that pokes out from under the hiding place.
 export function makePeek(kind) {
@@ -334,8 +342,9 @@ export function gagShow(s, g) {
 }
 
 // ---------- the place: a different set for each level ----------
-// Layout the sets keep clear: covers at z 0.7 (x -4.3..5.3, swaps out to z -2.05..3.45), the friends' hello spot and
-// front lane (z 2.4-3.3), the back lane (z -1.75), the watching bench (z -2.85, x -3.7..4.9) and Pip (x -6.3, z -1.25).
+// Layout the sets keep clear: covers at z 0.7 (x -4.3..4.3, swaps out to z -2.2..3.3), the friends' hello spots (z up to
+// 3, at 0.7 of each cover's x; the front plants stand between them), the back lane (z -1.75), the watching bench (z -3,
+// x -4.4..4.4) and Pip's walk to its left end (z -2.6, from the left as far as x -5.7).
 function place(g, o, x, y, z, ry = 0, s = 1) { o.position.set(x, y, z); o.rotation.y = ry; if (s !== 1) o.scale.multiplyScalar(s); g.add(o); return o; }
 function seedling(s = 1) {
   const pm = propModel('prop_pots_seedling', { size: s });
@@ -357,12 +366,9 @@ export function makeSet(level) {
     const bed = propModel('prop_pots_bed');
     if (bed) place(g, stillProp(bed), 0, 0, 0);
     else { const b = mesh(geo.box(17, 0.05, 7.9), 0x8a5a3b, { outline: 0 }); b.position.set(0, 0.0, -0.05); g.add(b); }
-    for (let i = 0; i < 15; i++) {
-      const x = -7.4 + i * 1.05;
-      if (x > -6.9 && x < -5.6) continue; // (Pip's spot is further back; keep the front corner tidy anyway)
-      place(g, seedling(0.85 + (i % 3) * 0.08), x, 0.02, 3.2 + (i % 2) * 0.05, i * 1.3); // fully in frame, clear of the hello spot
-    }
-    for (const [x, z] of [[-7.6, -3.3], [-7.6, -2.2], [-7.6, 1.0], [-7.6, 2.2], [7.6, -3.3], [7.6, -2.2], [7.6, -1.1], [7.6, 0.1], [7.6, 1.3], [7.6, 2.5]]) place(g, seedling(1.05), x, 0.02, z, x * z);
+    // the front row: fully in frame, and none in front of the two places where friends say hello (x -1.12 and 1.12)
+    [-7.5, -5.3, -4.3, -3.25, -2.25, 0, 2.25, 3.3, 4.3, 5.35, 6.4, 7.4].forEach((x, i) => place(g, seedling(0.85 + (i % 3) * 0.08), x, 0.02, 3.3 + (i % 2) * 0.05, i * 1.3));
+    for (const [x, z] of [[-7.6, 1.0], [-7.6, 2.2], [7.6, -3.3], [7.6, -2.2], [7.6, -1.1], [7.6, 0.1], [7.6, 1.3], [7.6, 2.5]]) place(g, seedling(1.05), x, 0.02, z, x * z);
     // stones of different sizes on the grass in front of the bed
     const ST = [[-6.9, 4.5, 0.32], [-5.6, 4.75, 0.22], [-3.2, 4.55, 0.27], [-1.6, 4.85, 0.18], [1.1, 4.5, 0.3], [2.6, 4.8, 0.2], [4.9, 4.55, 0.26], [6.6, 4.7, 0.34]];
     ST.forEach(([x, z, k], i) => place(g, stone(k), x, 0, z, i * 2.1));
@@ -380,9 +386,11 @@ export function makeSet(level) {
     if (veg) place(g, stillProp(veg), 0, 0, 0);
     else for (let r = 0; r < 3; r++) { const row = new T.Mesh(geo.box(17, 0.2, 0.7), toon(0x9a6a44)); row.position.set(0, 0.1, [-3.95, -4.75, 3.65][r]); g.add(row); }
     const RIDGE_Y = 0.17;
+    // the front row: fully in frame, and none in front of the places where friends say hello (x -2, 0 and 2)
+    const FRONT = [-7.3, -6.2, -5.2, -4.2, -3.15, -1, 1, 3.15, 4.2, 5.2, 6.2, 7.3];
     for (let i = 0; i < 12; i++) {
-      const x = -7.1 + i * 1.3, z = 3.65; // the front row: fully in frame, clear of the friends' hop-out spot (z <= 3.15)
-      if (i % 2) {
+      const x = FRONT[i], z = 3.68;
+      if (i % 2 === (i < 6 ? 0 : 1)) {
         const cab = propModel('prop_farmcabbage', { size: 0.8 });
         if (cab) place(g, stillProp(cab), x, RIDGE_Y - 0.04, z, i);
         else { const c = mesh(geo.sphere(0.34, 12, 10), 0x7cc95c, { outline: 0.016 }); c.scale.y = 0.75; place(g, c, x, RIDGE_Y + 0.2, z); }
