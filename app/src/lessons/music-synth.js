@@ -114,23 +114,26 @@ function finish(out, sr, lufs, { fade = 0.12, headFade = 0.0003, small = 0, peak
 // ---------- guitar ----------
 // The wooden body: the air inside (the low hum of a guitar), the top plate, and the smaller plate modes above. A
 // string partial that falls near one of these comes out stronger, which is why each note has its own colour.
-const BODY = [[102, 11, 0.85], [204, 15, 1], [262, 14, 0.3], [392, 18, 0.5], [523, 16, 0.42], [690, 14, 0.34], [880, 12, 0.3], [1180, 9, 0.28], [1750, 6, 0.22], [2550, 4, 0.26]];
-function bodyGain(f) { let re = 0.42, im = 0; for (const [bf, q, g] of BODY) { const x = q * (f / bf - bf / f), d = 1 + x * x; re += g / d; im -= (g * x) / d; } return Math.hypot(re, im); }
+// (none of them sits on a note of the song's scale: a mode that did would make that one note boom on every string)
+const BODY = [[102, 11, 0.85], [204, 15, 1], [277, 12, 0.24], [407, 14, 0.34], [548, 13, 0.3], [705, 12, 0.28], [905, 11, 0.27], [1180, 9, 0.27], [1750, 6, 0.24], [2550, 4, 0.28]];
+// Below about 250 Hz the whole box breathes and gives the sound away easily: that is the warmth of the low strings.
+function bodyGain(f) { let re = 0.5 + 0.5 / (1 + (f / 230) ** 2), im = 0; for (const [bf, q, g] of BODY) { const x = q * (f / bf - bf / f), d = 1 + x * x; re += g / d; im -= (g * x) / d; } return Math.hypot(re, im); }
 const OPEN = [40, 45, 50, 55, 59, 64]; // the six open strings: the ones not being played hum along very quietly
 function guitar(m, sr) {
   const f0 = mtof(m), wound = m < 54, k = clamp((m - 40) / 28), rnd = rng(m * 77 + 5);
   const out = new Float64Array(Math.ceil(sr * (3.3 - k * 0.9)));
   // the string: stiffness stretches the upper partials a hair; nylon loses its highs quickly, wound strings keep them
   const B = wound ? 5e-5 : 2.5e-5 + 3e-5 * k, norm = Math.sqrt(1 + B);
-  const T1 = 6 - 1.5 * k, F1 = wound ? 4500 : 3200, F2 = wound ? 6500 : 5000; // 1/t60 = 1/T1 + f/F1 + (f/F2)^2
-  // the fingertip: lets go a fifth of the way along (so every fifth partial is nearly missing), and its soft flesh
-  // rounds the corner of the string (so the highs fall away above 2 to 3 kHz)
-  const beta = 0.185 + 0.03 * rnd(), soft = wound ? 3300 : 2300 + 700 * k;
+  const T1 = 6 - 1.5 * k, F1 = wound ? 4800 : 4200, F2 = wound ? 6800 : 6000; // 1/t60 = 1/T1 + f/F1 + (f/F2)^2
+  // the fingertip: lets go a quarter of the way along, over the sound hole (so every fourth partial is nearly missing;
+  // the thumb takes the thick strings a little nearer the bridge, which keeps them clear on a small speaker); flesh and a little
+  // nail round the corner of the string (so the highs fall away above 3 to 4 kHz, gently: it is a clear pluck)
+  const beta = (wound ? 0.185 : 0.225) + 0.04 * rnd(), soft = wound ? 3800 : 3000 + 900 * k;
   const N = Math.min(56, Math.floor(Math.min(wound ? 7500 : 6500, sr * 0.42) / f0)), det = 2 ** ((0.12 + 0.16 * rnd()) / 1200);
   const amps = [];
   for (let n = 1; n <= N; n++) {
     const f = (f0 * n * Math.sqrt(1 + B * n * n)) / norm;
-    const a = (Math.abs(Math.sin(Math.PI * n * beta)) + 0.03) / n / Math.sqrt(1 + (f / soft) ** 4) * bodyGain(f) * (0.9 + 0.2 * rnd());
+    const a = (Math.abs(Math.sin(Math.PI * n * beta)) + 0.03) / n / Math.sqrt(1 + (f / soft) ** 3) * bodyGain(f) * (0.9 + 0.2 * rnd());
     const t60 = 1 / (1 / T1 + f / F1 + (f / F2) ** 2);
     amps.push([f, a]);
     // two directions of swing: up-and-down drives the top hard and dies sooner; side-to-side is quieter and lasts,
@@ -152,7 +155,7 @@ function guitar(m, sr) {
   let top = 0; for (const [, a] of amps) top = Math.max(top, a);
   for (const [bf, q, g] of BODY.slice(0, 6)) partial(out, sr, bf * (1 + 0.004 * (rnd() - 0.5)), top * g * 0.075, (2.2 * q) / bf, rnd() * 0.6, { attack: 0.0015 });
   // skin on string: a breath of noise as the finger slides off
-  burst(out, sr, rnd, { lo: 1300, hi: 5200, amp: top * (wound ? 0.085 : 0.06), t60: 0.03, attack: 0.002 });
+  burst(out, sr, rnd, { lo: 1300, hi: 6500, amp: top * (wound ? 0.16 : 0.14), t60: 0.03, attack: 0.002 });
   if (wound) burst(out, sr, rnd, { lo: 2500, hi: 7000, amp: top * 0.03, t60: 0.06, attack: 0.006 }); // the winding under the fingertip
   return finish(out, sr, -21, { fade: 0.35, small: 0.35 });
 }
@@ -164,23 +167,25 @@ const BOARD = (() => { const r = rng(4242), a = []; for (let i = 0; i < 22; i++)
 const ripple = (f) => 1 + 0.16 * Math.sin(f / 97 + 1) + 0.12 * Math.sin(f / 31.7 + 2) + 0.08 * Math.sin(f / 263);
 function piano(m, sr) {
   const f0 = mtof(m), k = (m - 60) / 24, rnd = rng(m * 131 + 9), out = new Float64Array(Math.ceil(sr * 3.6));
-  const B = 0.00034 * 2 ** (k * 1.6), norm = Math.sqrt(1 + B), strike = 0.118;
+  const B = 0.00034 * 2 ** (k * 1.6), norm = Math.sqrt(1 + B), strike = 0.112 + 0.004 * rnd(), fall = 1.45 + 0.5 * k;
   const N = Math.min(36, Math.floor(Math.min(10500, sr * 0.42) / f0));
   // the three strings of this note: tuned a fraction of a cent apart, never quite the same on any two notes
   const d1 = 2 ** ((0.35 + 0.5 * rnd()) / 1200), d2 = 2 ** (-(0.3 + 0.6 * rnd()) / 1200);
   let top = 0;
   for (let n = 1; n <= N; n++) {
     const f = (f0 * n * Math.sqrt(1 + B * n * n)) / norm;
-    // the felt hammer: hits an eighth of the way along, and is too soft to wake the very high partials
-    const a = (Math.abs(Math.sin(Math.PI * n * strike)) + 0.02) / n ** 1.3 * (Math.exp(-((f / 4300) ** 1.25)) + 0.004) * ripple(f) * (0.85 + 0.3 * rnd());
+    // the felt hammer: hits a ninth of the way along (so partials 3 to 6 stand level and the ninth is weak),
+    // stays on the string long enough to give most to the low partials (its hard core keeps the middle ones alive),
+    // and is too soft to wake the very high ones
+    const a = (Math.abs(Math.sin(Math.PI * n * strike)) + 0.3) / n ** fall * Math.sqrt(1 + (n / 5) ** 2) * (Math.exp(-((f / 7000) ** 1.4)) + 0.004) * ripple(f) * (0.85 + 0.3 * rnd());
     if (a > top) top = a;
-    const slow = (12.5 - k * 3) / (1 + 0.3 * (n - 1) + (f / 3300) ** 2), fast = slow * (0.19 + 0.06 * rnd());
+    const slow = (12.5 - k * 3) / (1 + 0.3 * (n - 1) + (f / 3300) ** 2), fast = slow * (0.22 + 0.06 * rnd());
     // together the strings push the bridge hard and that sound dies quickly; out of step they barely move it, and
     // that part lingers and beats slowly: the strong start and long singing tail of a piano note
-    partial(out, sr, f, a * 0.64, fast, 0, { attack: 0.002 });
+    partial(out, sr, f, a * 0.6, fast, 0, { attack: 0.002 });
     if (n <= 10) {
       const j = 1 + 0.25 * (rnd() - 0.5), ph = rnd() * 1.2;
-      partial(out, sr, f * d1 ** j, a * (0.24 + 0.08 * rnd()), slow, ph, { attack: 0.004 });
+      partial(out, sr, f * d1 ** j, a * (0.27 + 0.08 * rnd()), slow, ph, { attack: 0.004 });
       partial(out, sr, f * d2 ** j, a * (0.08 + 0.05 * rnd()), slow * 0.82, -ph, { attack: 0.004 });
     } else partial(out, sr, f * d1, a * 0.36, slow, rnd(), { attack: 0.003 });
   }
@@ -188,21 +193,21 @@ function piano(m, sr) {
   const kn = top * (0.2 + 0.16 * clamp(k * 2));
   for (const [f, a, t, ph] of BOARD) partial(out, sr, f, a * kn * 0.42, t, ph, { attack: 0.0012 });
   burst(out, sr, rnd, { lo: 350, hi: 2800, amp: kn * 0.4, t60: 0.03, attack: 0.0012 });
-  burst(out, sr, rnd, { lo: 2000, hi: 6500, amp: kn * 0.1, t60: 0.012, attack: 0.0008 });
+  burst(out, sr, rnd, { lo: 2000, hi: 6500, amp: kn * 0.2, t60: 0.014, attack: 0.0008 });
   return finish(out, sr, -20.5, { fade: 0.5, small: 0.3 });
 }
 
 // ---------- xylophone ----------
 function xylo(m, sr) {
-  const f = mtof(m), k = (m - 72) / 12, rnd = rng(m * 17 + 3), out = new Float64Array(Math.ceil(sr * 1.1));
-  const T = 0.86 - k * 0.2;
+  const f = mtof(m), k = (m - 72) / 12, rnd = rng(m * 17 + 3), out = new Float64Array(Math.ceil(sr * 1.2));
+  const T = 1.0 - k * 0.22;
   // the bar: its maker carves the underside until the second mode is exactly three times the first; the third lands
   // near six. The high ones are over in a blink: that is the "tock".
   partial(out, sr, f, 0.3, T, 0, { attack: 0.0005 });
-  partial(out, sr, f * 3.0, 0.22, T * 0.34, 0.4, { attack: 0.0004 });
-  partial(out, sr, f * (6.12 + 0.1 * rnd()), 0.9, 0.05 - 0.012 * k, 0.9, { attack: 0.0003 });
-  partial(out, sr, f * (9.9 + 0.3 * rnd()), 0.6, 0.026 - 0.006 * k, 0.2, { attack: 0.0002 });
-  partial(out, sr, f * (14.1 + 0.5 * rnd()), 0.3, 0.015, 1.2, { attack: 0.0002 });
+  partial(out, sr, f * 3.0, 0.3, T * 0.4, 0.4, { attack: 0.0004 });
+  partial(out, sr, f * (6.12 + 0.1 * rnd()), 1.6, 0.075 - 0.02 * k, 0.9, { attack: 0.0003 });
+  partial(out, sr, f * (9.9 + 0.3 * rnd()), 1.0, 0.036 - 0.008 * k, 0.2, { attack: 0.0002 });
+  partial(out, sr, f * (14.1 + 0.5 * rnd()), 0.4, 0.015, 1.2, { attack: 0.0002 });
   partial(out, sr, f * (1.92 + 0.06 * rnd()), 0.06, 0.09, 2, { attack: 0.0004 });   // the bar also twists a little
   partial(out, sr, f * (3.86 + 0.1 * rnd()), 0.1, 0.05, 1, { attack: 0.0004 });
   // the tube under the bar is tuned to it: it takes a few thousandths of a second to fill, then sings the note
@@ -210,68 +215,72 @@ function xylo(m, sr) {
   partial(out, sr, f * 0.9995, 0.3, T * 0.62, 0.3, { attack: 0.011 });
   partial(out, sr, f * 2.985, 0.05, T * 0.2, 0.3, { attack: 0.006 });
   // a hard mallet on wood: a very short knock (most of what says "xylophone"), and a little of the frame below
-  burst(out, sr, rnd, { lo: 1500, hi: 6500, amp: 0.75, t60: 0.011, attack: 0.0003 });
+  burst(out, sr, rnd, { lo: 1500, hi: 6500, amp: 1.0, t60: 0.011, attack: 0.0003 });
   burst(out, sr, rnd, { lo: 500, hi: 2400, amp: 0.4, t60: 0.022, attack: 0.0004 });
   partial(out, sr, 335, 0.1, 0.05, 0, { attack: 0.0005 }); partial(out, sr, 610, 0.08, 0.035, 0, { attack: 0.0005 });
-  return finish(out, sr, -21, { fade: 0.1, headFade: 0.0002, peak: 0.36 });
+  return finish(out, sr, -21, { fade: 0.1, headFade: 0.0002, peak: 0.4 });
 }
 
 // ---------- drums ----------
+const DPEAK = 0.4; // no drum's first instant rises above this (see finish): the band's limiter is left for the band
 // how the modes of a round skin sit above its lowest one (the air inside the drum pulls the low ones together a
 // little), with how strongly a stick near the middle wakes each, and how long each rings
 const SKIN = [[1, 1, 1], [1.56, 0.6, 0.62], [2.09, 0.42, 0.5], [2.28, 0.42, 0.46], [2.62, 0.24, 0.4], [2.9, 0.2, 0.32], [3.5, 0.14, 0.26], [3.6, 0.1, 0.2], [4.05, 0.08, 0.16]];
-function skin(out, sr, f, amp, t60, glide, glideT, r, spread = 0) { for (const [q, a, t] of SKIN) partial(out, sr, f * q * (1 + spread * (r() - 0.5)), amp * a * (1 + 4 * spread * (r() - 0.5)), t60 * t, 0.1 * q, { attack: 0.0008, glide, glideT }); }
+function skin(out, sr, f, amp, t60, glide, glideT, r, spread = 0) { for (const [q, a, t] of SKIN) partial(out, sr, f * q * (1 + (q > 1 ? spread : 0) * (r() - 0.5)), amp * a * (1 + 4 * spread * (r() - 0.5)), t60 * t, 0.1 * q, { attack: 0.0008, glide, glideT }); }
 // v: which take of the hit this is (0, 1, 2...). A drummer never lands in the same place twice.
 function kick(sr, v) {
   const o = new Float64Array(Math.ceil(sr * 0.5)), b = new Float64Array(o.length), r = rng(1 + v * 101), f = 61 * (1 + 0.012 * v);
   // the head: a deep note that starts high under the beater and drops as the skin relaxes
   partial(b, sr, f, 0.62, 0.3, 0, { attack: 0.0015, glide: 1.1, glideT: 0.015 });
   // its higher modes and the shell: the part of a kick a small speaker can play
-  for (const [q, a, t] of [[1.59, 0.6, 0.17], [2.14, 0.56, 0.14], [2.3, 0.52, 0.13], [2.65, 0.5, 0.11], [2.92, 0.46, 0.1], [3.5, 0.44, 0.085], [4.06, 0.38, 0.07], [4.9, 0.3, 0.06], [5.8, 0.22, 0.05]]) partial(b, sr, f * q * (1 + 0.02 * (r() - 0.5)), a * (0.85 + 0.3 * r()), t, r(), { attack: 0.001, glide: 0.45, glideT: 0.012 });
+  for (const [q, a, t] of [[1.59, 0.6, 0.17], [2.14, 0.56, 0.14], [2.3, 0.52, 0.13], [2.65, 0.5, 0.11], [2.92, 0.46, 0.1], [3.5, 0.5, 0.085], [4.06, 0.6, 0.07], [4.9, 0.56, 0.065], [5.8, 0.46, 0.055]]) partial(b, sr, f * q * (1 + 0.02 * (r() - 0.5)), a * (0.85 + 0.3 * r()), t, r(), { attack: 0.001, glide: 0.45, glideT: 0.012 });
   // the skin is pushed hard enough to bend its note: that adds the octave above the deep note
   ring(b, sr);
   let dc = 0; for (let i = 0; i < o.length; i++) { const x = b[i] * 0.8, y = Math.tanh(x + 0.3 * x * x); dc += 0.002 * (y - dc); o[i] = y - dc; }
   // the felt beater: a soft slap and a short click
-  burst(o, sr, r, { lo: 250, hi: 1200, amp: 0.32, t60: 0.035 });
-  burst(o, sr, r, { lo: 1700, hi: 5000, amp: 0.24 * (1 + 0.2 * (r() - 0.5)), t60: 0.014, attack: 0.0004 });
-  return finish(o, sr, -19.5, { fade: 0.06, small: 0.5, peak: 0.5 });
+  burst(o, sr, r, { lo: 250, hi: 1200, amp: 0.5, t60: 0.035 });
+  burst(o, sr, r, { lo: 1700, hi: 5000, amp: 0.32 * (1 + 0.2 * (r() - 0.5)), t60: 0.014, attack: 0.0004 });
+  return finish(o, sr, -19.5, { fade: 0.06, small: 0.5, peak: DPEAK });
 }
 function snare(sr, v) {
-  const o = new Float64Array(Math.ceil(sr * 0.5)), r = rng(2 + v * 101), f = 187 * (1 + 0.01 * (r() - 0.5));
+  const o = new Float64Array(Math.ceil(sr * 0.6)), r = rng(2 + v * 101), f = 187 * (1 + 0.01 * (r() - 0.5));
   for (const [q, a, t] of [[1, 1, 0.17], [1.59, 0.6, 0.12], [2.14, 0.2, 0.09], [2.3, 0.2, 0.08], [2.65, 0.12, 0.07], [2.92, 0.1, 0.06], [3.5, 0.07, 0.05], [4.06, 0.05, 0.04]]) partial(o, sr, f * q, a * (0.8 + 0.4 * r()), t, 0.2 * q, { attack: 0.0006, glide: 0.12, glideT: 0.012 });
   // the wires under the drum: they are thrown off the bottom skin and slap back in time with it, so their hiss
   // comes in pulses at first, then smooths out as the skin calms
   const ph = r() * TAU, shake = (t) => 1 - 0.55 * Math.exp(-t / 0.045) * (0.5 + 0.5 * Math.cos(TAU * f * t + ph));
-  burst(o, sr, r, { lo: 1100, hi: 6000, amp: 0.36, t60: 0.2, attack: 0.0015, shake });
-  burst(o, sr, r, { lo: 3500, hi: 9000, amp: 0.05, t60: 0.1, attack: 0.004, shake });
+  burst(o, sr, r, { lo: 900, hi: 5000, amp: 0.36, t60: 0.3, attack: 0.0015, shake });
+  burst(o, sr, r, { lo: 3500, hi: 9000, amp: 0.06, t60: 0.2, attack: 0.004, shake });
   burst(o, sr, r, { lo: 300, hi: 1100, amp: 0.28, t60: 0.05, attack: 0.001 });
   burst(o, sr, r, { lo: 1000, hi: 4500, amp: 0.26, t60: 0.009, attack: 0.0003 });   // the stick
-  return finish(o, sr, -16.5, { fade: 0.08, peak: 0.5 });
+  return finish(o, sr, -17.2, { fade: 0.08, peak: DPEAK });
 }
 function tom(sr, f, seed, v, lufs) {
   const o = new Float64Array(Math.ceil(sr * 1.0)), r = rng(seed + v * 101);
-  skin(o, sr, f * (1 + 0.004 * v), 1, 0.8, 0.07, 0.045, r, v ? 0.012 : 0);
+  skin(o, sr, f * (1 + 0.001 * v), 1, 0.8, 0.07, 0.045, r, v ? 0.012 : 0); // (the toms are notes of the song: they stay in tune)
   burst(o, sr, r, { lo: 250, hi: 1100, amp: 0.5, t60: 0.045 });
-  burst(o, sr, r, { lo: 1200, hi: 5000, amp: 0.55, t60: 0.012, attack: 0.0004 });   // the stick
-  return finish(o, sr, lufs, { fade: 0.1, small: 0.5, peak: 0.5 });
+  burst(o, sr, r, { lo: 900, hi: 6500, amp: 1.1, t60: 0.016, attack: 0.0004 });   // the stick on the skin
+  burst(o, sr, r, { lo: 700, hi: 3500, amp: 0.2, t60: 0.09, attack: 0.002 });      // and the skin's own rattle after it
+  return finish(o, sr, lufs, { fade: 0.1, small: 0.5, peak: DPEAK });
 }
 // metal: a dense cloud of unrelated modes; the bright ones take a few milliseconds to wake and die away first
-function metal(o, sr, r, { n, lo, hi, amp, t60, wake = 0, tilt = 0.8, bend = 11000 }) {
+function metal(o, sr, r, { n, lo, hi, amp, t60, wake = 0, tilt = 0.8, bend = 11000, low = 1 }) {
   for (let i = 0; i < n; i++) {
     const u = (i + r()) / n, f = lo * (hi / lo) ** (u ** 0.8);
-    partial(o, sr, f, (amp * (0.35 + r()) * Math.min(1, (f / 2600) ** tilt)) / Math.sqrt(n), t60 * (0.55 + 0.6 * r()) / (1 + (f / bend) ** 1.3), r() * TAU, { attack: 0.0006 + wake * u });
+    partial(o, sr, f, (amp * (0.35 + r()) * Math.min(1, (f / 2600) ** tilt)) / Math.sqrt(n), t60 * (0.55 + 0.6 * r()) * Math.min(1, (f / low) ** 0.5) / (1 + (f / bend) ** 1.3), r() * TAU, { attack: 0.0006 + wake * u });
   }
 }
 function hat(sr, v) {
   const o = new Float64Array(Math.ceil(sr * 0.3)), r = rng(4 + v * 101);
-  metal(o, sr, r, { n: 64, lo: 2800, hi: 13500, amp: 0.8, t60: 0.14, tilt: 1, bend: 12000 });
-  burst(o, sr, r, { lo: 5000, hi: 12000, amp: 0.2, t60: 0.08 });
+  // two small cymbals held shut: the bright modes build for a few thousandths of a second, then the pair chokes itself
+  metal(o, sr, r, { n: 72, lo: 2800, hi: 14500, amp: 0.8, t60: 0.2, wake: 0.018, tilt: 1, bend: 18000 });
+  metal(o, sr, r, { n: 12, lo: 420, hi: 2600, amp: 0.2, t60: 0.05, tilt: 0 });
+  burst(o, sr, r, { lo: 5000, hi: 12000, amp: 0.2, t60: 0.1 });
   burst(o, sr, r, { lo: 3000, hi: 10000, amp: 0.35, t60: 0.008, attack: 0.0003 });
   return finish(o, sr, -25, { fade: 0.05 });
 }
 function cymbal(sr) {
-  const o = new Float64Array(Math.ceil(sr * 2.6)), r = rng(5);
-  metal(o, sr, r, { n: 150, lo: 330, hi: 13500, amp: 1, t60: 2.6, wake: 0.02 });
+  const o = new Float64Array(Math.ceil(sr * 3.0)), r = rng(5);
+  metal(o, sr, r, { n: 150, lo: 330, hi: 13500, amp: 1, t60: 3.4, wake: 0.02, bend: 15000, low: 3000 }); // (the clang goes first, the shimmer stays)
   burst(o, sr, r, { lo: 3600, hi: 14000, amp: 0.16, t60: 1.5, attack: 0.012 });
   burst(o, sr, r, { lo: 2000, hi: 8000, amp: 0.3, t60: 0.012, attack: 0.0004 });   // the stick on the bow
   return finish(o, sr, -22, { fade: 0.6 });
