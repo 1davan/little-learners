@@ -88,10 +88,10 @@ export function party(game) {
 
   // ---------------------------------------------------------------- cameras
   const VIEWS = {
-    A: (n) => ({ pos: V3(-0.25, 2.5, n ? 9.2 : 8.0), look: V3(-0.25, 1.35, 0) }),
+    A: (n) => ({ pos: V3(-0.1, 2.5, n ? 9.2 : 7.5), look: V3(-0.1, n ? 1.35 : 1.25, 0) }),
     B: (n) => ({ pos: V3(GX, 2.45, n ? 8.0 : 7.0), look: V3(GX, 1.35, -1) }),
     C: (n) => ({ pos: V3(2.75, 2.6, n ? 9.9 : 8.4), look: V3(2.75, 1.35, 0) }),
-    D: (n) => ({ pos: V3(1.15, 2.5, n ? 9.2 : 7.7), look: V3(1.15, 1.35, 0) }),
+    D: (n) => ({ pos: V3(n ? 1.7 : 1.9, 2.5, n ? 10.4 : 8.3), look: V3(n ? 1.7 : 1.9, 1.35, 0) }),
   };
   game.view = () => VIEWS[scene](innerWidth / innerHeight < 1.5);
   const see = (k, dur = 0.9) => { scene = k; const v = game.view(); game.busyCam = true; Promise.resolve(game.glideCamera(v.pos, v.look, dur)).then(() => { game.busyCam = false; }); };
@@ -127,7 +127,7 @@ export function party(game) {
     // the gate's sheet of ice, and the last frozen one, already waiting in the corner
     const ice = new Ice({ w: 2.86, h: 2.68, d: 0.42, inner: null, N: 20, seed: 5, bubbles: 14, tint: L.tint }); ice.group.position.set(GX, 0, GZ); ice.zf = 0.21; ice.spec = {}; ice.obj = null;
     stage.add(ice.group); ice.shade = pool(L.contact, 3.2, 1.6, 0.35); ice.group.add(ice.shade);
-    seal = game.makeBlock({ who: 'seal', h: 1.5 }, 11, V3(-4.0, 0, -0.25));
+    seal = game.makeBlock({ who: 'seal', h: 1.7 }, 11, V3(-7.8, 0, -0.25));
     game.blocks = [ice, seal]; game.plan = [];
     game.puddle.mesh.position.set(0, 0.02, 0.35);
     const p2 = (P.puddle2 = new Puddle(2)); p2.mesh.position.set(GX, 0.02, GZ + 0.55); stage.add(p2.mesh); game.puddles.push(p2);
@@ -145,9 +145,9 @@ export function party(game) {
     if (phase === 'hand') wishes();
     if (phase === 'block') {
       see('D'); game.puddle = game.puddle0;
-      s.anim(0.45, (e) => { rack.position.z = -0.95 * e; }, Ease.inOut);
+      s.anim(0.45, (e) => { rack.position.z = -1.3 * e; }, Ease.inOut);
       const g = seal.group.position, a = g.clone(); game.snd.slide();
-      s.anim(1.0, (_, p) => { const e = 1 - (1 - p) ** 2.4; g.set(a.x * (1 - e), 0, a.z + (0.35 - a.z) * Math.min(1, e * 1.5)); });
+      s.anim(1.5, (_, p) => { const u = p < 0.2 ? p * p * 2.5 : p - 0.1, e = 1 - (1 - u / 0.9) ** 2; g.set(a.x * (1 - e), 0, a.z + (0.75 - a.z) * Math.min(1, e * 1.5)); });
       offer(['cocoa', 'ice', 'cloud'], [1, 2, 0], 0.1, 2.35); game.begin(seal);
     }
     game.cue();
@@ -194,7 +194,7 @@ export function party(game) {
       if (want && j.e > 0.8 && k >= 0) {
         const m = moulds[k], a = m.pour(j.col, dt / POUR_T, t);
         if (a > 0) { j.amt = Math.max(0, j.amt - a); run = { j, m, k }; if (p) p.did = true; }
-        if (m.amt > 0.985 && !m.full) filled(m);
+        if (m.amt > 0.9 && !m.full) { filled(m); if (j.amt < 0.16) j.amt = 0; } // near enough is full: she never has to go back for a drop
         if (j.amt <= 0.012) { j.amt = 0; j.mm.userData.wear('juice', false); if (p) { p.jug = null; j.held = null; } j.gulp = 0; j.wait = 0.15; }
       }
     }
@@ -209,7 +209,7 @@ export function party(game) {
     if (moulds.every((m) => m.full) && phase === 'pour') { phase = 'poured'; for (const j of jugs) { j.held = null; j.gulp = 0; } game.payoffP = s.wait(0.75); game.success(V3(0, 1.2, 0), '', { still: 0 }); }
   }
   function filled(m) {
-    m.full = true; m.amt = 1; m.draw(); game.snd.clink();
+    m.full = true; const a0 = m.amt; s.anim(0.25, (e) => { m.amt = a0 + (1 - a0) * e; m.draw(); }); game.snd.clink();
     const l = (m.lolly = propModel('prop_melt_lolly', { tint: m.col.getHex() })), mm = l.userData.model; body(mm, false);
     const o = new T.Group(); o.add(l); rack.add(o); o.position.set(m.x, RIM + 1.0, 0); m.stick = o; m.lo = o;
     s.anim(0.34, (_, p) => { o.position.y = RIM - 0.05 + 1.0 * (1 - p * p); }).then(() => sfx.tick && sfx.tick());

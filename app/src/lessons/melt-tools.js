@@ -31,7 +31,7 @@ export class Tool {
     g.add(sway);
     if (m) {
       this.model = m.userData.model;
-      const b = boxOf(m), s = Math.min(k.h / (b.max.y - b.min.y), (scale < 1 ? 1.3 : 9) / (b.max.x - b.min.x)); k.h = s * (b.max.y - b.min.y); // (the face's own parts don't count)
+      const b = boxOf(m), s = Math.min(k.h / (b.max.y - b.min.y), (id === 'sun' ? 9 : scale < 1 ? 1.3 : 1.6) / (b.max.x - b.min.x)); k.h = s * (b.max.y - b.min.y); // (the face's own parts don't count)
       m.scale.setScalar(s); b.min.multiplyScalar(s); b.max.multiplyScalar(s);
       const c = b.getCenter(new T.Vector3());
       const turn = new T.Group(); turn.rotation.y = k.ry || 0; m.position.copy(c).negate(); turn.add(m); sway.add(turn);

@@ -2,29 +2,39 @@
 // it (drips that run down the ice, drops, steam, snowflakes). Each kind is one draw call from a fixed pool.
 import * as T from '../three.js';
 import { camera, renderer } from '../engine/stage.js';
-import { toon } from '../engine/toon.js';
+import { toon, inkOutline } from '../engine/toon.js';
 import { paintPatch } from '../engine/scenery-paint.js';
-import { scInstances, makeBonfire, glow } from '../engine/scenery.js';
+import { makeBonfire, glow } from '../engine/scenery.js';
 
 // the snow in each light: sunny, pink sunset, night
 export const LOOKS = [
-  { base: 0xe6eef9, light: 0xfafcff, shade: 0xc9d8f0, edge: 0xdfe9f7, shadow: 0xa9b9e2, tint: 0xffffff, contact: 0x5f86c4, fire: 0.0 },
-  { base: 0xf6e2ec, light: 0xfff3ee, shade: 0xdcc3e2, edge: 0xf0d8e8, shadow: 0xb79fd6, tint: 0xfff0f2, contact: 0x8268b8, fire: 0.02 },
-  { base: 0x9fb2e4, light: 0xc3d2f6, shade: 0x7f92d0, edge: 0x93a6dc, shadow: 0x6a78bc, tint: 0xdce8ff, contact: 0x3c4a96, fire: 0.4 },
+  { base: 0xe6eef9, light: 0xfafcff, shade: 0xc9d8f0, edge: 0xdfe9f7, shadow: 0xa9b9e2, bank: 0xf4f7fd, tint: 0xffffff, contact: 0x5f86c4, fire: 0.0 },
+  { base: 0xf6e2ec, light: 0xfff3ee, shade: 0xdcc3e2, edge: 0xf0d8e8, shadow: 0xb79fd6, bank: 0xe4dafb, tint: 0xfff0f2, contact: 0x8268b8, fire: 0.02 },
+  { base: 0x9fb2e4, light: 0xc3d2f6, shade: 0x7f92d0, edge: 0x93a6dc, shadow: 0x6a78bc, bank: 0xcfdaf8, tint: 0xdce8ff, contact: 0x3c4a96, fire: 0.4 },
 ];
+
+// A long, soft bank of snow along the back, in one piece: whatever scenery is behind it, the play is in snow.
+function bank(L, back, n) {
+  const X = 120, A = 12, pos = [], idx = [], hills = Array.from({ length: n + 2 }, (_, i) => ({ x: ((i + 0.5) / (n + 2)) * 2 * 17 - 17 + Math.sin(i * 4.1) * 0.8, w: 2.1 + 0.7 * Math.sin(i * 2.7), h: 0.85 + 0.45 * Math.sin(i * 1.9 + 0.6) }));
+  for (let i = 0; i <= X; i++) {
+    const x = (i / X) * 34 - 17, k = x / 17; let h = 0.42;
+    for (const q of hills) h += q.h * Math.exp(-(((x - q.x) / q.w) ** 2)) * 0.8;
+    const z = back - 1.4 * (1 - k * k) + Math.sin(x * 0.9) * 0.3, d = 1.3 + h * 0.5;
+    for (let a = 0; a <= A; a++) { const t = (a / A) * Math.PI; pos.push(x + Math.cos(t) * 0.12, h * Math.sin(t) ** 1.25 - 0.02, z + Math.cos(t) * d); }
+  }
+  for (let i = 0; i < X; i++) for (let a = 0; a < A; a++) { const q = i * (A + 1) + a, r = q + A + 1; idx.push(q, r, q + 1, q + 1, r, r + 1); }
+  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  const g = new T.Group(), m = new T.Mesh(geo, toon(L.bank)); m.receiveShadow = true; m.userData.noPoke = true; g.add(m);
+  const ink = inkOutline(0.03); ink.color.set(new T.Color(L.shadow).multiplyScalar(0.72)); // snow against snow: a soft violet line, not a black one
+  const o = new T.Mesh(geo, ink); o.userData.outline = true; g.add(o);
+  return g;
+}
 
 export function makeSnow(level, { back = -8.2, n = 7 } = {}) {
   const L = LOOKS[level], g = new T.Group();
   const p = paintPatch('pit', 34, 25, { base: L.base, light: L.light, shade: L.shade, edge: L.edge, shadow: L.shadow });
   p.position.set(0, 0.006, -3.2); p.renderOrder = -6; g.add(p);
-  // drifts along the back: whatever is behind them, the play is in snow
-  const items = [];
-  for (let i = 0; i < n; i++) {
-    const k = (i / (n - 1)) * 2 - 1, s = 1 + 0.35 * Math.sin(i * 2.7);
-    items.push({ x: k * 13.5 + Math.sin(i * 4.1) * 0.6, y: -0.12, z: back - 1.4 * (1 - k * k) + Math.sin(i * 1.9) * 0.6, ry: i * 1.3, s: [3.1 * s, 2.4 + 0.9 * Math.sin(i * 1.7 + 1), 1.7] });
-  }
-  const d = scInstances('prop_melt_stand', 'prop_melt_stand', items, { tint: new T.Color(0xffffff).lerp(new T.Color(L.light), 0.8).getHex(), ink: 0.02 });
-  if (d) g.add(d);
+  g.add(bank(L, back, n));
   return g;
 }
 

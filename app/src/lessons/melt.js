@@ -28,7 +28,7 @@ const V3 = (x, y, z) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const DONE = 0.72;       // how much of the front is gone when it breaks
-const HOLD = 0.34, MOVE = 0.105; // melting under a resting finger (a second), and for each unit she rubs
+const HOLD = 0.3, MOVE = 0.085; // melting under a resting finger (a second), and for each unit she rubs
 const REACH = 0.62;             // the finger's warmth, in world units
 const HOLD_Z = 0.72;            // how far in front of the ice she holds things
 
@@ -38,14 +38,21 @@ const FROZEN = [
   [{ who: 'penguin', h: 1.95, seat: 0, hot: 'sun', cold: 'ice' }, { who: 'bunny', h: 2.3, seat: 1, hot: 'cocoa', cold: 'snowball' }, { who: 'owl', h: 1.95, seat: 2, hot: 'candle', cold: 'icecream' }, { who: 'cat', h: 2.05, seat: 3, hot: 'soup', cold: 'lolly' }, { who: 'polarbear', h: 2.1, seat: 4, hot: 'kettle', cold: 'cloud' }],
   [],
 ];
-const FIRE = V3(3.9, 0, -3.2);
-const FREED = V3(2.35, 0, -0.75); // where a freed friend lands: out of the way of the next block
-// round the fire: where to stand, and the way there (clear of the fire and of whoever sits already)
-const SEATS = [
-  { at: V3(5.65, 0, -3.0), via: [V3(4.3, 0, -1.4)] }, { at: V3(2.65, 0, -3.75), via: [] }, { at: V3(4.75, 0, -5.4), via: [V3(5.1, 0, -1.5), V3(6.9, 0, -3.0), V3(6.5, 0, -4.9)] },
-  { at: V3(1.1, 0, -5.0), via: [V3(1.35, 0, -2.6)] }, { at: V3(0.25, 0, -2.7), via: [] },
+// Where everyone goes, for each level. One hand's width of clear snow round each; the way there never crosses anyone.
+const P3 = (x, z) => new T.Vector3(x, 0, z);
+const LAY = [
+  { fire: P3(4.2, -3.4), freed: P3(2.35, -0.75), pip: P3(-3.2, 1.0), pipK: 0.62, ball: P3(3.05, -2.2), fish: P3(4.55, -1.9),
+    seats: { 0: { at: P3(5.65, -3.2), via: [] }, 1: { at: P3(2.75, -4.2), via: [] }, 4: { at: P3(0.25, -2.7), via: [] } } },
+  { fire: P3(4.0, -3.2), freed: P3(2.35, -0.75), pip: P3(-4.6, -1.3), pipK: 0.72,
+    seats: [{ at: P3(6.05, -3.3), via: [P3(4.4, -1.4)] }, { at: P3(2.4, -3.4), via: [] }, { at: P3(5.85, -5.6), via: [P3(1.0, -2.6), P3(1.0, -5.3)] },
+      { at: P3(4.1, -5.6), via: [P3(1.0, -2.6), P3(1.0, -5.3)] }, { at: P3(0.25, -2.7), via: [] }] },
 ];
-const QUEUE = [V3(0, 0, 0), V3(-3.5, 0, -4.2), V3(-6.9, 0, -6.4), V3(-11, 0, -8)];
+// a squarer window sees less to the sides: everything moves in a little
+function layFor(L) {
+  const k = clamp((innerWidth / innerHeight / 1.75) ** 0.65, 0.78, 1), go = (o) => { if (o && o.isVector3) return new T.Vector3(o.x * k, 0, o.z); if (Array.isArray(o)) return o.map(go); if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([a, b]) => [a, go(b)])); return o; };
+  return go(LAY[L] || {});
+}
+const QUEUE = [P3(0, 0), P3(-3.6, -4.2), P3(-10.8, -6)]; // hers, the next one, and the one after (out of sight)
 
 export default class MeltLesson extends Lesson {
   get totalRounds() { return 5; }
@@ -66,35 +73,36 @@ export default class MeltLesson extends Lesson {
     this.listen();
     if (L === 2) { this.party = party(this); this.party.build(); return; }
 
+    this.lay = layFor(L);
     this.stage.add(makeSnow(L));
-    const fire = (this.fire = makeFire(L)); fire.position.copy(FIRE); this.stage.add(fire);
-    this.view = () => { const a = innerWidth / innerHeight, d = a < 1.5 ? 9.2 : 8.15; return { pos: V3(0, 2.5, d), look: V3(0, 1.5, 0) }; };
+    const fire = (this.fire = makeFire(L)); fire.position.copy(this.lay.fire); this.stage.add(fire);
+    this.view = () => { const a = innerWidth / innerHeight, d = a < 1.5 ? 9 : a < 1.7 ? 8.3 : 7.9; return { pos: V3(0, 2.5, d), look: V3(0, 1.45, 0) }; };
     const v = this.view(); setCamera(v.pos, v.look);
     const onSize = () => { if (!this.busyCam && this.view) { const q = this.view(); setCamera(q.pos, q.look); } };
     addEventListener('resize', onSize); this.offs.push(() => removeEventListener('resize', onSize));
-    if (this.pip) { this.pip.position.set(L === 1 ? -4.75 : -3.55, 0, L === 1 ? -1.3 : -0.7); this.pip.rotation.y = 0.7; this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72; }
+    if (this.pip) { this.pip.position.copy(this.lay.pip); this.pip.rotation.y = 0.7; this.pip.scale.setScalar(this.lay.pipK); this.pip.userData.baseScale = this.lay.pipK; }
     if (L === 0) {
       const fox = (this.fox = this.friend('fox', 2.1)); this.sit(fox, 0);
       this.addTool('sun', V3(2.75, 3.05, 1.0)); this.tool = this.tools[0];
     }
     this.plan = FROZEN[L];
-    for (let i = 0; i < 3; i++) this.addBlock(i);
+    for (let i = 0; i < 2; i++) this.addBlock(i);
   }
   addTool(id, home, stand = false, k = 1) {
     if (stand) {
       const st = propModel('prop_melt_stand', { size: [0.82, 0.62, 0.82] });
-      st.position.copy(home); this.stage.add(st); st.updateMatrixWorld(true);
+      st.position.copy(home); this.stage.add(st); st.traverse((m) => { if (m.isMesh && !m.userData.outline) { m.material = m.material.clone(); m.material.color.set(this.look.bank); } }); st.updateMatrixWorld(true);
       home = home.clone(); home.y += 0.262;
     }
     const t = new Tool(id, home, this, k); this.stage.add(t.obj); this.tools.push(t); return t;
   }
   friend(who, h) {
-    const g = who === 'duck' ? makeDuck(1) : makeAnimal(who), b = boxOf(g), k = h / (b.max.y - Math.max(0, b.min.y)) * g.scale.x;
-    g.scale.setScalar(k); g.userData.baseScale = k; g.userData.tall = h;
+    const g = who === 'duck' ? makeDuck(1) : makeAnimal(who), b = boxOf(g), kk = g.scale.x, k = h / (b.max.y - Math.max(0, b.min.y)) * kk;
+    g.scale.setScalar(k); g.userData.baseScale = k; g.userData.tall = h; g.userData.half = Math.min(h * 0.5, ((b.max.x - b.min.x) / 2) * (k / kk));
     return g;
   }
-  sit(g, i) { const p = SEATS[i].at; g.position.copy(p); g.rotation.y = this.faceFire(p); this.stage.add(g); this.friends.push(g); this.seated.add(g); }
-  faceFire(p) { const a = Math.atan2(FIRE.x - p.x, FIRE.z - p.z); return clamp(Math.atan2(Math.sin(a), Math.cos(a)), -0.75, 0.75); } // half to the fire, half to her
+  sit(g, i) { const p = this.lay.seats[i].at; g.position.copy(p); g.rotation.y = this.faceFire(p); this.stage.add(g); this.friends.push(g); this.seated.add(g); }
+  faceFire(p) { const f = this.lay.fire, a = Math.atan2(f.x - p.x, f.z - p.z); return clamp(Math.atan2(Math.sin(a), Math.cos(a)), -0.75, 0.75); } // half to the fire, half to her
 
   // ---------------------------------------------------------------- a block with someone in it
   makeBlock(spec, seed, at) {
@@ -117,9 +125,9 @@ export default class MeltLesson extends Lesson {
     return ice;
   }
   shadeFrozen(o, on) { o.traverse((m) => { if (m.isMesh && !m.userData.outline) { m.userData.sh = 1; m.receiveShadow = on; } }); }
-  addBlock(i) { const s = this.plan[i]; if (!s) return; const k = i - this.freed; this.blocks[i] = this.makeBlock(s, i * 7 + this.level * 3, QUEUE[Math.min(3, k)]); }
+  addBlock(i) { const s = this.plan[i]; if (!s) return; this.blocks[i] = this.makeBlock(s, i * 7 + this.level * 3, QUEUE[Math.min(2, i - this.freed)]); }
   // slides over the snow: a slow push, a long glide, a small settle
-  slide(ice, to, dur = 0.95) { const p = ice.group.position, a = p.clone(); return this.s.anim(dur, (_, q) => { const e = 1 - (1 - q) ** 2.6; p.lerpVectors(a, to, e); ice.group.rotation.z = Math.sin(Math.min(1, q * 1.15) * Math.PI * 2) * 0.012 * (1 - q); }); }
+  slide(ice, to, dur) { const p = ice.group.position, a = p.clone(); return this.s.anim(dur, (_, q) => { const u = q < 0.2 ? q * q * 2.5 : q - 0.1, e = 1 - (1 - u / 0.9) ** 2; p.lerpVectors(a, to, e); ice.group.rotation.z = Math.sin(Math.min(1, q * 1.15) * Math.PI * 2) * 0.012 * (1 - q); }); }
 
   // ================================================================ a round
   startRound(r) {
@@ -127,10 +135,11 @@ export default class MeltLesson extends Lesson {
     if (this.party) { this.party.start(r); return; }
     this.freed = r;
     const ice = this.blocks[r];
-    if (r > 0) { // everyone in the queue moves up one; hers is ready to rub while it is still gliding
-      this.slide(ice, QUEUE[0]); this.snd.slide();
-      if (!this.blocks[r + 2]) this.addBlock(r + 2);
-      for (let k = 1; k < 3; k++) if (this.blocks[r + k]) this.slide(this.blocks[r + k], QUEUE[k], 1.15 + k * 0.12);
+    if (r > 0) { // the next one comes from the queue, ready to rub while it is still gliding; another takes its place
+      for (const q of this.shards) q.quick = true; // the last of the old ice is gone before the new one glides over it
+      this.slide(ice, QUEUE[0], 1.2); this.snd.slide();
+      if (!this.blocks[r + 1]) { this.freed = r - 1; this.addBlock(r + 1); this.freed = r; }
+      if (this.blocks[r + 1]) this.slide(this.blocks[r + 1], QUEUE[1], 1.9);
     }
     this.begin(ice);
     if (this.level === 1) { if (r) this.s.wait(0.3).then(() => this.offer(ice.spec)); else this.offer(ice.spec); }
@@ -139,7 +148,7 @@ export default class MeltLesson extends Lesson {
   begin(ice) { this.ice = ice; this.phase = 'melt'; this.ticks = 0; this.base = this.puddle.want; if (this.chars) this.scanChars(); }
   // Level 2: one hot, one cold, on heaps of snow either side (which side changes)
   offer(spec) {
-    const r = this.round, left = r % 2 === 1, spots = [V3(-2.75, 0, 1.15), V3(2.75, 0, 1.15)];
+    const r = this.round, left = r % 2 === 1, x = innerWidth / innerHeight < 1.5 ? 2.15 : 2.45, spots = [V3(-x, 0, 1.9), V3(x, 0, 1.9)];
     for (const [id, k] of [[spec.hot, left ? 0 : 1], [spec.cold, left ? 1 : 0]]) {
       const t = this.addTool(id, spots[k], true);
       if (t.floats) { t.home.y = 0.262 + t.r * 1.02; t.pos.copy(t.home); }
@@ -312,7 +321,7 @@ export default class MeltLesson extends Lesson {
     const t = p.tool; this.coldT = 0; if (!t) return;
     p.tool = null; t.held = 0; t.wait = 0; this.tool = null; this.ice.fade = 0.3;
     this.ptr.forEach((q, k) => { if (q === p) this.ptr.delete(k); });
-    this.shiv = 0.9; this.redirect('Too cold! Find the hot one!', { obj: t.sway });
+    this.shiv = 0.9; this.redirect('Brr! Find the hot one!', { obj: t.sway });
   }
 
   // ================================================================ free!
@@ -323,7 +332,7 @@ export default class MeltLesson extends Lesson {
     for (const q of ice.shatter()) {
       const m = q.mesh; m.position.applyMatrix4(ice.group.matrixWorld); this.stage.add(m);
       const v = q.dir.clone().multiplyScalar(1.5 + Math.random() * 0.7); v.y = Math.max(0.4, v.y) + 1.1 + Math.random() * 0.8; v.z = clamp(v.z, -1.2, 1.0);
-      const go = this.party ? this.party.aside : FREED, gl = Math.hypot(go.x, go.z), k = (v.x * go.x + v.z * go.z) / gl; // the way out is kept clear
+      const go = this.party ? this.party.aside : this.lay.freed, gl = Math.hypot(go.x, go.z), k = (v.x * go.x + v.z * go.z) / gl; // the way out is kept clear
       if (k > -0.3 && !ice.slab) { v.x -= (go.x / gl) * (k + 0.3); v.z -= (go.z / gl) * (k + 0.3); }
       this.shards.push({ m, v, w: V3(Math.random() - 0.5, Math.random() - 0.5, (Math.random() - 0.5) * 1.4).multiplyScalar(4), t: 0, down: 0, r: 0.12 });
     }
@@ -332,6 +341,7 @@ export default class MeltLesson extends Lesson {
     for (const p of this.ptr.values()) p.hit = -1;
     this.pudWant(1); this.puddle.ring(gp.x - 0.5, gp.z + 0.6); this.puddle.ring(gp.x + 0.6, gp.z + 0.4);
     if (ice.slab) { this.party.opened(ice); return; }
+    if (this.tool) this.tool.goal = V3(gp.x - 0.7, 1.9, gp.z + 1.0); // it hovers where the ice was, out of the friend's way
     const o = ice.obj; this.stage.attach(o); this.frozen.delete(o); this.shadeFrozen(o, true); this.made.push(o);
     const pos = V3(gp.x, 1.2, gp.z);
     this.payoffP = ice.spec.who ? this.hug(o) : this.dropToy(o);
@@ -344,7 +354,7 @@ export default class MeltLesson extends Lesson {
         q.v.y -= 8.5 * dt; m.position.addScaledVector(q.v, dt); m.rotation.x += q.w.x * dt; m.rotation.y += q.w.y * dt; m.rotation.z += q.w.z * dt;
         if (m.position.y < q.r + 0.05 && q.v.y < 0) { if (q.v.y < -1.6) { q.v.y *= -0.22; q.v.x *= 0.6; q.v.z *= 0.6; q.w.multiplyScalar(0.35); m.position.y = q.r + 0.05; if (this.puddles.some((p) => p.has(m.position.x, m.position.z))) this.puddles.forEach((p) => p.has(m.position.x, m.position.z) && p.ring(m.position.x, m.position.z)); } else q.down = q.t; }
       } else { // it lies there and melts away into the snow
-        const k = clamp((q.t - q.down - 0.1) / 0.95, 0, 1), e = 1 - k * k;
+        q.gone = Math.min(1, (q.gone || 0) + dt / (q.quick ? 0.25 : 0.8)); const k = q.gone, e = 1 - k * k;
         q.v.multiplyScalar(Math.exp(-6 * dt)); m.position.x += q.v.x * dt; m.position.z += q.v.z * dt; m.position.y = (q.r + 0.05) * e;
         m.scale.set(Math.max(0.01, e), Math.max(0.01, e * (1 - k * 0.5)), Math.max(0.01, e));
         if (k >= 1) { this.stage.remove(m); m.geometry.dispose(); this.shards.splice(i, 1); }
@@ -354,7 +364,7 @@ export default class MeltLesson extends Lesson {
 
   // A friend is out: a jump for joy, a good shake that sends the drops flying, and a hug for the sun.
   async hug(g) {
-    const ASIDE = this.party ? this.party.aside : FREED;
+    const ASIDE = this.party ? this.party.aside : this.lay.freed;
     const s = this.s, u = g.userData, o = u.pose, k = u.baseScale, x0 = g.position.x, z0 = g.position.z, y0 = g.position.y;
     setFace(u.face, 'joy'); u.noLook = true; if (u.head) u.head.rotation.y = 0;
     await s.anim(0.62, (_, p) => {
@@ -371,10 +381,10 @@ export default class MeltLesson extends Lesson {
     o.byaw = o.hy = o.k = o.up = 0;
     this.thank(g); await s.wait(0.55);
   }
-  // cuddles the warm thing: it comes to the friend's cheek, unless she is holding it (then the friend leans to it)
+  // cuddles the warm thing: it comes to the friend's cheek, on the side the ice was (so it never crosses the face), unless she is holding it (then the friend leans to it)
   async thank(g) {
-    const s = this.s, u = g.userData, o = u.pose, top = u.tall || 1.9, t = this.tool, side = 1, base = g.rotation.y;
-    if (t && !t.held) t.goal = V3(g.position.x + side * (top * 0.33 + t.r * 0.62), top * 0.6, g.position.z + 0.42);
+    const s = this.s, u = g.userData, o = u.pose, top = u.tall || 1.9, t = this.tool, side = -1, base = g.rotation.y;
+    if (t && !t.held) t.goal = V3(g.position.x + side * ((u.half || top * 0.36) + t.r * 0.86), top * 0.66, g.position.z + 0.3);
     if (t) t.glad = 1.4;
     s.wait(0.32).then(() => { fx.float(V3(g.position.x - 0.1, top + 0.45, g.position.z), '♥', { color: '#ff6b8a', size: 6 }); play(u.kind); });
     await s.anim(1.0, (_, p) => { const e = smooth(0, 0.3, p) * (1 - smooth(0.75, 1, p)); g.rotation.y = base + side * 0.42 * e; o.hz = -side * 0.2 * e; o.bz = -side * 0.07 * e; o.fwd = 0.8 * e; o.by = 0.03 * Math.abs(Math.sin(p * Math.PI * 3)) * e; });
@@ -387,7 +397,7 @@ export default class MeltLesson extends Lesson {
     await s.anim(0.5, (_, p) => { o.position.y = y0 * (1 - p) + 4 * p * (1 - p) * 0.55; o.position.z = p * 0.35; const k = 1 - 0.1 * Math.sin(p * Math.PI * 2) * (1 - p); m.scale.set(1 / Math.sqrt(k), k, 1 / Math.sqrt(k)); });
     this.water.spray(V3(o.position.x, 0.6, o.position.z + 0.2), 9, { up: 1.8, out: 1.8, r: 0.05 }); this.snd.splash(); m.scale.setScalar(1);
     await s.anim(0.34, (_, p) => { o.position.y = 4 * p * (1 - p) * 0.13; const k = 1 - 0.13 * Math.sin(p * Math.PI) * (1 - p); m.scale.set(1 / Math.sqrt(k), k, 1 / Math.sqrt(k)); });
-    await s.wait(0.3);
+    await s.wait(0.3); if (t) t.goal = null;
   }
   async afterSuccess() {
     if (this.party) return this.party.after();
@@ -403,7 +413,7 @@ export default class MeltLesson extends Lesson {
     }
   }
   async toFire(g, i) {
-    const seat = SEATS[i]; this.friends.push(g); setFace(g.userData.face, 'happy');
+    const seat = this.lay.seats[i]; this.friends.push(g); setFace(g.userData.face, 'happy');
     await this.walk(g, [...seat.via, seat.at]);
     const a = g.rotation.y, d = this.faceFire(seat.at) - a, dr = Math.atan2(Math.sin(d), Math.cos(d));
     await this.s.anim(0.4, (e) => { g.rotation.y = a + dr * e; }, Ease.inOut);
@@ -422,11 +432,11 @@ export default class MeltLesson extends Lesson {
       await s.anim(1.3, (_, p) => { const e = 1 - smooth(0.7, 1, p); r.upR = (0.55 + 0.5 * smooth(0, 0.2, p) + 0.22 * Math.sin(p * Math.PI * 6) * smooth(0.1, 0.25, p)) * e; r.fwd = 0.35 * e; });
       r.upR = r.fwd = 0; setFace(f.userData.face, 'happy'); return;
     }
-    const to = spot === 'ball' ? V3(2.65, 0, -2.05) : V3(3.35, 0, -1.45), d = a.distanceTo(to), roll = d / (o.userData.half || 0.6);
-    if (spot === 'ball') await s.anim(1.35, (_, p) => { const e = 1 - (1 - p) ** 2.2; o.position.lerpVectors(a, to, e); o.position.y = Math.abs(Math.sin(e * Math.PI * 2.5)) * 0.35 * (1 - e) ** 1.5; m.rotation.z = -e * roll; m.rotation.x = -e * 0.8; });
+    const to = this.lay[spot], d = a.distanceTo(to), k1 = 0.64, roll = d / (o.userData.half || 0.6) / 0.8, size = (e) => o.scale.setScalar(1 + (k1 - 1) * e); // (it was big because the ice was: on the bank it is a toy again)
+    if (spot === 'ball') await s.anim(1.35, (_, p) => { const e = 1 - (1 - p) ** 2.2; o.position.lerpVectors(a, to, e); o.position.y = Math.abs(Math.sin(e * Math.PI * 2.5)) * 0.35 * (1 - e) ** 1.5; m.rotation.z = -e * roll; m.rotation.x = -e * 0.8; size(e); });
     else { // the fish flops over the snow, three springy hops
       const r0 = m.rotation.z;
-      for (let i = 0; i < 3; i++) { const b = o.position.clone(), c = a.clone().lerp(to, (i + 1) / 3); await s.anim(0.38, (_, p) => { o.position.lerpVectors(b, c, p); o.position.y = 4 * p * (1 - p) * 0.42; m.rotation.z = r0 + Math.sin(p * Math.PI * 2) * 0.3; }); if (i < 2) sfx.land(); }
+      for (let i = 0; i < 3; i++) { const b = o.position.clone(), c = a.clone().lerp(to, (i + 1) / 3); await s.anim(0.38, (_, p) => { o.position.lerpVectors(b, c, p); o.position.y = 4 * p * (1 - p) * 0.42; m.rotation.z = r0 + Math.sin(p * Math.PI * 2) * 0.3; size((i + p) / 3); }); if (i < 2) sfx.land(); }
       m.rotation.z = r0;
     }
   }
@@ -451,7 +461,6 @@ export default class MeltLesson extends Lesson {
     if (g) for (const p of this.puddles) if (p.has(g.x, g.z)) { p.ring(g.x, g.z); this.water.spray(_b.setY(0.05), 9, { up: 2.7, out: 1.1, r: 0.055, front: 0 }); this.snd.splash(); return true; }
     return false;
   }
-  timeout() { return super.timeout(); }
 
   // ================================================================ the end
   onFinale() { this.phase = 'done'; this.ptr.clear(); this.busyCam = true; for (const t of this.tools) { t.held = 0; t.glad = 8; } if (this.level === 1) this.clearTools(); if (this.party) this.party.finale(); }
@@ -492,4 +501,4 @@ export default class MeltLesson extends Lesson {
 const _a = new T.Vector3(), _b = new T.Vector3(), _up = new T.Vector3(0, 1, 0);
 const CALLS = { penguin: 'squeak', seal: 'bark', duck: 'quack', bunny: 'squeak', cat: 'meow', polarbear: 'mmm', owl: 'hoot', fox: 'giggle', bear: 'mmm' };
 export function play(kind) { const f = sfx[CALLS[kind]] || sfx.mmm; f(); }
-export { V3, clamp, smooth, SEATS, isHot };
+export { V3, clamp, smooth };
