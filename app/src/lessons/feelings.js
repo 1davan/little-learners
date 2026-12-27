@@ -21,7 +21,7 @@ import { STORIES } from './feelings-stories.js';
 import { TOP, makeStage, stagePhysics, makeBasket, groundY } from './feelings-props.js';
 import { frame, calmBackdrop } from './view-tools.js';
 import { fitBoxes } from './fit-view.js';
-import { touchDist, spinDist } from './touch.js';
+import { touchDist, besideSpin } from './touch.js';
 
 // Per level: the stage Pip stands on, the friends who visit, and one round per row:
 // [Pip's feeling, the other friends' feelings, the story that makes Pip feel it].
@@ -75,6 +75,7 @@ const HEAD_S = 1.22; // bigger heads → bigger, easier-to-read faces
 // where the chosen friend stands on the stage (Pip's left; the story props are on his right), and where it steps up
 // from (the stage's front foot)
 const ON_STAGE = { picnic: [-2.4, 1.0], toytable: [-1.9, 0.2], stump: [-2.2, 0.5] }; // (picnic: clear of the basket)
+const SWAY = 0.55; // how far the friend sways in the happy dance
 const FOOT_Z = { picnic: 2.5, toytable: -0.6, stump: 0.9 };
 // where a friend lands when it hops down (at the front left of the stage, clear of every seat)
 const DOWN = { picnic: [-5.4, -1.0], toytable: [-5.0, -2.6], stump: [-5.0, -2.6] };
@@ -82,9 +83,9 @@ const DOWN = { picnic: [-5.4, -1.0], toytable: [-5.0, -2.6], stump: [-5.0, -2.6]
 // (on the hill's grassy shoulders, behind the table's legs, either side of the stump). In this order the ones who walk
 // round the back come first, so nobody ever has to pass through somebody who is sitting.
 const SEATS = {
-  picnic: [[8.7, -5.4], [6.6, -5.9], [4.3, -5.3], [-8.7, -5.4], [-6.6, -5.9]],
-  toytable: [[8.9, -7.6], [2.5, -8.4], [-2.5, -8.4], [-8.9, -7.6], [-7.0, -8.4]],
-  stump: [[8.9, -7.6], [5.1, -9.2], [-8.9, -7.6], [-5.1, -9.2], [-7.0, -8.4]],
+  picnic: [[8.6, -5.4], [6.5, -6.9], [4.2, -5.3], [-8.6, -5.4], [-6.5, -6.9]],
+  toytable: [[8.9, -7.6], [2.5, -8.4], [-2.5, -8.4], [-9.1, -7.0], [-7.0, -9.2]],
+  stump: [[8.9, -7.6], [5.1, -9.2], [-9.1, -7.0], [-4.9, -9.4], [-7.0, -9.4]],
 };
 // the finale: they all walk into one row in front of the stage, facing the child
 const ROW_Z = 2.6;
@@ -100,7 +101,7 @@ export default class FeelingsLesson extends Lesson {
     this.root.add(stage);
     stagePhysics(this.lv.stage, STAGE_C);
     // Pip's body is solid for the story props: rain, a flying lid or a ball bounce off him, never pass through
-    physics.box(new T.Vector3(PIP_POS.x, TOP + 1.2, PIP_POS.z), new T.Vector3(2.05, 2.4, 1.1));
+    physics.box(new T.Vector3(PIP_POS.x, TOP + 1.2, PIP_POS.z), new T.Vector3(2.28, 2.4, 1.1));
     if (this.lv.stage === 'stump') {
       // a basket on the grass (a real physics container: acorns can be thrown in)
       const b = makeBasket(0xd9a066, 0.75, 0.6);
@@ -151,12 +152,14 @@ export default class FeelingsLesson extends Lesson {
   async stroll(a, pts, speed = 3) {
     const curve = new T.CatmullRomCurve3([a.position.clone().setY(0), ...pts.map(([x, z]) => new T.Vector3(x, 0, z))], false, 'centripetal');
     const len = curve.getLength(), p = new T.Vector3(), d = new T.Vector3(), yaw0 = a.rotation.y;
-    await this.s.anim(Math.max(0.5, len / speed), (e, q) => {
+    const dur = Math.max(0.5, len / speed + 0.35), r = Math.min(0.5, 0.35 / dur), g = 2 * r * (1 - r); // sets off and stops gently, an even walk between
+    await this.s.anim(dur, (_, q) => {
+      const e = q < r ? (q * q) / g : q > 1 - r ? 1 - ((1 - q) ** 2) / g : (q - r / 2) / (1 - r);
       curve.getPointAt(e, p); curve.getTangentAt(Math.min(0.999, e), d);
       a.position.set(p.x, this.groundY(p.x, p.z), p.z);
-      const to = Math.atan2(d.x, d.z), k = Math.min(1, (q * len) / speed / 0.3);
+      const to = Math.atan2(d.x, d.z), k = Math.min(1, (q * dur) / 0.3);
       a.rotation.y = k < 1 ? yaw0 + Math.atan2(Math.sin(to - yaw0), Math.cos(to - yaw0)) * k : to;
-    }, Ease.inOut);
+    });
     a.rotation.y = Math.atan2(Math.sin(a.rotation.y), Math.cos(a.rotation.y));
   }
   // stuck child: the friend who feels the same as Pip hops
@@ -234,6 +237,8 @@ export default class FeelingsLesson extends Lesson {
       if (!this.dead && !tale.found) { this.nameFeeling(); if (!this.busy) this.cue(); }
       return fix;
     })();
+    // (the one she chose may still be on its way up to Pip: the new left-hand friend lets it go first)
+    const upP = this.upP || Promise.resolve();
     // friends appear, each showing a feeling — different animals every round
     const feelings = shuffle([emo, ...others]);
     const kinds = [];
@@ -257,17 +262,21 @@ export default class FeelingsLesson extends Lesson {
       this.root.add(a);
       this.friends.push(a);
       a.userData.tap = this.fitTap(a, S);
+      a.userData.tap.enabled = false; // (opens as it steps in)
       a.scale.setScalar(0.001);
       // friends step in from just beside their place, one after another, growing smoothly (no overshoot)
       const x1 = xs[i];
       const x0 = x1 + (x1 < 0 ? -1.2 : x1 > 0 ? 1.2 : 0);
       const z0 = x1 === 0 ? zs[i] + 1.0 : zs[i];
       a.position.set(x0, 0, z0);
-      this.s.wait(i * 0.25).then(() => {
-        if (this.dead) return;
-        this.s.anim(0.6, (e) => { a.scale.setScalar(Math.max(0.001, S * e)); a.position.x = x0 + (x1 - x0) * e; a.position.z = z0 + (zs[i] - z0) * e; }, Ease.out).then(() => {
-          a.position.set(x1, 0, zs[i]);
+      this.s.wait(i * 0.25).then(() => (x1 < 0 ? upP : null)).then(() => {
+        if (this.dead || !this.friends.includes(a)) return;
+        a.userData.tap.enabled = !tale.found && (!this.errorlessOn || f === emo);
+        const mine = () => this.chosen !== a && !a.userData.off; // (tapped while it steps in: it only finishes growing)
+        this.s.anim(0.6, (e) => { a.scale.setScalar(Math.max(0.001, S * e)); if (mine()) { a.position.x = x0 + (x1 - x0) * e; a.position.z = z0 + (zs[i] - z0) * e; } }, Ease.out).then(() => {
           a.scale.setScalar(S);
+          if (!mine()) return;
+          a.position.set(x1, 0, zs[i]);
           // a static body where the friend stands, so a ball or lid that rolls off the stage bumps them, never passes through
           if (!this.dead && this.friends.includes(a) && !a.userData.col) a.userData.col = physics.box(new T.Vector3(x1, S, zs[i]), new T.Vector3(1.1 * S, 2 * S, 0.9 * S));
         });
@@ -292,16 +301,16 @@ export default class FeelingsLesson extends Lesson {
   promptText() { return `Find ${A(this.emo)} ${SAY_FEEL[this.emo]} friend!`; }
 
   // a friend who is not needed any more walks off at its side: started once only (two walks at a time tugged it back and forth)
-  walkOff(o) {
+  walkOff(o, side = o.position.x < 0 ? -1 : 1, speed = 3) {
     if (o.userData.off) return;
     o.userData.off = true;
     if (o.userData.tap) o.userData.tap.enabled = false;
     if (o.userData.col) { physics.removeStatic(o.userData.col); o.userData.col = null; }
-    this.walkTo(o, new T.Vector3(o.position.x < 0 ? -11 : 11, 0, o.position.z), { speed: 3, faceCamera: false }).then(() => { if (this.dead) return; this.root.remove(o); this.friends = this.friends.filter((x) => x !== o); });
+    this.walkTo(o, new T.Vector3(side * 11, 0, o.position.z), { speed, faceCamera: false }).then(() => { if (this.dead) return; this.root.remove(o); this.friends = this.friends.filter((x) => x !== o); });
   }
 
   async tapFriend(a) {
-    if (this.busy || !this.friends.includes(a)) return;
+    if (this.busy || !this.friends.includes(a) || !a.userData.tap.enabled) return;
     const f = a.userData.feeling;
     sfx[SOUND[f]]();
     if (f !== this.emo) {
@@ -315,7 +324,8 @@ export default class FeelingsLesson extends Lesson {
     // the others wave bye and walk off at the sides (so the close-up of the comforting has nobody in front)
     for (const o of this.friends) if (o !== a) {
       setFace(o.userData.face, 'happy');
-      this.walkOff(o);
+      if (Math.abs(o.position.x) < 1) this.walkOff(o, a.position.x > 0 ? -1 : 1, 4.6); // (the middle one never crosses the chosen one's way, and keeps ahead of it)
+      else this.walkOff(o);
     }
     this.chosen = a;
     const tale = this.tale;
@@ -328,21 +338,26 @@ export default class FeelingsLesson extends Lesson {
     to.x = Math.min(to.x, PIP_POS.x - this.roomFor(a, GESTURE[this.emo], to));
     to.y = this.standY(to.x, to.z); // on the stage's real top (the stump's rings stand a little proud of TOP)
     const foot = new T.Vector3(to.x, this.groundY(to.x, FOOT_Z[st]), FOOT_Z[st]);
+    let gone;
+    this.upP = new Promise((ok) => { gone = ok; });
+    const ahead = this.friends.find((o) => o !== a && o.position.x < -2 && a.position.x < 2); // (the one on the left leaves first)
     const go = (async () => {
-      await this.walkTo(a, foot, { speed: 3.0, faceCamera: false });
+      while (!this.dead && ahead?.parent && ahead.position.x > to.x - 2.6) await this.wait(0.03);
+      await this.walkTo(a, foot, { speed: 4.2, faceCamera: false });
       if (this.dead) return;
       a.position.y = this.groundY(a.position.x, a.position.z);
-      const from = a.position.clone(), s0 = a.scale.x;
+      const from = a.position.clone(), s0 = a.scale.x, yaw = Math.atan2(Math.sin(a.rotation.y), Math.cos(a.rotation.y));
       sfx.land();
       // up first, then over (it clears the stage's front slope instead of hopping through it)
       await this.s.anim(1.0, (_, p) => {
         const up = 1 - (1 - p) ** 2, over = Ease.inOut(p); // (a gentler take-off: no jump in speed)
         a.position.set(from.x + (to.x - from.x) * over, from.y + (to.y - from.y) * up + Math.sin(p * Math.PI) * 1.2, from.z + (to.z - from.z) * over);
         a.scale.setScalar(s0 + (1.0 - s0) * p);
+        a.rotation.y = yaw + (0.6 - yaw) * Ease.inOut(Math.min(1, p * 2.4)); // (turned to Pip before it is beside him)
+        if (p > 0.6) gone();
       });
       a.position.copy(to);
       a.userData.baseScale = 1.0;
-      await this.s.tween(a.rotation, { y: 0.6 }, 0.3, Ease.inOut);
     })();
     this.arriveP = go;
     // the comforting starts at once (it is on Pip, who is already there): the friend joins in when it arrives
@@ -356,7 +371,7 @@ export default class FeelingsLesson extends Lesson {
     pip.position.copy(PIP_POS); a.position.copy(at);
     const pose = (sa, sy, lean) => { pip.rotation.set(0, 0, 0.12 * lean); pip.scale.set(PS * sa, PS * sy, PS * sa); a.rotation.set(0, 0.6, -0.15 * lean); a.scale.set(sa, sy, sa); };
     let d;
-    if (kind === 'tap') { pose(1, 1, 0); d = Math.sqrt(Math.max(0, (spinDist(a, pip) + 0.05) ** 2 - (at.z - PIP_POS.z) ** 2)); }
+    if (kind === 'tap') { pose(1, 1, 0); d = Math.max(...[-SWAY, 0, SWAY].map((y) => { a.rotation.y = 0.6 + y; return besideSpin(a, pip, at.z - PIP_POS.z) + 0.05; })); }
     else if (kind === 'breath') { pose(1.2, 1.2, 0); d = touchDist(a, pip) + 0.08; }
     else { pose(1.07, 1 / 1.07, 1); a.userData.hugD = touchDist(a, pip); pose(1, 1, 0); d = Math.max(a.userData.hugD, touchDist(a, pip) + 0.05); }
     for (const [o, p, q, s] of keep) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); o.updateMatrixWorld(true); }
@@ -419,7 +434,8 @@ export default class FeelingsLesson extends Lesson {
     c.holding = false;
     if (c.kind === 'breath' && c.puff > 0.45 && !c.anim) this.breatheOut();
   }
-  // happy: each tap is one spin-hop together; three and the dance is done
+  // happy: each tap is one hop together, Pip twirling and the friend swaying (two twirls need more room than the stump
+  // has); three and the dance is done
   async danceStep() {
     const c = this.comforting, pip = this.pip, a = c.a, s = this.s;
     if (c.anim) return;
@@ -427,12 +443,12 @@ export default class FeelingsLesson extends Lesson {
     if (c.taps === 0) sfx.giggle();
     const r0 = pip.rotation.y, a0 = a.rotation.y, withA = c.ready; // (the friend joins in once it has arrived)
     await Promise.all([
-      s.anim(0.7, (e) => { pip.rotation.y = r0 + e * Math.PI * 2; if (withA) a.rotation.y = a0 - e * Math.PI * 2; }, Ease.inOut),
+      s.anim(0.7, (e) => { pip.rotation.y = r0 + e * Math.PI * 2; if (withA) a.rotation.y = a0 + Math.sin(e * Math.PI * 2) * SWAY; }, Ease.inOut),
       hop(s, pip, 0.45, 0.7), withA ? hop(s, a, 0.45, 0.7) : null,
     ]);
     pip.rotation.y = r0; if (withA) a.rotation.y = a0;
     c.anim = false;
-    if (++c.taps >= 3) this.comfortDone();
+    if (++c.taps >= 3 && withA) this.comfortDone(); // (the last twirl is together)
   }
   // angry: let go after a big breath in -> they breathe out (whoosh), deflate and calm down
   async breatheOut() {
@@ -458,7 +474,7 @@ export default class FeelingsLesson extends Lesson {
     this.s.anim(0.45, (e) => { pip.rotation.z = pr + (c.pr - pr) * e; if (withA) { a.position.x = ax + (c.x0 - ax) * e; a.rotation.z = ar + (c.ar - ar) * e; } }, Ease.inOut)
       .then(() => { pip.scale.setScalar(pip.userData.baseScale || 1.2); if (withA) a.scale.setScalar(1); c.res(); });
   }
-  // nothing from her for a while: the gesture plays by itself (and autoplay uses this too)
+  // the gesture played by the test tools (tools/autoplay.js, through endStep); never by the game itself
   async autoComfort() {
     const c = this.comforting;
     if (!c || c.auto || c.finished) return;
@@ -467,7 +483,7 @@ export default class FeelingsLesson extends Lesson {
     if (c.kind === 'tap') { while (this.comforting === c && !c.finished && !this.dead) { if (!c.anim) this.danceStep(); await this.wait(0.1); } return; }
     c.holding = true;
     if (c.kind === 'hug') { sfx.mmm(); while (this.comforting === c && c.prog < 1 && !this.dead) await this.wait(0.05); return; }
-    while (this.comforting === c && c.puff < 0.95 && !this.dead) await this.wait(0.05);
+    while (this.comforting === c && (c.puff < 0.95 || !c.ready) && !this.dead) await this.wait(0.05);
     c.holding = false;
     if (!c.anim) this.breatheOut();
   }
@@ -477,12 +493,12 @@ export default class FeelingsLesson extends Lesson {
     if (c.finished) return;
     if (!c.holding && !c.anim && !c.auto) {
       c.idle += dt;
-      if (c.idle > 6 && c.said < 1) { c.said = 1; this.say(GESTURE_LINE[c.kind], { repeat: true }); this.comfortDemo(c.kind); }
-      if (c.idle > 11) this.autoComfort();
+      if (c.idle > 6) { c.idle = -2; if (!c.said++) this.say(GESTURE_LINE[c.kind], { repeat: true }); this.comfortDemo(c.kind); } // (shows how, again and again; it never does it for her)
     }
     if (c.kind === 'hug') {
       // holding: they squeeze together and Pip's face goes sad -> calm -> happy over 1.5 s of hugging
-      if (c.holding) c.prog = Math.min(1, c.prog + dt / 1.5);
+      // (the last bit of the hug is for three: her, Pip and the friend, as soon as it is there)
+      if (c.holding) c.prog = Math.min(c.ready ? 1 : 0.7, c.prog + dt / 1.5);
       const k = c.holding ? 1 : 0;
       c.lean = (c.lean || 0) + (k - (c.lean || 0)) * Math.min(1, dt * 6);
       pip.rotation.z = c.pr + 0.12 * c.lean;
@@ -548,11 +564,19 @@ export default class FeelingsLesson extends Lesson {
     if (a.userData.inRow) return;
     a.userData.inRow = true;
     const spot = new T.Vector3(a.userData.rowX, 0, ROW_Z);
-    if (a.userData.rowDelay) await this.wait(a.userData.rowDelay); // (one after another: a little queue, never a clump)
-    if (this.dead) return;
-    const side = a.position.x < 0 ? -1 : 1;
-    if (a.userData.rowLast) await this.stroll(a, [[spot.x - 0.9, 1.2], [spot.x, spot.z]], 3.4); // (straight to the near end)
-    else await this.stroll(a, [...(a.position.z < -7 ? [[side * 6.2, -4.6]] : []), [side * 6.6, 0.6], [spot.x + side * 1.2, ROW_Z - 0.1], [spot.x, spot.z]], 3.8);
+    // one after another round each corner, a little queue, never a clump: q is when the last one gets there
+    const side = a.position.x < 0 ? -1 : 1, v = 4.8, now = performance.now() / 1000, q = (this.rowQ ??= { [-1]: 0, 1: 0 });
+    const pts = [...(a.position.z < -7 ? [[side * 6.4, -4.8]] : []), ...(a.position.z < -2.8 ? [[side * 7.3, -0.9]] : []), [side * 6.2, 1.9]];
+    if (a.userData.rowLast) {
+      await this.wait(Math.max(0.01, q[side] + 0.5 - now)); // (once the others are past, straight to the near end)
+      if (!this.dead) await this.stroll(a, [[spot.x - 0.9, 1.2], [spot.x, ROW_Z]], 3.8);
+    } else {
+      let d = 0, x = a.position.x, z = a.position.z;
+      for (const [px, pz] of pts) { d += Math.hypot(px - x, pz - z); x = px; z = pz; }
+      q[side] = Math.max(now + d / v + (side < 0 ? 0.6 : 0), q[side] + 0.8); // (the left half a moment later, so the two halves never arrive in the middle together)
+      await this.wait(Math.max(0.01, q[side] - now - d / v));
+      if (!this.dead) await this.stroll(a, [...pts, [spot.x + side * 1.0, ROW_Z], [spot.x, ROW_Z]], v);
+    }
     if (!this.dead) await this.s.tween(a.rotation, { y: 0 }, 0.35, Ease.inOut);
   }
 
@@ -609,21 +633,23 @@ export default class FeelingsLesson extends Lesson {
   onFinale() {
     setFace(this.pip.userData.face, 'happy');
     this.finaleNow = true;
-    this.admireTime = 5;
+    this.admireTime = 7;
     for (const a of this.friends) if (!this.stayed.includes(a)) this.walkOff(a);
     // everyone who stayed walks into one row in front of the stage and turns to the child: each side fills its half
     // from the middle outward (the last friend hops down on the left, so it takes the left end)
     const last = this.stayed[this.stayed.length - 1];
     const right = this.stayed.filter((a, i) => SEATS[this.lv.stage][i]?.[0] > 0 && a !== last), left = this.stayed.filter((a) => !right.includes(a));
-    left.forEach((a, k) => { a.userData.rowDelay = k * 0.5; });
-    right.forEach((a, k) => { a.userData.rowDelay = 0.2 + k * 0.5; });
-    if (last) { last.userData.rowLast = true; last.userData.rowDelay = 1.4 + left.length * 0.3; } // (once the others are past)
+    // (in the order they will come round the corner: the nearest first)
+    const far = (a) => (a === last ? 99 : a.userData.seated ? Math.hypot(Math.abs(a.position.x) - 6.4, a.position.z + 4.8) : 50);
+    left.sort((a, b) => far(a) - far(b)); right.sort((a, b) => far(a) - far(b));
+    if (last) last.userData.rowLast = true;
     // each has as much room as it needs (a hedgehog is wider than a bunny)
     const row = [...left.slice().reverse(), ...right], box = new T.Box3();
     const wide = row.map((a) => { const y = a.rotation.y; a.rotation.y = 0; a.updateMatrixWorld(true); box.setFromObject(a); a.rotation.y = y; return Math.min(2.2, ((box.max.x - box.min.x) * 0.8) / a.scale.x + 0.08); });
     this.rowW = wide.reduce((s, w) => s + w, 0);
     let x = -this.rowW / 2;
     row.forEach((a, i) => { a.userData.rowX = x + wide[i] / 2; x += wide[i]; });
-    for (const a of this.stayed) { setFace(a.userData.face, 'happy'); if (a.userData.seated) this.toRow(a); }
+    for (const a of this.stayed) setFace(a.userData.face, 'happy');
+    for (const a of [...left, ...right]) if (a.userData.seated) this.toRow(a);
   }
 }

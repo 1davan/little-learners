@@ -282,8 +282,9 @@ export function makeScatter(type) {
 }
 
 // ---------- per-level stage dressing ----------
-// level 0 (L1): meadow bushes. 1 (L2): a stripy play rug and a toy box. 2 (L3): a garden fence.
+// level 0 (L1): nothing. 1 (L2): a stripy play rug and a toy box. 2 (L3): a garden fence.
 export function makeStage(level) {
+  if (!level) return null; // (the open meadow: the only bushes are the peekaboo ones)
   const g = new T.Group();
   if (level === 1) {
     // one big soft play rug, calm oatmeal and terracotta wool: the toys are the bright things
@@ -310,16 +311,6 @@ export function makeStage(level) {
         p.position.set(-8 + i * 2, 0.45, -6.3); g.add(p);
       }
       const rail = mesh(geo.box(16.5, 0.12, 0.1), 0xc9a06a, { hull: 0 }); rail.position.set(0, 0.75, -6.3); g.add(rail);
-    }
-  } else {
-    // (none behind Pip's body, none on the line-up rug at the back)
-    for (const [x, z, s] of [[-10.8, -3.6, 1.0], [9.2, -2.6, 1.3], [-2.4, -6.8, 0.9], [7.6, -6.2, 1]]) {
-      const pb = prop('prop_m_bush');
-      if (pb) { pb.scale.setScalar(s * 0.75); pb.position.set(x, 0, z); pb.rotation.y = x * 0.05; g.add(pb); continue; }
-      const b = new T.Group();
-      for (let k = 0; k < 3; k++) { const m = mesh(geo.sphere(0.75, 14, 10), k ? 0x5fbf4f : 0x4fae45, { outline: 0.025 }); m.position.set((k - 1) * 0.6, 0.55 + (k === 1 ? 0.25 : 0), 0); b.add(m); }
-      for (let k = 0; k < 3; k++) { const c = mesh(geo.sphere(0.62, 14, 10), 0xffffff, { outline: 0.02 }); c.scale.y = 0.45; c.position.set((k - 1) * 0.6, 0.95 + (k === 1 ? 0.25 : 0), 0.05); b.add(c); }
-      b.position.set(x, 0, z); b.scale.setScalar(s); g.add(b);
     }
   }
   return g;

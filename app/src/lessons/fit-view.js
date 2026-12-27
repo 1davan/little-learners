@@ -26,19 +26,26 @@ export function halfWidthAt(z) {
 }
 
 // Point the camera, with the whole of Pip in the picture. On a narrow screen he first steps in from the edge; if that
-// would put him behind `beside` (the box of the nearest thing on his right), the camera steps back a little as well.
-export function frameWithPip(pip, pos, look, beside = null) {
-  const P = V(pos), L = V(look), x0 = pip.position.x, p = new T.Vector3();
+// would put him behind `beside` (the box of the nearest thing on his right), the camera slides left by up to `slide` and
+// then steps back. Returns how far it slid.
+export function frameWithPip(pip, pos, look, beside = null, slide = 0) {
+  const P = V(pos), L = V(look), x0 = pip.position.x, p = new T.Vector3(), l = new T.Vector3();
   pip.updateMatrixWorld(true);
-  const b0 = new T.Box3().setFromObject(pip), b = new T.Box3(), off = new T.Vector3();
-  let dx = 0;
-  for (let k = 1; k <= 1.4; k += 0.02) {
-    aim(p.lerpVectors(L, P, k), L);
-    for (dx = 0; dx < 4; dx += 0.04) if (span(b.copy(b0).translate(off.set(dx, 0, 0))).x0 >= -0.975) break;
-    if (!beside || span(b).x1 <= span(beside).x0 + 0.02) break;
+  const b0 = new T.Box3().setFromObject(pip, true), b = new T.Box3(), off = new T.Vector3();
+  let dx = 0, sx = 0;
+  for (let k = 1; k <= 1.3; k += 0.02) {
+    for (sx = k > 1 ? slide : 0; ; sx = Math.min(slide, sx + 0.1)) {
+      l.copy(L); l.x -= sx;
+      p.lerpVectors(L, P, k); p.x -= sx;
+      aim(p, l);
+      for (dx = 0; dx < 4; dx += 0.04) if (span(b.copy(b0).translate(off.set(dx, 0, 0))).x0 >= -0.975) break;
+      if (sx >= slide || !beside || span(b).x1 <= span(beside).x0 + 0.05) break;
+    }
+    if (!beside || span(b).x1 <= span(beside).x0 + 0.05) break;
   }
   pip.position.x = x0 + dx;
-  setCamera(p, L);
+  setCamera(p, l);
+  return sx;
 }
 
 // The camera position on the line from `look` along `dir` from which every box fits inside `margin` of the screen.

@@ -13,7 +13,7 @@ import { physics } from '../engine/physics.js';
 import { Ease } from '../engine/tween.js';
 import { makeTube, makeItem } from './colours-items.js';
 import { calmBackdrop, trueLights, isTree } from './view-tools.js';
-import { frameWithPip, halfWidthAt } from './fit-view.js';
+import { frameWithPip, halfWidthAt, fitBoxes } from './fit-view.js';
 import { playMat } from './play-mat.js';
 import { blobShadow } from '../engine/toon.js';
 
@@ -97,8 +97,11 @@ export default class ColoursLesson extends Lesson {
     this.placeTubes(false);
     // the whole of Pip in the picture on every screen shape, clear of the left container when the row is at its longest
     const most = new Set([...this.P.start, ...this.plan.map((R) => R.color)]).size;
-    const left = new T.Box3().setFromObject(this.tubes[0].userData.body).translate(new T.Vector3(this.layout(most)[0] - this.tubes[0].position.x, 0, 0));
-    frameWithPip(this.pip, this.cam.slice(0, 3), this.cam.slice(3), left);
+    this.tubes[0].updateMatrixWorld(true);
+    const left = new T.Box3().setFromObject(this.tubes[0].userData.body, true).translate(new T.Vector3(this.layout(most)[0] - this.tubes[0].position.x, 0, 0));
+    const slid = frameWithPip(this.pip, this.cam.slice(0, 3), this.cam.slice(3), left, 0.7);
+    this.right = (z) => halfWidthAt(z) - slid; // the right-hand edge of the picture at depth z
+    this.friendAt.x = Math.min(this.friendAt.x, this.right(this.friendAt.z) - 0.85);
   }
 
   addTube(color, animate = true, x = 0) {
@@ -253,8 +256,8 @@ export default class ColoursLesson extends Lesson {
       // drops off a branch high up with a rustle and a falling leaf, bounces on the grass
       item.visible = false; // (nothing to see until it drops)
       sfx.rustle();
-      await this.wait(0.15);
-      await this.physArrive(item, new T.Vector3(1.4, 6.5, P.z - 1.2), { time: 0.75, arc: 0, spin: 0.6 });
+      await this.wait(0.08);
+      await this.physArrive(item, new T.Vector3(1.4, 6.5, P.z - 1.2), { time: 0.6, arc: 0, spin: 0.6 });
     } else if (tw === 'bounce') {
       // three bouncy hops in from the left, each landing squashes (one soft sound when it settles)
       item.position.x = -7.5;
@@ -304,7 +307,7 @@ export default class ColoursLesson extends Lesson {
     f.rotation.y = -Math.PI / 2;
     const reach = this.frontOf(f) + r * 0.92, low = r + 0.2; // (held just off the mat)
     const carry = (x) => { f.position.set(x, at.y, at.z); item.position.set(x - reach, at.y + low + Math.sin(x * 5) * 0.04, at.z); };
-    const x0 = Math.max(at.x + 1.2, halfWidthAt(at.z) + reach + r + 0.1); // (both just outside the picture)
+    const x0 = Math.max(at.x + 1.2, this.right(at.z) + reach + r + 0.1); // (both just outside the picture)
     carry(x0);
     this.friend = f;
     await this.s.anim((x0 - at.x) / 3.4, (e) => carry(x0 + (at.x - x0) * e), Ease.inOut);
@@ -454,7 +457,7 @@ export default class ColoursLesson extends Lesson {
     {
       const p0 = item.position.clone(), p1 = new T.Vector3(tube.position.x + (Math.random() - 0.5) * 0.3, Math.max(u.mouthY + 0.8, item.position.y), tube.position.z);
       await s.anim(0.5, (_, p) => {
-        const up = 1 - (1 - Math.min(1, p * 1.6)) ** 2, over = Math.max(0, (p - 0.3) / 0.7) ** 1.5;
+        const up = 1 - (1 - Math.min(1, p * 1.6)) ** 2, q = Math.max(0, (p - 0.2) / 0.8), over = q * q * (3 - 2 * q); // (it slows to a stop over the mouth)
         item.position.set(p0.x + (p1.x - p0.x) * over, p0.y + (p1.y - p0.y) * up, p0.z + (p1.z - p0.z) * over);
       });
     }
@@ -491,7 +494,7 @@ export default class ColoursLesson extends Lesson {
     // the watching friend (if this round had one) walks off the side at walking pace
     const f = this.oldFriend;
     this.oldFriend = null;
-    if (f) this.walkTo(f, new T.Vector3(halfWidthAt(f.position.z) + 1.4, f.position.y, f.position.z), { speed: 2.6, faceCamera: false }).then(() => { f.parent && f.parent.remove(f); });
+    if (f) this.walkTo(f, new T.Vector3(this.right(f.position.z) + 1.4, f.position.y, f.position.z), { speed: 2.6, faceCamera: false }).then(() => { f.parent && f.parent.remove(f); });
   }
 
   // The demo: a ghost hand drags from the item to its container AND the real item rides along under it: it lifts,
@@ -536,12 +539,12 @@ export default class ColoursLesson extends Lesson {
 
   // ---- the ending: the containers she filled, pokeable (each giggles and its pile jumps) ----
   creationView() {
-    const st = this.P.style;
-    // from a little higher, so the piles inside show over the rims
-    // (fitted to the 4:3 photo: every container side to side, the row in the middle of the picture)
-    if (st === 'basket') return { pos: [0, 4.2, 11.4], look: [0, 0.7, -1] };
-    if (st === 'bucket') return { pos: [0, 4.8, 11.8], look: [0, 1.2, -1] };
-    return { pos: [-0.6, 6.0, 11.6], look: [-0.6, 2.2, -1] };
+    // from a little higher, so the piles inside show over the rims; Pip and every container whole inside the photo's
+    // frame on every screen shape
+    const boxes = [this.pip, ...this.tubes.map((t) => t.userData.body)].map((o) => new T.Box3().setFromObject(o));
+    const x = (Math.min(...boxes.map((b) => b.min.x)) + Math.max(...boxes.map((b) => b.max.x))) / 2;
+    const look = [x, { basket: 0.7, bucket: 1.2, tube: 2.0 }[this.P.style], -1];
+    return { pos: fitBoxes(boxes, look, [0, 0.29, 1], { margin: 0.87, near: 12 }), look };
   }
   creationObjects() { return this.tubes.map((t) => t.userData.body); }
   onAdmirePoke(obj) {

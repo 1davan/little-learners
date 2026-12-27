@@ -22,11 +22,12 @@ export function touchDist(a, b) {
   points(a, (q) => { const v = near.get(key(Math.round(q.y / STEP), Math.round(q.z / STEP))); if (v !== undefined) d = Math.max(d, v + q.x - a.position.x); });
   return d;
 }
-// the distance (on the ground) at which both can spin round on the spot without touching
-export function spinDist(a, b) {
-  const reach = (o) => { const m = new Map(); points(o, (q) => { const y = Math.round(q.y / STEP), r = Math.hypot(q.x - o.position.x, q.z - o.position.z); if (r > (m.get(y) || 0)) m.set(y, r); }); return m; };
-  const A = reach(a), B = reach(b);
+// how far to b's left a has to stand (dz in front of it), as it is posed now, so that b can spin round on the spot
+// without touching it
+export function besideSpin(a, b, dz) {
+  const reach = new Map();
+  points(b, (q) => { const y = Math.round(q.y / STEP), r = Math.hypot(q.x - b.position.x, q.z - b.position.z); if (r > (reach.get(y) || 0)) reach.set(y, r); });
   let d = 0;
-  for (const [y, r] of A) d = Math.max(d, r + (B.get(y) || 0));
+  points(a, (q) => { const r = reach.get(Math.round(q.y / STEP)) || 0, z = dz + q.z - a.position.z; if (Math.abs(z) < r) d = Math.max(d, q.x - a.position.x + Math.sqrt(r * r - z * z)); });
   return d;
 }
