@@ -107,8 +107,8 @@ def snooze():
     c.part('head', HEAD, bones='body', voxel=0.03, tris=380, paints=[
         (CREAM, solid(ell((0, HY - 0.2, HZ + 0.36), (0.25, 0.15, 0.22)))),
         (CHEEK, both_p(spot((0.285, HY - 0.085, HZ + 0.33), (0.062, 0.042, 0.12))), 0.03), (DEEP, nost, 0.02)])
-    TAIL = [(0.12, 0.24, -0.5), (0.44, 0.17, -0.46), (0.6, 0.12, -0.16), (0.58, 0.085, 0.14), (0.5, 0.065, 0.33)]
-    BODY = floor_flat(U(0.12, ell((0.04, 0.27, -0.36), (0.38, 0.27, 0.36)), tube(TAIL, [0.18, 0.14, 0.1, 0.07, 0.045])), y=0.012, k=0.08)
+    TAIL = [(0.1, 0.2, -0.52), (0.42, 0.11, -0.5), (0.62, 0.08, -0.2), (0.64, 0.062, 0.14), (0.52, 0.05, 0.4)]     # (flat on the ground: any higher and from the front it reads as an ear)
+    BODY = floor_flat(U(0.12, ell((0.04, 0.27, -0.36), (0.38, 0.27, 0.36)), tube(TAIL, [0.17, 0.115, 0.082, 0.062, 0.042])), y=0.012, k=0.08)
     c.part('body', BODY, bones='body', voxel=0.034, tris=240, ao=[(HEAD, 0.12, 0.35)])
     c.part('paw', floor_flat(U(0.03, ell((0.25, 0.06, 0.42), (0.085, 0.06, 0.12)), ell((0.24, 0.05, 0.52), (0.07, 0.048, 0.05))), y=0.006, k=0.03), bones='body', mirror=True, voxel=0.022, tris=64)
     HC = (0, HY + 0.03, HZ - 0.015)
