@@ -255,8 +255,7 @@ window.__potsClip = async function ({ mode = 'right', seed = 1, shots = 0, shotA
   c.startRound = (r) => { cur = { round: r + 1, start: clock(), live: null }; times.push(cur); return start(r); };
   c.setLive = (on) => { live(on); if (on && !isLive) { if (cur && cur.live === null) cur.live = clock(); gaps.push({ round: c.round + 1, from: since, dur: clock() - since, why: lastTap }); } if (!on && isLive) since = clock(); isLive = on; };
 
-  // is there anything that answers a touch right now: a cover, a friend, or (any = true) something in the scenery?
-  const { canPoke } = await import('app://local/src/engine/react.js');
+  // is there anything that answers a touch right now?
   const onScreen = (o) => { if (!o.visible || !o.parent) return false; o.getWorldPosition(_p); _p.y += 0.6; const q = project(_p); return q.x > 20 && q.x < innerWidth - 20 && q.y > 20 && q.y < innerHeight - 20; };
   const ray = new T.Raycaster(); let sceneryN = -1;
   function scenery() { // counted once: how many different things in the scenery answer a poke (react.js pokeScenery)
@@ -265,11 +264,21 @@ window.__potsClip = async function ({ mode = 'right', seed = 1, shots = 0, shotA
     for (let i = 1; i < 24; i++) for (let j = 1; j < 14; j++) { ray.setFromCamera({ x: i / 12 - 1, y: j / 7 - 1 }, camera); for (const h of ray.intersectObjects(c.meadow.children, true)) { if (h.object.userData.outline) continue; let o = h.object; while (o.parent && o.parent !== c.meadow) o = o.parent; if (new T.Box3().setFromObject(o).getSize(new T.Vector3()).length() > 14 || o.userData.noPoke) continue; set.add(o); break; } }
     return (sceneryN = set.size);
   }
-  let quiet = 0, quietMax = 0, quietRound = 0;
+  // two waits: with no live cover and no found friend to touch, and with no cover or friend that answers a finger at all
+  // (a cover that is not live yet still presses in). Pip and the ducks and other animals in the scenery never count, nor
+  // the friend and the surprises under the covers.
+  const waits = { friend: [0, 0, 0], any: [0, 0, 0] };
+  const wait = (w, yes) => { w[0] = yes ? 0 : w[0] + 1 / 60; if (w[0] > w[1]) { w[1] = w[0]; w[2] = c.round + 1; } };
   function touchable() {
-    const yes = isLive || c.pokeables.some((p) => onScreen(p.obj)) || c.chars.some((o) => canPoke(o) && onScreen(o));
-    quiet = yes ? 0 : quiet + 1 / 60; if (quiet > quietMax) { quietMax = quiet; quietRound = c.round + 1; }
+    const friend = isLive || c.pokeables.some((p) => onScreen(p.obj));
+    wait(waits.friend, friend);
+    wait(waits.any, friend || !!(c.coverAt && c.pots.some((p) => { if (!p.visible || p.scale.y < 0.3) return false; const q = at(p); return c.coverAt(q.x, q.y); })));
   }
+  // every finger that goes down: did a cover, a friend or the scenery answer it?
+  const touches = { n: 0, none: [] }; let answered = true;
+  const pokeAt = c.pokeAt.bind(c), pick = c.pickPot.bind(c);
+  c.pokeAt = (x, y) => { const r = pokeAt(x, y); if (r) answered = true; return r; };
+  c.pickPot = (p) => { answered = true; return pick(p); };
 
   // ---------- her hands ----------
   const cv = renderer.domElement;
@@ -281,7 +290,11 @@ window.__potsClip = async function ({ mode = 'right', seed = 1, shots = 0, shotA
   let done = new Set(), doneRound = -1, next = 0, liveAt = 0, peeked = 0;
   function play() {
     if (doneRound !== c.round) { doneRound = c.round; done = new Set(); peeked = 0; }
-    for (const q of queue.filter((q) => q[0] <= frame)) ev(q[1], q[2], q[3]);
+    for (const q of queue.filter((q) => q[0] <= frame)) {
+      if (q[1] === 'pointerdown') { answered = false; touches.n++; }
+      ev(q[1], q[2], q[3]);
+      if (q[1] === 'pointerdown' && !answered) touches.none.push(clock());
+    }
     queue = queue.filter((q) => q[0] > frame);
     if (queue.length || !c.pots.length) return;
     const ok = isLive && !c.busy;
@@ -289,8 +302,14 @@ window.__potsClip = async function ({ mode = 'right', seed = 1, shots = 0, shotA
     const wrong = c.pots.filter((p) => p !== c.hidePot && !p.userData.off && !done.has(p)), right = c.hidePot;
     if (mode === 'quick') { // tap, tap, tap: anywhere there is something, three times a second, live or not
       if (clock() < next) return; next = clock() + 0.3 + Math.random() * 0.15;
-      const things = [...c.pots, ...c.pots, c.chick, c.walker, ...c.tray.items()].filter((o) => o && o.parent);
+      const things = [...c.pots, ...c.pots, c.chick, c.walker, ...c.tray.items()].filter((o) => o && o.parent && o.visible); // (never the bare ground a cover has left)
       tapAt(at(things[Math.random() * things.length | 0], 0.6)); return;
+    }
+    if (mode === 'mash' && c.chick && c.walker === c.chick) { if (clock() >= next) { next = clock() + 0.2; tapAt(at(c.walker, 0.5)); } return; } // (then the friend itself)
+    if (mode === 'mash') { // hammers the friend's own cover five times a second, live or not; every other round it lets the covers be for 2.5 s once they are live
+      if (!c.chick || (ok && c.round % 2 === 0)) { if (ok && clock() - liveAt > 2.5) { lastTap = 'right'; c.tapPot(right); } return; }
+      if (clock() >= next) { next = clock() + 0.2; lastTap = 'right'; tapAt(at(right, 0.6)); }
+      return;
     }
     if (!ok) return;
     if (mode === 'wrong' && wrong.length) { done.add(wrong[0]); lastTap = 'wrong'; c.tapPot(wrong[0]); return; }
@@ -312,5 +331,5 @@ window.__potsClip = async function ({ mode = 'right', seed = 1, shots = 0, shotA
     if (c.dead || __ll.current !== c) break;
     if (c.round >= rounds) { if (!end) end = clock(); if (clock() - end > 9) break; } else { play(); touchable(); }
   }
-  return { level: c.level + 1, mode, seed, rounds: c.round, seconds: clock(), shapes: Object.fromEntries([...shapes].map(([k, s]) => [k, { rimIn: s.rim[0], rimOut: s.rim[1], midIn: s.mid[0], midOut: s.mid[1], top: s.top, ceil: s.ceil, reach: s.reach, halfX: Math.max(...[0, 1, 119].map((i) => Math.max(...Array.from({ length: NY }, (_, j) => s.Ro[j * NA + i])))), halfZ: Math.max(...[29, 30, 31].map((i) => Math.max(...Array.from({ length: NY }, (_, j) => s.Ro[j * NA + i])))) }])), overlaps: all.map(({ shot, ...e }) => e), times, gaps, floating: [...floating], quiet: [quietMax, quietRound, scenery()], pics };
+  return { level: c.level + 1, mode, seed, rounds: c.round, seconds: clock(), shapes: Object.fromEntries([...shapes].map(([k, s]) => [k, { rimIn: s.rim[0], rimOut: s.rim[1], midIn: s.mid[0], midOut: s.mid[1], top: s.top, ceil: s.ceil, reach: s.reach, halfX: Math.max(...[0, 1, 119].map((i) => Math.max(...Array.from({ length: NY }, (_, j) => s.Ro[j * NA + i])))), halfZ: Math.max(...[29, 30, 31].map((i) => Math.max(...Array.from({ length: NY }, (_, j) => s.Ro[j * NA + i])))) }])), overlaps: all.map(({ shot, ...e }) => e), times, gaps, floating: [...floating], waits, touches, scenery: scenery(), pics };
 };

@@ -1,7 +1,8 @@
 // Peekaboo clipping test: plays the pots game and measures every overlap (how: tools/pots-clip-probe.js).
-// usage: tools/slot.sh ./node_modules/.bin/electron tools/pots-clip.js [levels=0,1,2] [modes=right,wrong,quick,drag,late] [seeds=1,2] [outdir]
+// usage: tools/slot.sh ./node_modules/.bin/electron tools/pots-clip.js [levels=0,1,2] [modes=right,wrong,quick,mash,drag,late] [seeds=1,2] [outdir]
 //   right: taps the right cover the moment it can. wrong: every wrong cover first. quick: taps things three times a
-//   second, all the time. drag: peeks under each and lets go, then pulls. late: sits through the hints first.
+//   second, all the time. mash: hammers the friend's own cover, live or not, then the friend.
+//   drag: peeks under each and lets go, then pulls. late: sits through the hints first.
 //   seeds: different hiding places, surprises and swaps. outdir: saves a picture of the first frames of each overlap;
 //   AT=3.2,4.5 also saves pictures at those seconds. Unseen and muted, like the other tools.
 // Prints each overlap deeper than 0.02 (round, seconds, pair, depth) and the waiting times. Exit code 1 if there are any.
@@ -15,7 +16,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'pots-clip-')));
 const arg = process.argv.slice(process.argv.findIndex((a) => a.endsWith('pots-clip.js')) + 1);
 const list = (s, d) => (s || d).split(',');
-const levels = list(arg[0], '0,1,2').map(Number), modes = list(arg[1], 'right,wrong,quick,drag,late'), seeds = list(arg[2], '1,2').map(Number), out = arg[3];
+const levels = list(arg[0], '0,1,2').map(Number), modes = list(arg[1], 'right,wrong,quick,mash,drag,late'), seeds = list(arg[2], '1,2').map(Number), out = arg[3];
 const f2 = (x) => x.toFixed(2).padStart(6);
 app.whenReady().then(async () => {
   const APP = path.join(__dirname, '..', 'app');
@@ -38,7 +39,7 @@ app.whenReady().then(async () => {
     const r = await js(`__potsClip(${JSON.stringify({ mode, seed, shots: out ? 14 : 0, shotAt: process.env.AT ? process.env.AT.split(',').map(Number) : [] })})`);
     if (process.env.SHAPES) console.log(JSON.stringify(r.shapes));
     const waits = r.times.filter((t) => t.live !== null).map((t) => t.live - t.start), taps = r.gaps.filter((g) => g.why === 'right' || (mode === 'quick' && g.round > 1)).map((g) => g.dur), wr = r.gaps.filter((g) => g.why === 'wrong').map((g) => g.dur);
-    console.log(`\nLevel ${r.level}, ${mode}, seed ${seed}: ${r.rounds} rounds in ${r.seconds.toFixed(0)} s. ${r.overlaps.length ? r.overlaps.length + ' overlaps' : 'no overlaps'}. Covers ready ${Math.max(...waits).toFixed(2)} s after a round starts at most; from finding a friend to the next covers ready ${Math.max(0, ...taps).toFixed(2)} s, from a wrong cover ${Math.max(0, ...wr).toFixed(2)} s; longest with neither cover nor friend to touch ${r.quiet[0].toFixed(2)} s (round ${r.quiet[1]}; ${r.quiet[2]} things in the scenery answer too)`);
+    console.log(`\nLevel ${r.level}, ${mode}, seed ${seed}: ${r.rounds} rounds in ${r.seconds.toFixed(0)} s. ${r.overlaps.length ? r.overlaps.length + ' overlaps' : 'no overlaps'}. Covers ready ${Math.max(...waits).toFixed(2)} s after a round starts at most; from finding a friend to the next covers ready ${Math.max(0, ...taps).toFixed(2)} s, from a wrong cover ${Math.max(0, ...wr).toFixed(2)} s; longest with no live cover or friend to touch ${r.waits.friend[1].toFixed(2)} s (round ${r.waits.friend[2]}), with no cover or friend that answers at all ${r.waits.any[1].toFixed(2)} s (round ${r.waits.any[2]}); ${r.scenery} things in the scenery answer too${r.touches.n ? `; ${r.touches.n} touches, ${r.touches.none.length} without an answer` : ''}`);
     if (r.rounds < 6) console.log('  DID NOT FINISH');
     firstLive = Math.max(firstLive, ...waits); slow = Math.max(slow, ...taps, 0); total += r.overlaps.length;
     for (const o of r.overlaps) {

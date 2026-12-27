@@ -17,6 +17,7 @@
 //  - a found friend's cover never comes back down: it goes up and away over its head while the friend hops out from
 //    under it, and the other covers go at the same moment. So the row is empty before the friend walks back through it.
 //  - the next covers wait until the friend is clear of the row (crossedP).
+//  - a touch never reaches the friend or a surprise under a cover: the cover itself answers it (pokeAt).
 //  - the front plants stand between the places where friends say hello, never in them (makeSet).
 import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
@@ -26,7 +27,7 @@ import { input } from '../engine/input.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { Ease } from '../engine/tween.js';
-import { setCamera } from '../engine/stage.js';
+import { setCamera, camera } from '../engine/stage.js';
 import { makeTray } from '../engine/keepsake.js';
 import { calmBackdrop } from './view-tools.js';
 import { makeCover, COVER_SFX, HIDERS, makeHider, makePeek, GAGS, makeGag, gagShow, makeSet, makeBench, BENCH_TOP, BAIL_REST, peekSpot } from './pots-props.js';
@@ -66,6 +67,7 @@ const THEMES = [
 ];
 // the silly surprises under the wrong ones, per level
 const GAG_KINDS = [['ball', 'worm', 'sock', 'snail'], ['sock', 'ball', 'frog', 'worm'], ['snail', 'ball', 'worm', 'sock', 'frog']];
+const ray = new T.Raycaster();
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const V = (x, y, z) => new T.Vector3(x, y, z);
 const HEIGHT = { chick: 1.11, piglet: 1.28, kitten: 1.31, bunny: 1.4, hedgehog: 1.02, frog: 0.95 }; // measured, at game scale
@@ -131,12 +133,34 @@ export default class PotsLesson extends Lesson {
     if (best) setCamera(best.pos, best.look);
   }
 
-  // pokes work all through the show (characters, the bench, scenery); only the covers wait. Whatever hides under a
-  // cover, and the friend on its way to the bench, can't be poked (a poke would make it hop out through the cover).
-  scanChars() {
-    super.scanChars();
-    const busy = new Set([this.chick, this.walker, ...this.gags].filter(Boolean));
-    this.chars = this.chars.filter((c) => !busy.has(c));
+  // Touches work all through the show; only the answer waits. A cover she touches while it is not live (the hide, the
+  // swaps, another cover's turn) presses in softly under her finger, the same for every cover, so it gives nothing away.
+  // So do the friend and the surprises while they can be seen. They are never poked (nor any model inside them): a poke
+  // makes them hop and spin, out through the cover. (Found friends answer as pokeables, see onAdmirePoke.)
+  pokeAt(x, y) {
+    if (this.dead) return false;
+    const o = this.coverAt(x, y);
+    if (o) { input.press(o, 140); sfx.tap(); return true; }
+    const all = this.chars;
+    this.chars = all.filter((c) => this.freeToPoke(c));
+    const hit = super.pokeAt(x, y);
+    this.chars = all;
+    return hit;
+  }
+  freeToPoke(c) {
+    const own = [this.chick, this.walker, ...this.gags, ...this.tray.items()];
+    for (let o = c; o; o = o.parent) if (own.includes(o)) return false;
+    return true;
+  }
+  // the cover under her finger, or the friend or surprise that shows from under it (nothing while a found friend is out
+  // in front and the covers are on their way off)
+  coverAt(x, y) {
+    if (this.chick && this.walker === this.chick) return null;
+    ray.setFromCamera({ x: (x / innerWidth) * 2 - 1, y: 1 - (y / innerHeight) * 2 }, camera);
+    const all = [...this.pots, this.chick, ...this.gags].filter((o) => o && o.visible);
+    let o = ray.intersectObjects(all, true)[0]?.object;
+    while (o && !all.includes(o)) o = o.parent;
+    return o || null;
   }
 
   nudgeTarget() { const p = this.hidePot; return p && p.userData.tap?.enabled && !this.busy ? p : null; }
