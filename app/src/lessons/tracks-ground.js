@@ -7,6 +7,7 @@ import * as T from '../three.js';
 import { toonUnique, basic } from '../engine/toon.js';
 import { scMesh } from '../engine/scenery.js';
 import { STEP, SHEET } from './tracks-paths.js';
+import { lightGeo } from './tracks-lod.js';
 
 const NOISE = `
 varying vec3 vW;
@@ -164,6 +165,8 @@ export class Prints {
     this.dirty = false;
     for (const m of [this.top, this.lip]) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
   }
+  // a line that is small in the picture (another round's) is drawn with fewer triangles
+  far(on) { this.full = this.full || this.top.geometry; this.top.geometry = on ? lightGeo(this.full, 110) : this.full; }
   bold(k) { this.grow = 1 + 0.12 * k; for (let i = 0; i < this.items.length; i++) this.draw(i); }
   dispose() { this.top.dispose(); this.lip.dispose(); }
 }

@@ -34,7 +34,7 @@ const TOL = 1.25, REACH = 2.3;      // how far off the line still counts, how fa
 const PIP = 0.5, BEHIND = 1.35;     // Pip's size, and how far behind the head of the line Pip trots
 const GAP = 0.94, BIG = 1.3;         // from print to print; from the end of the line to the middle of the big print
 const OUT = 0.25;                   // how far before the end of the line a friend from the bush lands
-const FINE = 3600;                  // triangles a friend (and as many again for its ink) is drawn with
+const FINE = 2900;                  // triangles a friend (and as many again for its ink) is drawn with
 const LEAVES = 0.85, OPEN = 2.95, NEAR = 1.05; // what Pip walks round: an open bush (its middle this far forward, its reach), a friend
 const COLORS = [
   [0xf0604e, 0xffb02e, 0x4fb457, 0x3f9be2, 0x9a6adb, 0xf27bb0],
@@ -307,6 +307,7 @@ export default class TracksLesson extends Lesson {
       this.show('trace', 1.05);
     } else if (!this.hold) this.show('trace', 1.0);
     this.goSide = this.goPlace();
+    for (const q of this.cells) q.prints.far(Math.abs(q.i - r) > 1);
     if (window.__tk) window.__tk.log.push(['round', r, performance.now()]);
   }
   // the Go! badge goes where it covers least of what she needs: left, right, or below in the middle (style.css: #go-badge)
@@ -774,6 +775,7 @@ export default class TracksLesson extends Lesson {
   }
   watchYaw() {
     const c = this.cell, q = c.bush ? c.bush.pos : c.spot, p = this.pip.position;
+    if (this.over) return Math.atan2(camera.position.x - p.x, camera.position.z - p.z); // (at the end Pip smiles at her)
     return clamp(Math.atan2(q.x - p.x, q.z - p.z + 3), -0.9, 0.9);
   }
   turn(g, want, dt, k) { g.rotation.y += angle(want - g.rotation.y) * Math.min(1, dt * k); }
@@ -814,7 +816,7 @@ export default class TracksLesson extends Lesson {
     for (const c of this.cells) {
       const f = c.friend;
       f.g.traverse((o) => { if (o.isMesh) { o.castShadow = false; if (o.userData.outline || o.material.side === T.BackSide) o.visible = false; } }); // (six at once, and small: the tablet's budget)
-      c.bush?.light(); c.prints.lip.visible = false; c.prints.top.geometry = lightGeo(c.prints.top.geometry, 110);
+      c.bush?.light(); c.prints.far(true); c.prints.lip.visible = false;
       this.s.wait(0.5 + c.i * 0.25).then(() => {
         if (f.walk) { f.walk.again = true; return; }
         f.walk = { c, s: f.at ?? -0.75, dir: 1, t: 0, last: -1, end: c.path.L - 1.1, v: 0, again: true, slow: 0.8 };
