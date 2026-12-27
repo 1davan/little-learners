@@ -590,7 +590,7 @@ export default class TracksLesson extends Lesson {
     let vx = dx / d, vz = dz / d;
     // round what stands in the way, never through it
     for (const q of this.cells) {
-      if (Math.abs(q.i - c.i) > 1) continue;
+      if (!this.over && Math.abs(q.i - c.i) > 1) continue;
       if (q.bush) { const r = this.goRound(q.bush.pos.x, q.bush.pos.z + 0.85, 2.55, vx, vz, _b); vx = r[0]; vz = r[1]; }
       for (const f of q.cast.length ? q.cast : [q.friend]) if (f.g.visible && f.g.position.y > -0.1) { const r = this.goRound(f.g.position.x, f.g.position.z, 1.15, vx, vz, _b); vx = r[0]; vz = r[1]; }
     }
@@ -636,7 +636,7 @@ export default class TracksLesson extends Lesson {
     // every print it steps on answers
     for (let i = 0; i < prints.items.length; i++) if (i !== w.last && Math.abs(prints.items[i].s - w.s) < 0.12) { w.last = i; prints.bounce(i); }
     if (done && w.amt === 0) {
-      if (w.again) { w.dir = -w.dir; w.end = w.dir > 0 ? path.L - 0.7 : -0.75; w.last = -1; return; }
+      if (w.again) { w.dir = -w.dir; w.end = w.dir > 0 ? path.L - 1.1 : -0.75; w.last = -1; return; }
       if (u.pose && !u.poking) for (const k of KEYS) u.pose[k] = 0;
       f.walk = null;
       setFace(u.face, 'happy');
@@ -656,7 +656,7 @@ export default class TracksLesson extends Lesson {
       c.bush?.light(); c.prints.lip.visible = false;
       this.s.wait(0.5 + c.i * 0.25).then(() => {
         if (f.walk) { f.walk.again = true; return; }
-        f.walk = { c, s: -0.75, dir: 1, t: 0, last: -1, end: c.path.L - 0.7, v: 0, again: true, slow: 0.8 };
+        f.walk = { c, s: -0.75, dir: 1, t: 0, last: -1, end: c.path.L - 1.1, v: 0, again: true, slow: 0.8 };
       });
     }
     this.pipTo(V(SHEET.x - CELL[0] / 2, 0, SHEET.z + SHEET.d / 2 - 1.1)); // (between two of her lines)
