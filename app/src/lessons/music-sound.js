@@ -19,12 +19,12 @@ const BEAT = ['tok', 'tokHi', 'brush'];
 // the other takes of each drum (music-synth.js TAKES): made last, and only used once they are ready
 export const EXTRA = Object.entries(TAKES).flatMap(([id, n]) => Array.from({ length: n - 1 }, (_, k) => id + '.' + (k + 1)));
 
-// ---- levels (all measured: see docs/design/MUSIC-SOUND.md) ----
+// ---- levels (set by measurement, not by ear: loudness in LUFS over the loudest 0.4 s, at the default volume) ----
 // The synth hands every note over at a known loudness, so these set the balance of the band and how loud the Music
 // corner is against the rest of the game (a full song sits near the voice; one note is softer than a spoken word).
 export const REACH = 4;            // the limiter's curve covers peaks up to this
-export const MIX = 2 / REACH;      // the band into the limiter (music.js turns this down while a line is spoken)
-export const LEVEL = [1, 1.3, 1, 1.07], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.2, 0.2, 0.14, 0.22];
+export const MIX = 2.1 / REACH;      // the band into the limiter (music.js turns this down while a line is spoken)
+export const LEVEL = [0.92, 1.3, 1, 1.15], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.2, 0.2, 0.14, 0.22];
 export const BEAT_LEVEL = 0.8, OUT = 1.25, MAX_VOICES = 16; // OUT: after the limiter; full volume then just reaches full scale
 
 // How one touch sounds. i: instrument, m: the sound, v: strength 0..1, rnd: a 0..1 random source, n: how many times
@@ -35,7 +35,7 @@ export function voice(i, m, v, rnd = Math.random, n = 0, has = () => true) {
   const wob = rnd() - 0.5;
   if (i === DRUMS) { const k = TAKES[m] ? n % TAKES[m] : 0; if (k && has(m + '.' + k)) id = m + '.' + k; rate = 1 + wob * 0.012; }
   else if (i === GUITAR) rate = 1 + wob * 0.0012; // within a cent: the finger never lands in quite the same place
-  const top = i === GUITAR ? 1000 + 9500 * v ** 1.5 : i === PIANO ? 900 + 11500 * v * v : i === DRUMS ? 1500 + 15000 * v ** 1.5 : 2600 + 14000 * v * v;
+  const top = i === GUITAR ? 500 + 10000 * v * v : i === PIANO ? 500 + 9000 * v ** 2.5 : i === DRUMS ? (m === 'hat' || m === 'cymbal' ? 4000 + 12000 * v ** 1.5 : 800 + 13000 * v ** 2.5) : 1200 + 12000 * v ** 2.5; // Hz: where the highs are rolled off (metal stays metal)
   return { id, rate, gain: (0.18 + 0.82 * v ** 1.4) * (1 + 0.07 * (rnd() - 0.5)), lp: top > 11000 && i !== PIANO ? null : { f: Math.min(16000, top * (i === PIANO ? 1 : 0.92 + 0.16 * rnd())), q: 0.4 } }; // (the piano always has one: its damper uses it)
 }
 
@@ -97,7 +97,7 @@ export const blend = (load) => 1 / (1 + 5 * Math.max(0, load - 0.1));
 export function quietest(voices, t, sr) {
   let best = null, low = Infinity;
   for (const q of voices) { const age = t - q.t0; if (age < 0.05 || !q.env) continue; const l = q.lv * (q.env[Math.min(q.env.length - 1, Math.floor((age * sr) / 2048))] || 0); if (l < low) { low = l; best = q; } }
-  return best;
+  return best || voices.values().next().value || null; // (all brand new: then the oldest)
 }
 
 export class Band {
