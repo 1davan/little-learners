@@ -392,7 +392,7 @@ export default class VolcanoLesson extends Lesson {
     // (he walks round the front of him, never through him)
     const a0 = Math.atan2(x0, z0), d0 = Math.hypot(x0, z0), dur = 0.55 + 0.42 * Math.abs(a0 - SIDE); this.friendD = SNUG;
     // (and with a little hop past the cup, when it stands in his way)
-    const cup = this.kept.find((k) => k.kind === 'drink'), hop = (q, e) => (cup ? 0.8 * Math.min(1, e * 4) * Math.pow(Math.max(0, Math.cos(clamp((q + 0.283) / 0.75, -1, 1) * Math.PI / 2)), 0.8) : 0);
+    const cup = this.kept.find((k) => k.kind === 'drink'), hop = (q, e) => (cup ? 0.8 * Math.min(1, e * 4) * Math.pow(Math.max(0, Math.cos(clamp((q + 0.283) / 0.5, -1, 1) * Math.PI / 2)), 0.8) : 0);
     // (the next thing is ready for her while he is still on his way)
     this.s.wait(dur * 0.5).then(() => { g.heat = 0; this.heat0 = 0; g.mood = 0.8; g.feel('happy'); this.afterJob(); this.s.wait(dur * 0.5 + 0.9).then(() => { if (g.special === 'happy') g.feel(null); }); });
     th.gone = true; delete th.leaving; this.kept.push(th); this.friend = th; const face = th.g.userData.model.userData.face;
@@ -406,7 +406,7 @@ export default class VolcanoLesson extends Lesson {
   // he sits close and is nudged along when the volcano fills with air; while the blanket goes round he makes room for it
   snuggling(dt) {
     if (!this.snug) return; const w = this.phase === 'tuck' || (this.blanket && this.blanket.now < 0.9) ? ROOM : (this.blanket ? SNUG + 0.14 : SNUG) + 0.2 * this.guy.breath;
-    this.friendD += (w - this.friendD) * Math.min(1, dt * (w === ROOM ? 7 : 12)); const p = this.friend.g.position; p.x = HIM + Math.sin(SIDE) * this.friendD; p.z = Math.cos(SIDE) * this.friendD;
+    this.friendD += (w - this.friendD) * Math.min(1, dt * (w === ROOM ? 7 : 12)); const p = this.friend.g.position; p.x = HIM + Math.sin(SIDE) * this.friendD; p.z = Math.cos(SIDE) * this.friendD; p.y = this.friend.lift * 0.88;
   }
 
   // ---------------- the leaf blanket ----------------
@@ -462,7 +462,7 @@ export default class VolcanoLesson extends Lesson {
   onFinale() {
     this.phase = 'sleep'; this.guy.feel('sleep'); this.dusk.to = Math.max(this.dusk.to, this.level === 2 ? 0.6 : 0.66); setMusicVolume(this.music0 * 0.4); this.sinceHeart = 9;
     this.say('Pop the hearts!'); if (this.friend) { const fc = this.friend.g.userData.model.userData.face; if (fc) setFace(fc, 'sleep'); }
-    const pf = this.pip.userData.face; if (pf) setFace(pf, 'sleepy');
+    const pf = this.pip.userData.face; if (pf && this.level === 2) setFace(pf, 'sleep');
   }
   async showOff() { const v = this.creationView(); await this.glideCamera(v.pos, v.look, v.dur); }
   async admire() { await this.wait(this.admireTime); }

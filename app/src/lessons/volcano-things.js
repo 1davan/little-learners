@@ -83,7 +83,7 @@ export function makeBlooms(all = true) {
   const SPOTS = all ? RING : SHARED, n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
   const plain = items.map(({ x, y, z, s, ry }) => ({ x, y, z, s, ry }));
   const g = new T.Group(), K = 'prop_volcano_bloom', parts = [scInstances(K, K, items, { ink: 0.014 }), scInstances(K, 'eye', plain, { ink: 0 }), scInstances(K, 'stem', plain, { ink: 0.012 })].filter(Boolean);
-  for (const p of parts) { p.traverse((o) => { o.frustumCulled = false; }); g.add(p); }
+  for (const p of parts) { p.traverse((o) => { o.frustumCulled = false; if (o.isInstancedMesh && !o.userData.outline) o.castShadow = true; }); g.add(p); }
   const st = items.map(() => ({ big: 0, s: 0, v: 0, nod: 0 })); let count = 0;
   const show = (c) => { for (const p of parts) { p.visible = c > 0; p.traverse((o) => { if (o.isInstancedMesh) o.count = Math.max(1, c); }); } }; show(0);
   return {
@@ -145,6 +145,7 @@ export function makeThing(kind, k = 1) {
   const size = b.getSize(new T.Vector3()), mid = b.getCenter(new T.Vector3()), s = (WIDE[kind] / Math.max(size.x, 0.1)) * k;
   m.scale.setScalar(s); m.position.set(-mid.x * s, -mid.y * s, -mid.z * s);
   if (kind === 'sun' || kind === 'rain' || kind === 'smog') m.traverse((o) => { o.castShadow = false; });     // (no dark patch on his face)
+  if (kind === 'drink' || kind === 'blanket') m.traverse((o) => { if (o.isMesh && !o.userData.outline) o.castShadow = true; });      // (they stand on the ground)
   g.userData.thing = kind; g.userData.model = m;
   const lift = size.y * s / 2, floats = kind === 'rain' || kind === 'sun';
   return { kind, g, m, s, lift, half: size.x * s / 2, floats, home: new T.Vector3(), scale: 1, bob: rnd(0, 6), busy: false, gone: false, offset: new T.Vector3(-mid.x * s, -mid.y * s, -mid.z * s) };
