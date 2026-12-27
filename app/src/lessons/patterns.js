@@ -16,7 +16,7 @@ import { input } from '../engine/input.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { Ease } from '../engine/tween.js';
-import { project, setCamera } from '../engine/stage.js';
+import { project, setCamera, camera } from '../engine/stage.js';
 import { makeBoardwalk, makeTrack, makeCart, makeEngine, makePodium, makeChoiceTowel, makeParadeFlag } from './patterns-stage.js';
 
 const NOTE = { shell: 0, star: 2, crab: 4, ball: 5, bucket: 7 };
@@ -95,6 +95,8 @@ function makeItem(kind, th, stage) {
   g.userData.shadow = sh;
   return g;
 }
+// `moving`: the thing is on its way somewhere (arriving, riding in, hopping off). A tune or a poke may only hop a thing
+// that is standing still: a hop puts it back at the height it had when it began.
 const setShadow = (o, v) => { if (o.userData.shadow) o.userData.shadow.visible = v; };
 
 // The parade leader holds a little flag planted beside it (never through its body).
@@ -153,8 +155,10 @@ const LEADER = { walk: ['duck', 0xff5a5a], podium: ['gull', 0xffd23f] };   // on
 
 export default class PatternsLesson extends Lesson {
   build() {
-    setCamera(new T.Vector3(0, 3.2, 12.4), new T.Vector3(0, 1.95, 0));
-    this.pip.position.set(-5.3, 0, 0.6);   // in front of the stage's left end, whole on screen
+    // on a narrow screen (4:3) a little further back, so as much of the beach shows from left to right as on 16:10
+    const wide = Math.max(1, 0.582 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
+    setCamera(new T.Vector3(0, 3.2, 12.4 * wide), new T.Vector3(0, 1.95, 0));
+    this.pip.position.set(this.level === 2 ? -5.55 : -5.3, 0, 0.6);   // in front of the stage's left end, whole on screen
     this.plan = PLANS[this.level];
     this.stage = STAGE[this.level];
     if (this.stage === 'walk') { this.walk = makeBoardwalk(ROW_Y, ROW_Z); this.walk.scale.x = 12 / 13; this.root.add(this.walk); }
@@ -207,7 +211,7 @@ export default class PatternsLesson extends Lesson {
   gapIndex() { const p = this.plan[this.round]; return p.gap ?? p.seq.length - 1; }
 
   // six on the boardwalk leave the leader room to stand on its end; seven podiums stay clear of Pip
-  slotX(i, n) { const sp = Math.min(1.7, { walk: 9.3, train: 11.5, podium: 10.6 }[this.stage] / n); return (i - (n - 1) / 2) * sp; }
+  slotX(i, n) { const sp = Math.min(1.7, { walk: 9.3, train: 11.5, podium: 10.2 }[this.stage] / n); return (i - (n - 1) / 2) * sp + (n > 6 ? 0.12 : 0); }
   // the head of the parade: on the end of the boardwalk, or on the sand beside the last podium
   leaderSpot(n) {
     const x = this.slotX(n - 1, n);
@@ -246,14 +250,18 @@ export default class PatternsLesson extends Lesson {
     const t0 = at();
     const top = Math.max(0, Math.max(from.y, t0.y) + apex - (from.y + t0.y) / 2);
     setShadow(o, false);
+    o.userData.moving = true;
     await this.s.anim(dur, (_, t) => {
-      const e = Ease.inOut(t), q = at();
+      const e = GLIDE(t), q = at();
       o.position.set(from.x + (q.x - from.x) * e, from.y + (q.y - from.y) * t + 4 * top * t * (1 - t), from.z + (q.z - from.z) * e);
     });
     if (this.dead) return;
     o.position.copy(at());
+    o.userData.moving = false;
     setShadow(o, true);
   }
+  // a hop on the spot, only for a thing that is standing still and staying
+  hopItem(o, h, dur) { return o.userData.moving ? Promise.resolve() : hop(this.s, o, h, dur); }
   // a gentle grow (no elastic boing)
   grow(o, scale, dur = 0.4) {
     o.scale.setScalar(0.001);
@@ -302,7 +310,7 @@ export default class PatternsLesson extends Lesson {
     const pre = this.next && this.next.r === r ? this.next : null;
     this.next = null;
     const items = pre ? pre.items : this.makeRowItems(r);
-    this.row = items;
+    this.row = items.slice();   // (her piece joins the row; the arriving parade keeps its own list)
 
     // Rule 0: the "?" and the choices are there at once and take touches at once; the parade pops on / rolls in /
     // rises underneath and sings as it comes. place() waits for it before the finished tune.
@@ -326,7 +334,7 @@ export default class PatternsLesson extends Lesson {
       this.gapTarget = () => new T.Vector3(cart.position.x, cart.position.y + 0.45, ROW_Z);
       arrive = tr.arrived.then(() => { showRing(); return this.dead ? null : this.trainTune(items, n); });
     } else arrive = this.arrivePodiums(items, n, th, showRing);
-    this.arrival = arrive.then(() => { this.arrived = true; });
+    this.arrival = arrive.then(() => { if (this.round === r) this.arrived = true; });   // (never the last round's tune, ending late)
     this.busy = false;
     if (window.__qa) console.log('QA round-ready', this.level, r, Math.round(performance.now() - this.cur.t0), 'since-answer', this.qaAct ? Math.round(performance.now() - this.qaAct) : -1);
     // the instruction now; the hand demo (and, for a missing-middle pattern, the hand on the "?") once the row is all
@@ -348,6 +356,7 @@ export default class PatternsLesson extends Lesson {
       it.userData.slot = i;
       it.userData.hx = this.slotX(i, n);
       it.userData.baseScale = this.rowScale(p.seq[i]);
+      it.userData.moving = true;   // until it has landed
       it.visible = false;   // nothing shows until it is in place
       it.position.set(it.userData.hx, ROW_Y + (this.stage === 'walk' ? 0.9 : 0), ROW_Z);   // made where it will appear, never at the world origin
       this.root.add(it);
@@ -392,6 +401,7 @@ export default class PatternsLesson extends Lesson {
         setShadow(it, false);
         await this.s.anim(this.hurry ? 0.15 : 0.3, (_, t) => { it.position.y = ROW_Y + 0.9 * (1 - t * t); });
         it.position.y = ROW_Y;
+        it.userData.moving = false;
         setShadow(it, true);
         sfx.note(NOTE[it.userData.kind]);
         this.squash(it, 0.1, 0.18);
@@ -438,27 +448,39 @@ export default class PatternsLesson extends Lesson {
     eng.add(driver);
     const riders = items.map((it) => ({ it, cart: carts[it.userData.slot] }));
     for (const { it } of riders) { it.scale.setScalar(it.userData.baseScale); it.visible = true; }
-    const place = () => { for (const { it, cart } of riders) if (!it.userData.hopping2) it.position.set(cart.position.x, cart.position.y + 0.45, ROW_Z); };
+    const place = () => { for (const { it, cart } of riders) it.position.set(cart.position.x, cart.position.y + 0.45, ROW_Z); };
     place();
     const roll = (e) => {
       for (const c of carts) { c.position.x = c.userData.hx - D * (1 - e); c.userData.spin?.(-e * 30); }
       place();
       eng.userData.chimney.scale.y = 1 + Math.abs(Math.sin(e * 30)) * 0.3 * (1 - e);
     };
-    if (instant) { roll(1); return { carts, eng, arrived: Promise.resolve(), done: true }; }   // the first train is already waiting
-    const tr = { carts, eng, done: false, riders };
-    tr.arrived = this.s.anim(dur, roll, GLIDE).then(() => { tr.done = true; });
+    const stopped = () => { for (const { it } of riders) it.userData.moving = false; };
+    if (instant) { roll(1); stopped(); return { carts, eng, arrived: Promise.resolve(), done: true }; }   // the first train is already waiting
+    const tr = { carts, eng, done: false, riders, dur, clock: 0, rate: 1 };
+    // it rolls on its own clock: when she answers before it is in, it eases up to a brisker pace (tr.want) and is in by
+    // the time her piece has settled, so the next round never waits for it
+    tr.arrived = new Promise((res) => {
+      tr.step = (dt) => {
+        if (tr.want) tr.rate += (tr.want - tr.rate) * Math.min(1, dt * 6);
+        tr.clock = Math.min(dur, tr.clock + dt * tr.rate);
+        roll(GLIDE(tr.clock / dur));
+        if (tr.clock >= dur) { tr.done = true; stopped(); res(); }
+      };
+    });
+    this.rolling = tr;
     return tr;
   }
-  // as it stops: left to right, each wagon bumps and its thing sings (the empty wagon ticks)
+  // as it stops: left to right, each wagon bumps and its thing sings (the empty wagon ticks). It stops the moment she
+  // answers: the finished parade's own tune takes over.
   async trainTune(items, n) {
-    const carts = this.bases;
+    const carts = this.bases, tok = (this.tune = {});
     for (let i = 0; i < n; i++) {
-      if (this.dead) return;
+      if (this.dead || this.tune !== tok || this.hurry) return;
       hop(this.s, carts[i], 0.08, 0.25);
       const it = items.find((o) => o.userData.slot === i);
-      if (it) { sfx.note(NOTE[it.userData.kind]); hop(this.s, it, 0.35, 0.28); } else { sfx.tick(); this.pulseMarker(); }
-      await this.wait(this.hurry ? 0.06 : 0.28);
+      if (it) { sfx.note(NOTE[it.userData.kind]); this.hopItem(it, 0.35, 0.28); } else { sfx.tick(); this.pulseMarker(); }
+      await this.wait(0.28);
     }
   }
 
@@ -470,16 +492,25 @@ export default class PatternsLesson extends Lesson {
     await this.placeLeader(this.leaderSpot(n));
     const DOWN = -ROW_Y - 0.15, beat = 0.3, D0 = this.lines ? 0.75 : 0.15;   // (the last podiums sink first)
     const rises = [];
-    const rise = (pd, it, dur) => this.s.anim(dur, (e) => { const y0 = pd.userData.y0; pd.position.y = y0 * (1 - e); if (it) it.position.y = ROW_Y + y0 * (1 - e); }, Ease.inOut);
+    // whatever stands on it comes up with it; a parade thing grows out of the podium's top as it leaves the sand (at full
+    // size it stood on the bare sand before its podium was there)
+    const rise = (pd, it, dur) => this.s.anim(dur, (e, t) => {
+      const y = pd.userData.y0 * (1 - e);
+      pd.position.y = y;
+      const o = it || pd.userData.load;
+      if (o) o.position.y = ROW_Y + y;
+      if (it) it.scale.setScalar(it.userData.baseScale * Math.max(0.001, Ease.out(Math.max(0, (t - 0.12) / 0.88))));
+    }, GLIDE);
     for (let i = 0; i < n; i++) {
       const pd = makePodium(cols[i % 3], ROW_Y);
       pd.position.set(this.slotX(i, n), DOWN, ROW_Z);   // under the sand; it rises up
       this.root.add(pd);
       this.bases.push(pd);
       const it = items.find((o) => o.userData.slot === i);
-      if (it) { it.scale.setScalar(it.userData.baseScale); it.position.set(it.userData.hx, DOWN + ROW_Y, ROW_Z); setShadow(it, false); }
+      if (it) { it.scale.setScalar(0.001); it.position.set(it.userData.hx, DOWN + ROW_Y, ROW_Z); setShadow(it, false); }
       if (!it) {   // she answered before this podium came up: it rises at once to catch her piece
-        this.raiseGap = async () => { if (pd.userData.risen) return; pd.userData.risen = true; await this.slotClear(pd.position.x); pd.userData.y0 = pd.position.y; rise(pd, null, 0.35).then(() => showRing()); };
+        this.raiseGap = async () => { if (pd.userData.risen) return; pd.userData.risen = true; await this.slotClear(pd.position.x); pd.userData.y0 = pd.position.y; rise(pd, null, 0.45).then(() => showRing()); };
+        this.gapBase = pd;
         this.gapTarget = () => new T.Vector3(pd.position.x, pd.position.y + ROW_Y, ROW_Z);
       }
       rises.push(this.at(D0 + i * beat).then(async () => {
@@ -489,10 +520,10 @@ export default class PatternsLesson extends Lesson {
         if (this.dead) return;
         pd.userData.y0 = DOWN;
         if (it) it.visible = true;
-        await rise(pd, it, this.hurry ? 0.4 : 0.45);
+        await rise(pd, it, 0.45);
         pd.position.y = 0;
         if (this.leader && i % 2 === 0) hop(this.s, this.leader, 0.15, 0.25);
-        if (it) { it.position.y = ROW_Y; setShadow(it, true); sfx.note(NOTE[it.userData.kind]); this.squash(it, 0.1, 0.18); }
+        if (it) { it.position.y = ROW_Y; it.scale.setScalar(it.userData.baseScale); it.userData.moving = false; setShadow(it, true); sfx.note(NOTE[it.userData.kind]); this.squash(it, 0.1, 0.18); }
         else { sfx.tick(); showRing(); this.pulseMarker(); }
       }));
     }
@@ -500,12 +531,16 @@ export default class PatternsLesson extends Lesson {
   }
 
   // Play the parade as a tune: each thing hops and sings its note in turn. null = the empty slot ("what?").
-  async playTune(list, beat = BEAT, { big = null } = {}) {
+  // big = her piece: it hops highest, and its turn waits until it has landed (`landed`). A newer tune ends this one. A
+  // thing that is already on its way to the back of the beach sings its note without a hop.
+  async playTune(list, beat = BEAT, { big = null, landed = null } = {}) {
+    const tok = (this.tune = {});
     for (const o of list) {
-      if (this.dead) return;
+      if (o && o === big) await landed;
+      if (this.dead || this.tune !== tok) return;
       if (o) {
         sfx.note(NOTE[o.userData.kind]);
-        hop(this.s, o, o === big ? 0.6 : 0.35, Math.max(0.24, beat * 1.3));
+        if (!o.userData.kept) this.hopItem(o, o === big ? 0.6 : 0.35, Math.max(0.24, beat * 1.3));
       } else if (this.marker) {
         sfx.tick();
         this.pulseMarker();
@@ -554,17 +589,21 @@ export default class PatternsLesson extends Lesson {
     // never a wait: if the parade is still arriving, the gap's podium comes up at once / the piece hops onto its
     // wagon as it rolls (and rides along)
     this.raiseGap?.();
-    if (!this.arrived) this.hurry = true;   // the rest of the parade arrives quickly (it never makes her wait)
+    const tr = this.stage === 'train' ? this.train : null;
+    const here = this.arrived || !!tr?.done;   // the whole parade is in place (a train may still be singing as it stops: the finished tune takes over)
+    this.tune = null;
+    if (!here) this.hurry = true;   // the rest of the parade arrives quickly (it never makes her wait)
+    if (tr && !here) tr.want = Math.max(1, (tr.dur - tr.clock) / 1.6);
     const to = this.gapTarget;
     const far = c.position.distanceTo(this.slotPos) / 5;
-    const dur = !this.arrived && this.stage === 'podium' ? Math.max(1.1, far) : tapped ? Math.max(0.8, far) : 0.45;   // a hop, never a throw
+    const dur = !here && this.stage === 'podium' ? Math.max(1.1, far) : Math.max(0.8, far);   // a hop, never a throw (after a drag it still has five units of depth to cross)
     this.s.tween(c.scale, { x: target, y: target, z: target }, dur, Ease.inOut);
     c.userData.baseScale = target;
     c.userData.slot = gap;
     const hopP = this.hopTo(c, to, dur, tapped ? 0.9 : 0.3).then(() => {
       c.scale.setScalar(target);
-      if (this.stage === 'podium' && to().y < this.surfY() - 0.01) this.rideUp(c, to);   // its podium is still coming up: it stands on it and rides
-      if (this.stage === 'train' && this.train && !this.train.done) this.train.riders.push({ it: c, cart: this.train.carts[gap] });
+      if (this.stage === 'podium' && to().y < this.surfY() - 0.01) this.gapBase.userData.load = c;   // its podium is still coming up: it stands on it and rides
+      if (tr && !here && !tr.done) { c.userData.moving = true; tr.riders.push({ it: c, cart: tr.carts[gap] }); }
     });
     this.row.push(c);
     const ordered = this.row.slice().sort((a, b) => a.userData.slot - b.userData.slot);
@@ -575,18 +614,13 @@ export default class PatternsLesson extends Lesson {
     // The finished parade sings while the piece travels, timed so the new thing's own note sounds as it lands
     // (one pass, at most 1.5 s). If the parade is still arriving, its arrival is the tune: the piece just lands.
     const n = ordered.length, beat = Math.min(0.3, 1.5 / n);
-    const tuneP = this.arrived
-      ? this.wait(Math.max(0, dur - gap * beat)).then(() => this.playTune(ordered, beat, { big: c }))
+    const tuneP = here
+      ? this.wait(Math.max(0, dur - gap * beat)).then(() => this.playTune(ordered, beat, { big: c, landed: hopP }))
       : hopP.then(() => { sfx.note(NOTE[k]); this.squash(c, 0.14, 0.24); });
     const p = this.plan[this.round];
     this.busy = false;
     this.success(this.slotPos.clone().add(new T.Vector3(0, 1, 0)), cap(p.seq.map((x) => SAY[x]).join(', ')) + '!',
       { payoff: Promise.race([Promise.all([hopP, tuneP, this.stage === 'train' ? null : this.arrival]), this.wait(1.7)]), still: 0 });
-  }
-
-  async rideUp(c, to) {
-    while (!this.dead && !c.userData.kept && to().y < this.surfY() - 0.001) { c.position.y = to().y; await this.wait(0.001); }
-    if (!this.dead && !c.userData.kept) c.position.y = this.surfY();
   }
 
   // Wrong: the thing shakes its head with a soft off-note, the empty spot pulses and the bit of the parade just before
@@ -620,7 +654,9 @@ export default class PatternsLesson extends Lesson {
     else for (let i = gap + 1; i <= gap + per && i < p.seq.length; i++) idx.push(i);
     const list = idx.map((i) => this.row.find((o) => o.userData.slot === i)).filter(Boolean);
     if (gap >= per) list.push(null); else list.unshift(null);
-    this.s.wait(0.6).then(() => { if (!this.busy) this.playTune(list, BEAT); });
+    // (once the whole parade has landed; a second wrong tap starts it again rather than playing two at once)
+    const tok = (this.wrongTune = {}), r = this.round;
+    Promise.all([this.s.wait(0.6), this.arrival]).then(() => { if (!this.busy && this.round === r && this.wrongTune === tok) this.playTune(list, BEAT); });
   }
 
   // The idle nudge: the answer gives a little hop on the towel. It lets go the moment she takes it (the shared one kept
@@ -646,10 +682,9 @@ export default class PatternsLesson extends Lesson {
     return false;
   }
   sing(o) {
-    if (o.userData.hopping) return;
-    o.userData.hopping = true;
+    if (o.userData.moving || o.userData.busyAnim) return;
     sfx.note(NOTE[o.userData.kind]);
-    hop(this.s, o, 0.35 * (o.userData.kept ? BACK_S : 1), 0.3).then(() => { o.userData.hopping = false; });
+    this.hopItem(o, 0.35 * (o.userData.kept ? BACK_S : 1), 0.3);
   }
   onAdmirePoke(obj) { if (obj.userData.kind) this.sing(obj); else super.onAdmirePoke(obj); }
 
@@ -676,7 +711,7 @@ export default class PatternsLesson extends Lesson {
     if (this.round >= this.totalRounds) return;   // the last parade stays on its stage for the finale
     // nothing here is waited for: the parade hops to the back, the train / podiums go, and the next round (its
     // choices live at once) arrives at the same time
-    if (this.stage === 'train' && this.train && !this.train.done) await this.train.arrived;   // (rare: answered while it rolled in)
+    if (this.train && !this.train.done) await this.train.arrived;   // (a blink at most: it sped up when she answered)
     const line = this.row.slice().sort((a, b) => a.userData.slot - b.userData.slot);
     this.backP = this.toBack(line, this.lines++);
     if (this.stage === 'train') {
@@ -706,7 +741,6 @@ export default class PatternsLesson extends Lesson {
     const jobs = line.map((o, i) => this.wait(i * 0.07).then(async () => {
       while (o.userData.busyAnim && !this.dead) await this.wait(0.02);   // let its last note's hop land first
       if (this.dead) return;
-      o.userData.hopping = true;   // (a poke waits until it has landed)
       o.userData.offAt = this.clock;
       o.userData.inner.rotation.y = 0;
       const to = new T.Vector3(cx + (i - (n - 1) / 2) * BACK_SP, 0, z);
@@ -714,7 +748,6 @@ export default class PatternsLesson extends Lesson {
       this.s.anim(1.6, (_, p) => o.scale.setScalar(s0 + (s1 - s0) * Ease.inOut(p)));
       await this.hopTo(o, to, 1.6, 1.6);
       o.userData.baseScale = s1;
-      o.userData.hopping = false;
       this.kept.push(o);
       this.pokeable(o, { fn: () => this.sing(o) });
     }));
@@ -734,11 +767,18 @@ export default class PatternsLesson extends Lesson {
     sfx.trumpetHi?.();
     for (const c of carts) { c.userData.leaving = true; c.userData.x0 = c.position.x; }
     const riders = (this.leaving || []).map((o) => ({ o, cart: carts[o.userData.slot] }));
-    this.s.anim(3.0, (e) => {
+    const roll = (e) => {
       for (const c of carts) { c.position.x = c.userData.x0 + 14 * e; c.userData.spin?.(-e * 30); }
-      for (const { o, cart } of riders) if (!o.userData.hopping && this.clock < o.userData.offAt) o.position.x = cart.position.x;   // still aboard: it rides along
+      for (const { o, cart } of riders) if (this.clock < o.userData.offAt) o.position.x = cart.position.x;   // still aboard: it rides along
       eng.userData.chimney.scale.y = 1 + Math.abs(Math.sin(e * 30)) * 0.3;
-    }, GLIDE).then(() => { for (const c of carts) this.root.remove(c); });
+    };
+    // on the next train's clock: when that one hurries in, this one hurries off ahead of it, and they never touch
+    let clock = 0;
+    this.leavingTrain = (dt) => {
+      clock = Math.min(3, clock + dt);
+      roll(GLIDE(clock / 3));
+      if (clock >= 3) { this.leavingTrain = null; for (const c of carts) this.root.remove(c); }
+    };
   }
 
   // resolves when the arrival clock reaches t (seconds)
@@ -747,6 +787,8 @@ export default class PatternsLesson extends Lesson {
   update(dt, t) {
     this.clock = (this.clock || 0) + dt;
     this.arrClock = (this.arrClock || 0) + dt * (this.hurry ? 5 : 1);
+    this.leavingTrain?.(dt * (this.rolling?.rate ?? 1));
+    if (this.rolling && !this.rolling.done) this.rolling.step(dt);
     const m = this.marker;
     if (m && m.visible) {
       const u = m.userData;
@@ -779,10 +821,8 @@ export default class PatternsLesson extends Lesson {
       line.forEach((o, i) => this.wait(0.1 + li * 0.25 + i * 0.06).then(async () => {
         while (o.userData.busyAnim && !this.dead) await this.wait(0.02);
         if (this.dead) return;
-        o.userData.hopping = true;
         // high over the stage and everything standing on it; the front line stands on the towel
         await this.hopTo(o, new T.Vector3(cx + (i - (n - 1) / 2) * FRONT_SP, z > 3 ? 0.09 : 0, z), 2.1, 4.5);
-        o.userData.hopping = false;
       }));
     }));
   }
