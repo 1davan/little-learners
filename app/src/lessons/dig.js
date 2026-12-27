@@ -64,7 +64,7 @@ export default class DigLesson extends Lesson {
     const rock = new T.Group();
     rock.add(scMesh('prop_dig_rock', 'prop_dig_rock', { ink: 0.026 }), scMesh('prop_dig_rock', 'moss', { ink: 0.016 }));
     rock.position.set(0, FY, FZ); rock.scale.set(1.1, 1, 1.28);
-    const shell = scMesh('prop_dig_bones', 'prop_dig_bones', { ink: 0.014 });
+    const shell = scMesh('prop_dig_bones', 'prop_dig_bones', { ink: 0 });
     root.add(rock);
     if (shell) { shell.rotation.set(0.1, 0.4, 0); shell.position.set(-1.95, FY + 0.03, FZ + 0.72); shell.scale.setScalar(0.5); root.add(shell); }
 
@@ -85,6 +85,8 @@ export default class DigLesson extends Lesson {
     if (this.level === 2) {
       seat(3.95).scale.set(1.12, 1, 1.12);
       const b = this.bucket = propModel('prop_dig_pail');
+      const fill = b.getObjectByName('fill')?.geometry;
+      b.traverse((o) => { if (o.userData.outline && o.geometry === fill) o.visible = false; }); // (the sand in it needs no ink)
       b.position.set(3.95, FY - 0.12, FZ + 0.1);
       b.rotation.y = -0.25;
       root.add(b);
@@ -540,6 +542,7 @@ export default class DigLesson extends Lesson {
     for (const t of this.things) if (t.bone) t.under = t.centre.z * d[0] + t.centre.y * d[1] + (t.size.z * d[0] + t.size.y * d[1]) / 2 + 0.14;
     dsfx.sand(0);
     for (const f of this.fingers.values()) f.p = null;
+    this.sand.rest();
   }
   creationView() {
     const h = (this.skin?.g.userData.height || 2.4) * S, cy = FY + h * 0.48, wide = this.level === 2 && this.bucket;
@@ -620,7 +623,7 @@ export default class DigLesson extends Lesson {
       this.rev += clamp((this.revTo - this.rev) * Math.min(1, dt * 7), 0, dt * 0.6);
       sk.set(this.rev);
       if (this.rev > 0.45 && !this.covered) { this.covered = true; for (const x of this.things) if (x.bone) x.obj.traverse((m) => { m.castShadow = false; }); } // (the skin throws the shadow now)
-      if (this.revTo > 0) sk.g.visible = true;
+      if (this.revTo > 0 && !sk.g.visible) { sk.g.visible = true; if (this.level === 2) this.rod.visible = false; } // (the rex's rod is right inside its bones)
       for (const x of this.things) if (x.bone && x.obj.visible && sk.edge() > x.under) x.obj.visible = false; // (wholly inside: nobody sees it)
       if (this.rev > 0.985 && this.revTo >= 1) { sk.set(1); this.grown(); }
     }

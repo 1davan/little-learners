@@ -198,6 +198,12 @@ diffuseColor.rgb *= mix(vec3(0.50, 0.38, 0.33), vec3(1.0), sd.a);`)
       });
       return { cells, x: sx / Math.max(1, cells), z: sz / Math.max(1, cells) };
     },
+    // the digging is over: every other row and every fourth column are enough (the shading comes from the picture)
+    rest() {
+      const ix = [], w = 89;
+      for (let j = 0; j < 42; j += 2) for (let i = 0; i < 88; i += 4) { const p = j * w + i, q = p + 2 * w; ix.push(p, q, p + 4, q, q + 4, p + 4); }
+      geo.setIndex(ix);
+    },
     unbury(id) { for (let k = 0; k < N; k++) if (own[k] === id) { own[k] = 0; B[k] = 0; } },
     // Everything lies where it should: mark the sand round each thing, and make it as firm as it takes for her to rub
     // about `way` along (in tray units) before the thing comes free, whatever its size. list: [{ n, x, z, r, way }]

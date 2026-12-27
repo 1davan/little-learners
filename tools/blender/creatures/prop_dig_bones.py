@@ -123,13 +123,15 @@ def skull(HEAD, eye, er, mouth, z0, nose, cheek, wide=0.011, end=0.86):
         k = np.clip(np.abs(u) / (er[0] * 0.6), 0, 1.6)
         d = np.abs(v + er[1] * (0.3 - 0.42 * k ** 2)) - 0.021 * (1.15 - 0.4 * k)
         return np.maximum(d, np.maximum(np.abs(u) - er[0] * 0.6, np.linalg.norm(q, axis=1) - er[2] * 1.7))
-    def smile(P, N):
+    def smile(P, N, wide=wide):
         a = np.arctan2(np.abs(P[:, 0]), P[:, 2] - z0)
         up = 0.1 * np.maximum(0, a - end * 0.62) ** 1.5
         d = np.abs(P[:, 1] - mouth(P) - up) - wide * (1.1 - 0.35 * np.clip(a / end, 0, 1))
         return np.maximum(d, np.maximum(z0 + 0.03 - P[:, 2], (a - end) * 0.3))
     inside = lambda c, r, deep, more=0.02: solid(lambda P: np.maximum(both(ell(c, arr(r) + more))(P), base(P) + deep))
-    return f, [(BLUSH, solid(both(ell(*cheek))), 0.045), (SOCKET, deep, 0.045), (LINE, solid(both(shut)), 0.022), (LINE, inside(nose[0], nose[1], 0.016, 0.008), 0.024), (LINE, smile, 0.026)]
+    # (a wider band of plain bone first: it cuts the clay small there, or the thin smile breaks into stitches)
+    first = [(BONE, lambda P, N: smile(P, N, wide + 0.022), 0.058)] if end >= 1 else []
+    return f, first + [(BLUSH, solid(both(ell(*cheek))), 0.045), (SOCKET, deep, 0.045), (LINE, solid(both(shut)), 0.022), (LINE, inside(nose[0], nose[1], 0.016, 0.008), 0.024), (LINE, smile, 0.021 if end >= 1 else 0.026)]
 
 
 made = {}
@@ -223,8 +225,8 @@ rod('stego', [(0, HY, HZ - 0.1), (0, 1.04, 0.42), (0, 1.31, -0.18), (0, 1.36, -0
 # ==================== rex ====================
 S = shapes('rex'); HY = S['HY']; HEAD, BODY, TORSO, TAIL = S['HEAD'], S['BODY'], S['TORSO'], S['TAIL']
 f, pt = skull(HEAD, (0.38, HY + 0.17, 0.28), (0.185, 0.18, 0.21), lambda P, HY=HY: HY - 0.2 + 0.2 * np.maximum(0, 0.6 - P[:, 2]) ** 1.6, 0.0,
-              ((0.155, HY + 0.05, 0.84), (0.062, 0.05, 0.075)), ((0.6, HY + 0.02, -0.06), (0.1, 0.13, 0.11)), end=1.0)
-add('rex_skull', 'head', f, 2700, 0.032, paints=pt)
+              ((0.155, HY + 0.05, 0.84), (0.062, 0.05, 0.075)), ((0.6, HY + 0.02, -0.06), (0.1, 0.13, 0.11)), wide=0.013, end=1.0)
+add('rex_skull', 'head', f, 1400, 0.032, paints=pt)
 add('rex_skull', 'crest', U(0, *[ell(p, (r * 0.62, r * 1.05, r * 1.05)) for p, r in S['hb']]), 260, 0.026, base=PLATE)
 SP = [(0, 1.36, -0.12), (0, 1.14, -0.21), (0, 0.9, -0.28), (0, 0.7, -0.36)]
 breast = smax(0.03, shell(TORSO, 0.11, 0.04), lambda P: np.max([np.abs(P[:, 0]) - 0.075, 0.1 - P[:, 2], 0.72 - P[:, 1], P[:, 1] - 1.2], axis=0))
@@ -235,7 +237,7 @@ SH, EL, WR, H = S['SH'], S['EL'], S['WR'], S['H']
 ARM = [longbone(SH, arr(EL) + (-0.012, 0.012, -0.012), 0.042, 0.058, 0.054, (0, 0, 1)), longbone(arr(EL) + (0.004, -0.02, 0.035), arr(WR) + (0, 0, -0.01), 0.036, 0.046, 0.042, (1, 0, 0)), ell(H + (0, 0, 0.035), (0.05, 0.044, 0.04)),
        *[U(0.01, tube([H + (s * 0.3, 0.006, 0.05), H + (s, 0.008, 0.14)], [0.028, 0.026], 4), ell(H + (s, 0.008, 0.14), (0.036, 0.034, 0.036))) for s in (-0.045, 0.045)]]
 arm = U(0.006, *ARM)
-add('rex_arms', 'arm', U(0.03, both(arm), tube([(-0.3, 1.1, 0.24), (0, 1.03, 0.27), (0.3, 1.1, 0.24)], [0.044, 0.044, 0.044], 12)), 1900, 0.017, paints=[(BONE_D, both_p(seam(*ARM)), 0.04)])
+add('rex_arms', 'arm', U(0.03, both(arm), tube([(-0.3, 1.1, 0.24), (0, 1.03, 0.27), (0.3, 1.1, 0.24)], [0.044, 0.044, 0.044], 12)), 1600, 0.017, paints=[(BONE_D, both_p(seam(*ARM)), 0.04)])
 K, A = arr((0.38, 0.4, 0.1)), arr((0.36, 0.17, -0.01))
 TH = longbone((0.34, 0.68, -0.06), K + (0, 0.04, -0.01), 0.068, 0.09, 0.084)
 SHN = longbone(K + (0, -0.075, -0.02), A, 0.058, 0.074, 0.064)
@@ -246,7 +248,7 @@ for x, z in ((-0.12, 0.265), (0, 0.315), (0.12, 0.265)):
     TT.append(U(0.012, tube([m, q], [0.047, 0.044], 4), ell(q, (0.062, 0.057, 0.068))))
 hip = smax(0.018, shell(BODY, 0.06, 0.03), ell((0.44, 0.76, -0.14), (0.3, 0.17, 0.19)))
 TOP = U(0.02, hip, TH)
-add('rex_legB', 'leg', floor_flat(U(0.012, both(U(0.006, TOP, SHN, ank, *TT)), tube([(-0.33, 0.7, -0.06), (0.33, 0.7, -0.06)], [0.05, 0.05], 4)), y=0.004, k=0.03), 2700, 0.021, paints=[(BONE_D, both_p(seam(TOP, SHN, ank, *TT)), 0.05)])
+add('rex_legB', 'leg', floor_flat(U(0.012, both(U(0.006, TOP, SHN, ank, *TT)), tube([(-0.33, 0.7, -0.06), (0.33, 0.7, -0.06)], [0.05, 0.05], 4)), y=0.004, k=0.03), 2000, 0.021, paints=[(BONE_D, both_p(seam(TOP, SHN, ank, *TT)), 0.05)])
 rod('rex', [(0, HY, 0.0), (0, 1.36, -0.12), (0, 0.9, -0.28), (0, 0.7, -0.36), (0.02, 0.5, -0.56), (0.14, 0.33, -0.92)],
     [((0, 1.3, -0.12), (0, 1.03, 0.26)), ((0, 0.8, -0.3), (0, 0.7, -0.07))], (0, 0.82, -0.28))
 
@@ -261,5 +263,5 @@ for i in range(46):
     a = i * 0.36; R = 0.44 * math.exp(-a * 0.125)
     turns.append(((math.cos(a) * R, 0.0, math.sin(a) * R), 0.34 * R))
 f = U(0.03, *[ell(p, (r * (1.08 if i % 2 == 0 else 0.94),) * 3) for i, (p, r) in enumerate(turns)])
-c.part('ammonite', f, bones='body', voxel=0.018, tris=1500, base=0xe9c58e)
+c.part('ammonite', f, bones='body', voxel=0.018, tris=600, base=0xe9c58e)
 c.build()
