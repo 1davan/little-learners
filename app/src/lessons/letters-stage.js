@@ -8,6 +8,8 @@ import { propModel } from '../engine/prop-models.js';
 import { makeCreature, hasCreature } from '../engine/creature.js';
 import { makeFace } from '../engine/faces.js';
 import { toonUnique, mesh, geo, basic, blobShadow } from '../engine/toon.js';
+import { paintGround, paintHills, paintPatch } from '../engine/scenery-paint.js';
+import { makeCloud } from '../engine/scenery.js';
 import { LETTERS } from './bricks-letters.js';
 import { LETTER_COL, FACE } from './letters-data.js';
 
@@ -311,19 +313,43 @@ export function makeSign(letters) {
 }
 
 // ---------------- platform, track, rug, ground ----------------
-export function makeStation(level, setLetters) {
+// The countryside behind the station, painted like the other worlds but paler than all of them: the letters, the
+// carriages and the things must stay the strongest colours in the frame.
+const LAND = [
+  // morning: a pale spring meadow behind the red train
+  { rug: 0xfff2dc, border: 0xff5a4a, cloud: 0xffffff,
+    grass: { base: 0xbdd8a0, light: 0xd0e5b6, shade: 0xa8cb8f, far: 0xc3dcb0 },
+    bed: { base: 0xd8cbb2, light: 0xe5dac4, shade: 0xc2b396, edge: 0xb1c398 },
+    hills: { near: [0xb0d29c, 0xc8e0b2, 0x9cc48e], mid: [0xb2d4ba, 0xc8e2cc, 0xa0c6ae], far: [0xbdd9da, 0xd0e6e4, 0xadcdd2], haze: 0xe6f1e4 } },
+  // midday: a hay meadow the green train stands out from; a blue rug
+  { rug: 0x8ac4ff, border: 0xffffff, cloud: 0xffffff,
+    grass: { base: 0xe3df9f, light: 0xf0ecbe, shade: 0xc9d08e, far: 0xdfe0ab },
+    bed: { base: 0xd3c3a8, light: 0xe0d3bc, shade: 0xbcaa8c, edge: 0xc9c492 },
+    hills: { near: [0xcfd89a, 0xe2e8b8, 0xb9ca88], mid: [0xc5d6b4, 0xd8e4c8, 0xb3c8a6], far: [0xbfd8dc, 0xd3e6e8, 0xaecbd3], haze: 0xf0f1dc } },
+  // golden afternoon behind the blue train
+  { rug: 0xbfe6a8, border: 0x6aa84f, cloud: 0xfff0dc,
+    grass: { base: 0xe9d08f, light: 0xf5e2b0, shade: 0xd2bb7c, far: 0xe8cf98 },
+    bed: { base: 0xcdb79c, light: 0xdcc9b0, shade: 0xb59c80, edge: 0xc4aa7c },
+    hills: { near: [0xe6bf86, 0xf3d6a6, 0xcfa974], mid: [0xe9c4a6, 0xf4d8c0, 0xd8ae92], far: [0xe6cbc0, 0xf2dfd6, 0xd6b8b0], haze: 0xfbecd6 } },
+];
+function makeLand(look) {
   const g = new T.Group();
-  const look = [
-    { ground: 0x9fd77a, hill: [0x8fd06c, 0x7cc95c], rug: 0xfff2dc, border: 0xff5a4a },     // morning
-    { ground: 0xa6d870, hill: [0x93cc62, 0x7fc055], rug: 0x8ac4ff, border: 0xffffff },     // midday: a striped blue rug
-    { ground: 0xc9c26a, hill: [0xd8b468, 0xc49a52], rug: 0xbfe6a8, border: 0x6aa84f },     // golden afternoon
-  ][level] || {};
-  const ground = new T.Mesh(geo.cyl(40, 40, 1, 48), toonUnique(look.ground));
-  ground.position.y = -0.5;
-  g.add(ground);
-  for (const [x, z, r, c] of [[-16, -26, 9, 0], [6, -30, 12, 1], [24, -24, 8, 0], [-30, -22, 7, 1]]) {
-    const h = mesh(geo.sphere(1, 24, 12), look.hill[c], { outline: 0.02 }); h.scale.set(r * 1.6, r * 0.55, r); h.position.set(x, -0.5, z); g.add(h);
-  }
+  g.add(paintGround('grass', look.grass));
+  const ridge = ([base, light, shade], o) => paintHills({ base, light, shade, haze: look.hills.haze, ...o });
+  g.add(ridge(look.hills.mid, { z: -26, depth: 9, hills: [[-4, 17, 2.6], [30, 14, 2.4], [-38, 12, 2.2]], fade: 0.24, low: 1.4 }),
+    ridge(look.hills.far, { z: -36, depth: 7, hills: [[-24, 15, 3.0], [12, 19, 3.6], [46, 14, 3.0]], fade: 0.5, low: 1.9 }),
+    ridge(look.hills.near, { z: -17.5, depth: 8, hills: [[-20, 13, 2.0], [16, 12, 2.2]], fade: 0.06, low: 0.6 }));
+  // the bed of small stones the rails lie on
+  const bed = paintPatch('path', 78, 1.5, look.bed); bed.position.set(0, 0.006, TRACK_Z); g.add(bed);
+  // (only open hill: anything planted up there was cut by the top edge of the screen as she played)
+  for (const [x, y, z, s] of [[-13, 10, -24, 1], [1, 11.2, -26, 1.2], [15, 10, -24, 0.9]]) g.add(makeCloud(x, y, z, s, look.cloud));
+  g.traverse((o) => { o.userData.noPoke = true; });
+  return g;
+}
+export function makeStation(level) {
+  const g = new T.Group();
+  const look = LAND[level] || LAND[0];
+  g.add(makeLand(look));
   const pf = propModel('prop_lt_platform');
   if (pf) g.add(pf);
   else { const b = mesh(geo.box(26, PY, 4), 0xd99a5b, { outline: 0.02 }); b.position.set(0, PY / 2, 1.05); g.add(b); }

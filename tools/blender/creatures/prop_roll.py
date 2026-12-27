@@ -85,12 +85,34 @@ def column():
     # the rails a little paler, as their own layer (no painted borders on coarse faces: those drew dashed ink)
     p.layer('rails', base=WOOD_L)
     rails(p, -0.495, 0, 0.495, 0)
-    # a thin groove every step (0.4) on the front face, its own layer (drawn without ink)
+    # stacked toy bricks: every other step a paler face on the front, the steps between on the back (the game turns
+    # every second column round, so a wall of columns reads as a chequer of two woods), a groove between the steps and a
+    # few long grain strokes. Own layers, drawn without ink.
+    p.layer('faces', base=WOOD_L)
+    for k in range(8):
+        p.box((0, -0.4 * k - 0.2, 0.7 if k % 2 else -0.7), (0.465, 0.178, 0.006), bevel=0.005)
     p.layer('lines', base=WOOD_D)
     for k in range(1, 8):
-        p.box((0, -0.4 * k, 0.703), (0.47, 0.011, 0.006), bevel=0.004)
+        for z in (-0.703, 0.703):
+            p.box((0, -0.4 * k, z), (0.47, 0.011, 0.006), bevel=0)
+    for k in range(8):
+        for s, z in ((1, 0.706), (-1, -0.706)):
+            for j, (gx, gy, gl) in enumerate(GRAIN[(k * 2 + (s < 0)) % len(GRAIN)]):
+                p.box((gx * s, -0.4 * k - 0.2 + gy, z), (gl, 0.0065, 0.003), bevel=0)
+    tread(p, [(-0.495, 0), (0.495, 0)])
     p.layer('skin')
     done(p, 0.1, 0.02, tint=0xffffff)
+
+
+# grain strokes per brick face: (x, y from the middle, half length)
+GRAIN = [[(-0.14, 0.06, 0.18), (0.24, -0.07, 0.1)], [], [(0.1, 0.03, 0.22)], [(-0.2, -0.06, 0.14)], []]
+
+
+def tread(p, line):
+    """the two worn wheel lines a ball rolls along, following the top edge from line[0] to line[1]"""
+    (x0, y0), (x1, y1) = line
+    for z in (-0.26, 0.26):
+        p.prism([(x0, y0 - 0.004), (x1, y1 - 0.004), (x1, y1 + 0.004), (x0, y0 + 0.004)], z - 0.035, z + 0.035, bevel=0)
 
 
 def slope():
@@ -98,6 +120,8 @@ def slope():
     p.prism([(-0.495, -0.02), (0.495, -0.02), (0.495, 0.0), (-0.495, 0.4)], -0.7, 0.7, bevel=0.02)
     p.layer('rails', base=WOOD_L)
     rails(p, -0.495, 0.4, 0.495, 0.0)
+    p.layer('lines', base=WOOD_D)
+    tread(p, [(-0.495, 0.4), (0.495, 0.0)])
     p.layer('skin')
     done(p, 0.4, 0.02, tint=0xffffff)
 
@@ -188,8 +212,7 @@ def chute():
         wall = [(x, y + 0.14) for x, y in pts] + [(x, y - 0.1) for x, y in pts][::-1]
         z0, z1 = (0.56, 0.66) if s_ > 0 else (-0.66, -0.56)
         p.prism(wall, z0, z1, bevel=0.025)
-    # a post under the low end, down to the ground (track -0.8)
-    p.box((0.98, -0.66, 0), (0.07, 0.13, 0.45), bevel=0.03)
+    # (no post: its low end rests on the nest's front-left corner)
     p.paint_fn(lambda q, n: abs(q.z) > 0.55 and n.y < 0.6, WOOD_D)
     p.paint_fn(lambda q, n: abs(q.z) > 0.55 and n.y >= 0.6, WOOD_L)
     done(p, 0.5, 0.022, tint=0xffffff)
