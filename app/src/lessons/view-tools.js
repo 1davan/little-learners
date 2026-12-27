@@ -2,7 +2,7 @@
 // Nothing here edits the engine: it only moves the camera, and tidies / re-lights the scenery group a lesson owns.
 import * as T from '../three.js';
 import { scene, setCamera } from '../engine/stage.js';
-import { mesh, geo, toon, toonUnique } from '../engine/toon.js';
+import { mesh, toonUnique } from '../engine/toon.js';
 import { propModel } from '../engine/prop-models.js';
 
 // Closer camera so the play area fills the frame (the default 0,3.6,16 leaves targets tiny and the bottom third empty).
@@ -47,25 +47,14 @@ export function trueLights() {
   }
 }
 
-// A soft neutral play mat (rounded, slightly raised) that sits under the play area so colours and shapes read
-// against a calm, even ground instead of grass / leaves / snow.
-export function makeMat(w, d, color = 0xe2d7bd, edge = 0xbfae8c) {
-  const g = new T.Group();
-  const rim = new T.Mesh(geo.cyl(1, 1, 0.05, 48), toon(edge));
-  rim.scale.set(w / 2 + 0.18, 1, d / 2 + 0.18); rim.position.y = 0.02;
-  const top = new T.Mesh(geo.cyl(1, 1, 0.06, 48), toon(color));
-  top.scale.set(w / 2, 1, d / 2); top.position.y = 0.035;
-  g.add(rim, top);
-  g.userData.mat = true;
-  return g;
-}
 export { mesh };
 
 // A Blender-built prop (tools/blender/creatures/prop_*.py) for the meadow games, or null when it isn't built (callers
 // keep their code-built fallback). Props are still things: no idle sway / gait / look-at from the creature motion layer.
 // Gloss stickers (layers 'shine*') drop their ink outline; extra tintable layers ('tint*') share the body's tint.
-//   hide: layer names to hide (e.g. the toy ball's 'dots'); face: false hides a mounted code face.
-export function prop(kind, { tint, size, hide = [], face = true } = {}) {
+//   hide: layer names to hide (e.g. the toy ball's 'dots'); face: false hides a mounted code face; gloss: false leaves the
+//   painted-on shine stickers off (the material has its own soft sheen).
+export function prop(kind, { tint, size, hide = [], face = true, gloss = true } = {}) {
   const w = propModel(kind, tint === undefined ? { size } : { tint, size });
   if (!w) return null;
   const m = w.userData.model, u = m.userData;
@@ -73,7 +62,7 @@ export function prop(kind, { tint, size, hide = [], face = true } = {}) {
   for (const [name, l] of Object.entries(u.layers || {})) {
     if (/^shine/.test(name)) l.outline.visible = false;
     if (/^tint/.test(name)) l.mesh.material = u.skin.material;
-    if (hide.includes(name)) { l.mesh.visible = false; l.outline.visible = false; }
+    if (hide.includes(name) || (!gloss && /^shine/.test(name))) { l.mesh.visible = false; l.outline.visible = false; }
   }
   if (u.face && !face) u.face.visible = false;
   w.userData.layers = u.layers || {};

@@ -1,8 +1,8 @@
 """Colour tubes containers (TINTABLE, argMode 'tint': the game multiplies the white/grey paint by the container's colour).
-  prop_m_ctube   - L1 tall toy tube: rounded foot, straight wall, thick rolled rim; rim top at y 3.15, wall radius 0.95,
-                 foot radius 1.1 (0..0.32). Face goes on the front at y ~2.3 (code face). Inner floor at 0.32.
+  prop_m_ctube   - L1 barrel buddy: bellied stave body (radius 0.95..1.07), hoops, rolled rim (top at y 3.165), cream
+                 scalloped collar and rope handles (layer 'trim'), two feet. Face goes on the front at y ~2.1 (code face).
   prop_m_cbasket - L2 woven basket: top radius 1.25, bottom 1.0, rim at y 1.55, two side handles, floor at 0.17.
-Both hollow (open top, darker inside). Layer 'shine' = a soft gloss streak (no ink outline in game)."""
+Both hollow (open top, darker inside)."""
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
 from kit import Prop, rounded
@@ -123,25 +123,92 @@ WHITE, RIMG, INSIDE = 0xffffff, 0xd4d4d4, 0x6e6e6e
 
 
 def ctube():
-    R, T, H = 0.95, 0.09, 3.06
-    p = Prop('prop_m_ctube', base=WHITE, target_faces=3600, voxel=0.02)
-    # foot + wall + inner floor as one revolved section (outside up, over the lip, down the inside, across the floor)
-    sec = [(0, 0), (1.06, 0), (1.12, 0.08), (1.12, 0.26), (1.04, 0.34), (R, 0.38), (R, H), (R - T, H), (R - T, 0.36), (0, 0.36)]
-    p.lathe(rounded(sec, 0.06, n=4), seg=64)
-    p.ring((0, H + 0.02, 0), R - T * 0.4, 0.13, seg=64, rseg=14)       # fat rolled rim
-    p.ring((0, 0.78, 0), R + 0.005, 0.055, seg=64, rseg=8)             # a ridge ring low on the wall
-    inside = lambda q, n: math.hypot(q.x, q.z) < R - T * 0.5 and q.y > 0.3 and q.y < H - 0.02 and (n.x * q.x + n.z * q.z) < 0 or (q.y < 0.4 and q.y > 0.3 and n.y > 0.7 and math.hypot(q.x, q.z) < R - T)
+    """a barrel buddy: a softly bellied body of rounded staves held by two hoops (a deeper tone of its colour), a fat rolled
+    rim over a cream scalloped collar, two little feet and a cream rope handle on each side. The game puts the face on the
+    front stave at y ~2.1. Everything tintable is white/grey paint; layer 'trim' stays cream."""
+    H, NST, PER = 3.06, 12, 4
+    SEG = NST * PER
+    CREAM, CREAM_D = 0xfff3dc, 0xe9cfa2
+    p = RawProp('prop_m_ctube', base=0xf0f0f0).raw()
+    p.layers['skin']['facepaint'] = True
+    belly = lambda y: 0.95 + 0.115 * math.sin(math.pi * min(1.0, max(0.0, (y - 0.3) / 2.5))) ** 1.2
+    HOOPS = [(0.44, 0.64), (1.30, 1.50)]
+    # outside profile, bottom to top: (r, y, how deep the stave grooves are here)
+    prof = [(0.0, 0.0, 0), (0.90, 0.0, 0), (0.98, 0.05, 0), (1.0, 0.16, 0), (0.965, 0.27, 1), (belly(0.40), 0.40, 1)]
+    for k, (a, b) in enumerate(HOOPS):
+        if k == 1:
+            prof += [(belly(y), y, 1) for y in (0.68, 0.97, 1.26)]
+        prof += [(belly(a) + 0.045, a, 0), (belly((a + b) / 2) + 0.075, (a + b) / 2, 0), (belly(b) + 0.045, b, 0)]
+    prof += [(belly(y), y, 1) for y in (1.54, 1.93, 2.32, 2.72)] + [(0.945, 2.88, 0)]
+    prof += [(0.965 + 0.125 * math.sin(math.radians(a)), 3.04 - 0.125 * math.cos(math.radians(a)), 0) for a in range(20, 261, 40)]   # the rolled rim
+    prof += [(0.86, 2.0, 0), (0.0, 2.0, 0)]                 # (a raised floor: the game's own floor disc lies at 2.2)
+    def stave(phi):                       # 0 in the groove, 1 across the rounded face of a stave (one stave faces front)
+        u = abs(((phi / TAU * NST + 0.5) % 1.0) - 0.5) * 2
+        return 1 - u ** 4
+    verts, faces = [], []
+    for i in range(SEG):
+        phi = TAU * (i // PER + (-0.43, -0.2, 0.2, 0.43)[i % PER]) / NST     # each groove is its own narrow strip between two staves
+        for r, y, g in prof:
+            rr = r - 0.08 * g * (1 - stave(phi)) if r else 0
+            verts.append((rr * math.sin(phi), y, rr * math.cos(phi)))
+    n = len(prof)
+    for i in range(SEG):
+        j = (i + 1) % SEG
+        for k in range(n - 1):
+            q = [i * n + k, j * n + k, j * n + k + 1, i * n + k + 1]
+            if prof[k][0] == 0:
+                q = [i * n + k, j * n + k + 1, i * n + k + 1]
+            elif prof[k + 1][0] == 0:
+                q = [i * n + k, j * n + k, i * n + k + 1]
+            faces.append(tuple(q))
+    p.mesh(verts, faces)
+    hyp = lambda q: math.hypot(q.x, q.z)
+    inside = lambda q, nn: hyp(q) < 0.9 and 1.9 < q.y < 3.12
+    p.paint_fn(lambda q, nn: 0.3 < q.y < 2.86 and hyp(q) > 0.9 and stave(math.atan2(q.x, q.z)) < 0.62, 0xd6d6d6)      # the grooves
+    p.paint_fn(lambda q, nn: any(a - 0.05 < q.y < b + 0.05 for a, b in HOOPS) and hyp(q) > 0.9, 0xc2c2c2)                # hoops
+    p.paint_fn(lambda q, nn: q.y < 0.3 and not inside(q, nn), 0xc2c2c2)
+    p.paint_fn(lambda q, nn: q.y > 2.88 and not inside(q, nn), WHITE)
     p.paint_fn(inside, INSIDE)
-    p.paint_fn(lambda q, n: q.y < 0.36 and not inside(q, n), RIMG)
-    p.paint_fn(lambda q, n: q.y > H - 0.12 and not inside(q, n), RIMG)
-    p.paint_fn(lambda q, n: abs(q.y - 0.78) < 0.07 and math.hypot(q.x, q.z) > R - 0.01, RIMG)
-    # gloss streak on the left of the wall (between the ridge and the face)
-    p.layer('shine', base=WHITE, target_faces=300, voxel=0.01)
-    a = -0.95
-    pts = [((R + 0.004) * math.sin(a), y, (R + 0.004) * math.cos(a)) for y in (1.0, 1.35, 1.7)]
-    p.tube(pts, 0.05, rseg=8)
-    pts = [((R + 0.004) * math.sin(a - 0.13), y, (R + 0.004) * math.cos(a - 0.13)) for y in (1.0, 1.12)]
-    p.tube(pts, 0.035, rseg=8)
+    # two little feet
+    for s in (-1, 1):
+        fv, ff = [], []
+        A, B = 10, 5
+        for i in range(B + 1):
+            t = math.pi / 2 * i / B * 1.0
+            for j in range(A):
+                a = TAU * j / A
+                fv.append((s * 0.4 + 0.27 * math.cos(t) ** 0.8 * math.cos(a), 0.23 * math.sin(t), 0.98 + 0.33 * math.cos(t) ** 0.8 * math.sin(a)))
+        for i in range(B):
+            for j in range(A):
+                j2 = (j + 1) % A
+                ff.append((i * A + j, i * A + j2, (i + 1) * A + j2, (i + 1) * A + j))
+        ff.append(tuple(range(A)))
+        p.mesh(fv, ff)
+    p.paint_fn(lambda q, nn: q.z > 1.02 and q.y < 0.24, 0xffffff)
+
+    # cream trim: a scalloped collar under the rim, a rope handle on each side with its two knots
+    p.layer('trim', base=CREAM).raw()
+    N, sub = NST, 6
+    cv, cf = [], []
+    M = N * sub
+    ys = []
+    for i in range(M):
+        phi = TAU * i / M
+        u = ((phi / TAU * N + 0.5) % 1.0) * 2 - 1            # one scallop per stave
+        low = 2.80 - 0.13 * math.sqrt(max(0.0, 1 - u * u))
+        for y, d in ((2.925, 0.0), (2.925, 0.045), (low + 0.03, 0.055), (low, 0.03), (low + 0.005, -0.03)):
+            r = belly(min(y, 2.72)) + d
+            cv.append((r * math.sin(phi), y, r * math.cos(phi)))
+    for i in range(M):
+        j = (i + 1) % M
+        for k in range(5):
+            k2 = (k + 1) % 5
+            cf.append((i * 5 + k, j * 5 + k, j * 5 + k2, i * 5 + k2))
+    p.mesh(cv, cf)
+    for s in (-1, 1):
+        w = belly(2.1)
+        path = [(s * (w - 0.04), 2.28, -0.02), (s * (w + 0.10), 2.33, 0.0), (s * (w + 0.22), 2.20, 0.02), (s * (w + 0.25), 1.97, 0.03), (s * (w + 0.17), 1.77, 0.02), (s * (w + 0.0), 1.74, 0.0)]
+        p.tube([tuple(q) for q in rounded(path, 0.12, n=2)], 0.062, rseg=8)
     p.layer('skin')
     p.bone('body', (0, 0, 0), (0, H, 0))
     p.extras.update(argMode='tint', argDefault=0xff5a5a, outline=0.03)

@@ -9,6 +9,7 @@ import { propModel } from '../engine/prop-models.js';
 import { hasCreature } from '../engine/creature.js';
 import { prop } from './view-tools.js';
 import { toonUnique } from '../engine/toon.js';
+import { makeHill, hillY, hillPhysics } from './feelings-hill.js';
 
 // A Blender prop inside a plain group (so popIn / tweens on the group keep the model's own scale and offset).
 function wrapped(kind, opts, scale = 1, y = 0) {
@@ -21,68 +22,33 @@ function wrapped(kind, opts, scale = 1, y = 0) {
 function flowerProp(col, s = 1) { return prop('prop_m_flower', { tint: col, size: s * 0.9 }) || (() => { const f = makeFlower(col); f.scale.setScalar(s * 1.25); return f; })(); }
 
 export const TOP = 3.0; // height of every stage's flat top (Pip stands here)
+const TOADSTOOLS = [[-3.8, 2.3, 0.5, C.red], [-4.9, 1.2, 0.36, C.orange], [4.7, 1.0, 0.44, C.red]]; // [x, z, size, cap]
+// the height of the ground at a place in the world (the picnic hill has slopes and shoulders, the others stand on flat ground)
+export function groundY(kind, c, x, z) {
+  if (kind === 'picnic') return hillY(x - c.x, z - c.z, TOP);
+  if (kind === 'toytable') return 0.15 * Math.min(1, Math.max(0, (1 - Math.hypot((x - c.x) / 7.2, (z - c.z - 0.6) / 3.45)) * 12)); // the rug
+  return 0;
+}
+
+const RINGS_AT = new T.Vector3(3.1, TOP, -0.75); // the stacking rings on the toy table
 
 // ---------- stages: one per level, so each level looks clearly different ----------
 // Every stage has a flat top at y = TOP so physics props can land, tumble and roll off its edge.
 export function makeStage(kind, c) {
   const g = new T.Group();
   g.position.copy(c);
-  const hill = kind === 'picnic' && prop('prop_m_hill');
-  if (hill) {
-    // the Blender picnic hill (blanket draped over the front), a picnic basket and flowers round the foot
-    g.add(hill);
+  if (kind === 'picnic') {
+    g.add(makeHill(c, TOP));
+    // the picnic basket on the grass behind the blanket (clear of the friend who hops up)
     const bk = propModel('prop_picnic');
-    if (bk) { bk.scale.setScalar(0.55); bk.position.set(-2.35, TOP, -0.55); bk.rotation.y = 0.35; g.add(bk); } // back-left: clear of the friend who hops up
-    // flowers on the grass just beyond the hill's foot (radius ~4.6), never inside it
-    for (const [x, z, col] of [[-4.6, 2.0, C.pink], [4.5, 2.2, C.yellow], [4.95, 0.5, C.purple], [-5.0, 0.2, 0xffffff], [-5.1, 1.0, C.yellow], [5.1, 1.2, C.pink]]) {
-      const f = flowerProp(col, 2.0); f.position.set(x, 0, z); f.rotation.y = x * 0.1; g.add(f);
-    }
-  } else if (kind === 'picnic') {
-    // a grassy mound with a red-and-white picnic blanket and a basket
-    const mound = mesh(geo.cyl(3.3, 4.1, TOP - 0.15, 32), 0x7cc95c, { outline: 0.03 });
-    mound.position.y = (TOP - 0.15) / 2;
-    const lip = mesh(geo.torus(3.3, 0.16, Math.PI * 2, 8, 40), 0x8fdc6c, { outline: 0.02 });
-    lip.rotation.x = Math.PI / 2; lip.position.y = TOP - 0.15;
-    const top = new T.Mesh(geo.cyl(3.3, 3.3, 0.14, 32), toon(0x8fdc6c)); top.position.y = TOP - 0.08;
-    g.add(mound, lip, top);
-    // checkered blanket
-    const bl = new T.Group();
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
-      const t = new T.Mesh(geo.box(0.8, 0.04, 0.6), toon((i + j) % 2 ? 0xffffff : 0xff5a5a));
-      t.position.set((i - 2.5) * 0.8, 0, (j - 1) * 0.6);
-      bl.add(t);
-    }
-    bl.position.set(0.2, TOP + 0.01, 0.6);
-    g.add(bl);
-    // the blanket's front flap hangs down over the edge so the checks are easy to see
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
-      const t = new T.Mesh(geo.box(0.6, 0.5, 0.04), toon((i + j) % 2 ? 0xffffff : 0xff5a5a));
-      t.position.set(0.2 + (i - 1.5) * 0.6, TOP - 0.3 - j * 0.5, 3.33);
-      g.add(t);
-    }
-    // flowers and tufts dotted round the mound
-    for (let i = 0; i < 9; i++) {
-      const a = -1.3 + i * 0.33;
-      if (Math.abs(a) < 0.45) continue;
-      const f = makeFlower([C.pink, C.yellow, 0xffffff, C.purple][i % 4]);
-      f.scale.setScalar(1.6);
-      const y = 0.4 + (i % 3) * 0.6, r = 4.1 - 0.8 * y / (TOP - 0.15) + 0.02;
-      f.position.set(Math.sin(a) * r, y, Math.cos(a) * r);
-      g.add(f);
-    }
-    const basket = makeBasket(0xd9a066, 0.55, 0.5);
-    basket.position.set(-2.3, TOP, 0.4);
-    g.add(basket);
-    for (const [x, z, col] of [[-3.9, 1.6, C.pink], [3.8, 1.8, C.yellow], [4.2, 0.6, C.purple], [-4.4, 0.2, 0xffffff]]) {
-      const f = makeFlower(col); f.scale.setScalar(2.2); f.position.set(x, 0, z); g.add(f);
-    }
+    if (bk) { bk.scale.setScalar(0.55); bk.position.set(-1.95, TOP - 0.06, -1.95); bk.rotation.y = 0.35; g.add(bk); }
   } else if (kind === 'toytable' && hasCreature('prop_m_playtable')) {
     // the Blender play table on a round stripy rug, with the stacking-rings toy at the left end
     const rug = prop('prop_m_rug');
     rug.scale.set(1.15, 1, 0.55); rug.position.set(0, 0.05, 0.6); // just above the meadow's ground patches (no z-fighting)
     g.add(rug, prop('prop_m_playtable'));
     const rings = prop('prop_m_rings');
-    rings.position.set(-3.2, TOP, 0.0);
+    rings.position.set(...RINGS_AT.toArray()); // back-right corner: clear of the friend who hops up on the left
     g.add(rings);
   } else if (kind === 'toytable') {
     // a big wooden play table on a stripy rug, with stacking rings and a toy drum
@@ -116,7 +82,7 @@ export function makeStage(kind, c) {
     // the Blender tree stump with mushrooms at its roots
     g.add(prop('prop_m_stump'));
     // (the right-hand mushroom stays clear of the acorn basket on the grass at world (3.4, -0.4))
-    for (const [x, z, s, col] of [[-3.8, 2.3, 0.5, C.red], [-4.9, 1.2, 0.36, C.orange], [4.7, 1.0, 0.44, C.red]]) {
+    for (const [x, z, s, col] of TOADSTOOLS) {
       const m = prop('prop_m_mushroom', { tint: col }); m.scale.setScalar(s); m.position.set(x, 0, z); m.rotation.y = -x * 0.08; g.add(m);
     }
   } else {
@@ -148,9 +114,18 @@ export function makeStage(kind, c) {
 
 // The physics for a stage: a flat top box (with a tiny rim on the back so things fall forward/sideways).
 export function stagePhysics(kind, c) {
-  const w = kind === 'toytable' ? 7.4 : kind === 'picnic' ? 6.4 : 6.0;
-  const d = kind === 'toytable' ? 2.8 : 2.2;
-  physics.box(new T.Vector3(c.x, TOP - 0.25, c.z), new T.Vector3(w, 0.5, d));
+  const w = kind === 'toytable' ? 7.4 : 6.0, d = kind === 'toytable' ? 2.8 : 2.2;
+  if (kind === 'picnic') hillPhysics(c, TOP);
+  else if (kind === 'toytable') {
+    physics.box(new T.Vector3(c.x, TOP - 0.25, c.z), new T.Vector3(w, 0.5, d));
+    physics.box(RINGS_AT.clone().add(c).setY(TOP + 0.5), new T.Vector3(0.75, 1, 0.75)); // (balls and blocks bump into the stacking rings)
+    physics.box(new T.Vector3(c.x, 0, c.z + 0.6), new T.Vector3(12, 0.3, 5.6)); // the rug is thick: things lie on it, not in it
+  }
+  // the stump is solid all through (a thing that rolled off the front of its top used to drop inside the wood)
+  else {
+    for (const [r, h] of [[3.05, TOP], [3.35, 2.1], [3.7, 0.9]]) for (let i = 0; i < 6; i++) physics.box(new T.Vector3(c.x, h / 2, c.z), new T.Vector3(r * 2, h, r * 0.56), (i * Math.PI) / 6);
+    for (const [x, z, s] of TOADSTOOLS) physics.box(new T.Vector3(c.x + x, 0.9 * s, c.z + z), new T.Vector3(1.9 * s, 1.8 * s, 1.9 * s));
+  }
   physics.box(new T.Vector3(c.x, TOP + 0.4, c.z - d / 2 - 0.1), new T.Vector3(w, 0.8, 0.2));
 }
 

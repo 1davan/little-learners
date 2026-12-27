@@ -12,11 +12,13 @@ import { fx } from '../engine/fx.js';
 import { physics } from '../engine/physics.js';
 import { Ease } from '../engine/tween.js';
 import { makeTube, makeItem } from './colours-items.js';
-import { frame, calmBackdrop, trueLights, makeMat, isTree } from './view-tools.js';
+import { calmBackdrop, trueLights, isTree } from './view-tools.js';
+import { frameWithPip, halfWidthAt, fitBoxes } from './fit-view.js';
+import { playMat } from './play-mat.js';
 import { blobShadow } from '../engine/toon.js';
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-const LAYOUT = { 2: [-2.8, 2.8], 3: [-4, 0, 4], 4: [-4.2, -1.4, 1.4, 4.2] };
+const LAYOUT = { 2: [-2.8, 2.8], 3: [-4, 0, 4], 4: [-4.2, -1.4, 1.4, 4.2], bucket: [-4.5, -1.5, 1.5, 4.5] }; // (four buckets: room for their handles)
 const SPAWN = new T.Vector3(0, 0.85, 5.3);
 // the throwing friend stands at the front, right of the item's spot and below every container in the picture
 // (in front of the mat, its head stays under the containers' feet), so it never hides a container
@@ -71,6 +73,7 @@ function moveCup(parts, x, z) { for (const c of parts || []) physics.moveStatic(
 
 export default class ColoursLesson extends Lesson {
   get totalRounds() { return 6; }
+  layout(n) { return LAYOUT[n === 4 && this.P.style === 'bucket' ? 'bucket' : n]; }
 
   build() {
     this.P = PLANS[this.level] || PLANS[0];
@@ -79,20 +82,26 @@ export default class ColoursLesson extends Lesson {
     // big, true colours: a closer camera, white light (the autumn theme tints everything orange), a calm cream mat
     // under the play area, and no coloured trees / flowers / leaf litter right behind or around the containers.
     // The short baskets get a lower, closer camera so they fill the frame (the tubes and buckets are taller).
-    this.cam = this.P.style === 'basket' ? [0, 2.6, 10.3, 0, 1.0, 0] : [0, 3.2, 12.6, 0, 1.9, 0];
-    frame(...this.cam);
+    this.cam = this.P.style === 'basket' ? [0, 2.8, 11.6, 0, 1.2, 0] : [0, 3.2, 12.6, 0, 1.9, 0];
     trueLights();
     // also nothing cut by the left frame edge or crowding Pip (the snowman, pumpkins and mushrooms at x < -8.5)
     calmBackdrop(this.meadow, { box: { x0: -10, x1: 10, z0: -6, z1: 9 }, hide: (o) => (isTree(o) && Math.abs(o.position.x) < 11) || (o.userData.flower && o.position.z > -8) || (Math.abs(o.position.x) > 8.5 && o.position.z > -9) });
-    const mat = makeMat(13, 7.6);
+    const mat = playMat(13, 7.6); // oatmeal wool: no colour of its own, so the red, blue, yellow and green things lead
     mat.position.set(0, 0, 2.1);
     this.root.add(mat);
-    this.pip.position.set(this.P.style === 'basket' ? -7.35 : -7.9, 0, -3.6); // clear of the left container with 3 or 4 of them
+    this.pip.position.set(this.P.style === 'basket' ? -7.8 : this.P.style === 'bucket' ? -8.3 : -7.9, 0, -3.6); // clear of the left container with 3 or 4 of them
     // where a throwing friend stands (closer camera for the baskets: a bit further in and smaller)
     this.friendAt = this.P.style === 'basket' ? new T.Vector3(2.4, 0.07, 4.6) : FRIEND_AT.clone();
     this.tubes = [];
     for (const c of this.P.start) this.addTube(c, false);
     this.placeTubes(false);
+    // the whole of Pip in the picture on every screen shape, clear of the left container when the row is at its longest
+    const most = new Set([...this.P.start, ...this.plan.map((R) => R.color)]).size;
+    this.tubes[0].updateMatrixWorld(true);
+    const left = new T.Box3().setFromObject(this.tubes[0].userData.body, true).translate(new T.Vector3(this.layout(most)[0] - this.tubes[0].position.x, 0, 0));
+    const slid = frameWithPip(this.pip, this.cam.slice(0, 3), this.cam.slice(3), left, 0.7);
+    this.right = (z) => halfWidthAt(z) - slid; // the right-hand edge of the picture at depth z
+    this.friendAt.x = Math.min(this.friendAt.x, this.right(this.friendAt.z) - 0.85);
   }
 
   addTube(color, animate = true, x = 0) {
@@ -135,7 +144,7 @@ export default class ColoursLesson extends Lesson {
     while (!this.dead && moving() && performance.now() - t0 < maxT * 1000) await this.wait(0.05);
   }
   async placeTubes(animate = true) {
-    const xs = LAYOUT[this.tubes.length];
+    const xs = this.layout(this.tubes.length);
     if (!animate) { this.tubes.forEach((t, i) => (t.position.x = xs[i])); this.unfreeze(); return; }
     await this.landedSoon();
     await this.waitRest(0.5);
@@ -146,7 +155,7 @@ export default class ColoursLesson extends Lesson {
   // Level 3's shuffle: every bucket steps one place to the right and the right-most one walks round the BACK to the
   // left end, so no two buckets ever pass through each other (they used to cross in one line).
   async shuffleTubes() {
-    const n = this.tubes.length, xs = LAYOUT[n];
+    const n = this.tubes.length, xs = this.layout(n);
     await this.landedSoon();
     await this.waitRest(0.5);
     this.freeze();
@@ -172,13 +181,13 @@ export default class ColoursLesson extends Lesson {
     if (!this.tubes.find((t) => t.userData.color === R.color)) {
       jobs.push((async () => {
         // the others slide apart to make room, then the new one pops up in the free place at the right end
-        const xs = LAYOUT[this.tubes.length + 1];
+        const xs = this.layout(this.tubes.length + 1);
         const t = this.addTube(R.color, true, xs[xs.length - 1]);
         await this.placeTubes();
         await popIn(this.s, t, 1, 0.4);
       })());
     } else if (R.shuffle) jobs.push(this.shuffleTubes());
-    if (R.twist === 'friend') { this.friendInP = this.friendIn(R.friend); jobs.push(this.friendInP); }
+    if (R.twist === 'friend') { this.friendInP = this.friendIn(R); jobs.push(this.friendInP); }
     await Promise.all(jobs);
   }
 
@@ -198,8 +207,10 @@ export default class ColoursLesson extends Lesson {
     prep.then(() => { if (!this.dead && this.round === r && this.demoDone) this.cue(); });
     if (this.dead) return;
 
-    const item = makeItem(color, R.item);
-    this.root.add(item);
+    // (a friend walks in with the thing it is going to throw)
+    const item = this.held || makeItem(color, R.item);
+    if (!this.held) this.root.add(item);
+    this.held = null;
     this.item = item;
     // no Go! and no grabbing until the thing has really arrived (a drag before addDrag was silently ignored)
     this.busy = true;
@@ -221,6 +232,7 @@ export default class ColoursLesson extends Lesson {
   // physics fall from `from` onto the grass at the spawn spot, then a quick tidy-up into the display pose
   async physArrive(item, from, { time = 0.55, arc = 1, spin = 1 } = {}) {
     item.position.copy(from);
+    item.visible = true;
     const ph = item.userData.phys;
     const r = ph.shape === 'box' ? ph.size.y / 2 : ph.r;
     await this.alive(physics.toss(item, new T.Vector3(SPAWN.x, r, SPAWN.z), { ...ph, time, arc, spin, maxT: time + 0.2 }));
@@ -235,23 +247,23 @@ export default class ColoursLesson extends Lesson {
 
   async enter(item, R) {
     const b = item.userData.body, s = this.s, P = SPAWN;
-    item.position.copy(P);
     const tw = R.twist;
+    if (tw === 'friend') { await this.friendThrow(item, R); return; } // (in the friend's arms until the throw)
+    item.position.copy(P);
     if (tw === 'sky') {
-      await this.physArrive(item, new T.Vector3(-0.6, 7, P.z), { time: 0.6, arc: 0 });
+      await this.physArrive(item, new T.Vector3(-0.6, 7, P.z), { time: 0.5, arc: 0 });
     } else if (tw === 'tree') {
       // drops off a branch high up with a rustle and a falling leaf, bounces on the grass
+      item.visible = false; // (nothing to see until it drops)
       sfx.rustle();
-      await this.wait(0.15);
-      await this.physArrive(item, new T.Vector3(1.4, 6.5, P.z - 1.2), { time: 0.75, arc: 0, spin: 0.6 });
-    } else if (tw === 'friend') {
-      await this.friendThrow(item, R.friend);
+      await this.wait(0.08);
+      await this.physArrive(item, new T.Vector3(1.4, 6.5, P.z - 1.2), { time: 0.6, arc: 0, spin: 0.6 });
     } else if (tw === 'bounce') {
       // three bouncy hops in from the left, each landing squashes (one soft sound when it settles)
       item.position.x = -7.5;
       for (let i = 0; i < 3; i++) {
         const x0 = -7.5 + i * 2.5, x1 = x0 + 2.5;
-        await s.anim(0.34, (_, p) => { item.position.x = x0 + (x1 - x0) * p; item.position.y = P.y + Math.sin(p * Math.PI) * (1.2 - i * 0.3); b.rotation.z = -p * 1.0; });
+        await s.anim(0.3, (_, p) => { item.position.x = x0 + (x1 - x0) * p; item.position.y = P.y + Math.sin(p * Math.PI) * (1.2 - i * 0.3); b.rotation.z = -p * 1.0; });
         if (i === 2) sfx.land();
         await s.anim(0.12, (_, p) => { const k = Math.sin(p * Math.PI) * 0.18; b.scale.set(1 + k, 1 - k, 1 + k); });
       }
@@ -279,33 +291,42 @@ export default class ColoursLesson extends Lesson {
     item.quaternion.identity();
   }
 
-  // A friend walks in at the end of the round before (prepNext) and waits at the front-right corner, clear of every
-  // container; at the round start it winds up and throws the item onto the grass (real physics bounce).
-  async friendIn(kind) {
-    const f = makeAnimal(kind || 'bunny');
+  // A friend walks in at the end of the round before (prepNext), carrying the thing in front of it, and stops at the
+  // front-right corner, clear of every container; at the round start it winds up and throws the thing onto the mat
+  // (real physics bounce).
+  async friendIn(R) {
+    const f = makeAnimal(R.friend || 'bunny');
     const k = this.P.style === 'basket' ? 0.5 : 0.55;
     const at = this.friendAt;
     f.scale.setScalar(k); f.userData.baseScale = k;
-    f.position.set(at.x + 2.0, at.y, at.z); // just outside the frame at this depth
+    f.rotation.order = 'YXZ'; // (it leans the way it faces)
+    const item = this.held = makeItem(R.color, R.item);
+    const ph = item.userData.phys, r = ph.shape === 'box' ? Math.max(ph.size.x, ph.size.z) / 2 : ph.r;
+    // it leads with its left side to the child: the thing is in front of its tummy, and its face stays free
+    this.root.add(f, item);
     f.rotation.y = -Math.PI / 2;
-    this.root.add(f);
+    const reach = this.frontOf(f) + r + 0.18, low = r + 0.2; // (held just off the mat, clear of its face when it leans into the stop)
+    const carry = (x) => { f.position.set(x, at.y, at.z); item.position.set(x - reach, at.y + low + Math.sin(x * 5) * 0.04, at.z); };
+    const x0 = Math.max(at.x + 1.2, this.right(at.z) + reach + r + 0.1); // (both just outside the picture)
+    carry(x0);
     this.friend = f;
-    // walks in (the creature's own gait) at walking pace, then turns to face the child
-    await this.walkTo(f, at, { speed: 3.0, faceCamera: false });
-    this.s.tween(f.rotation, { y: -0.45 }, 0.3, Ease.inOut); // (turns to the child as it winds up)
+    await this.s.anim((x0 - at.x) / 3.8, (e) => carry(x0 + (at.x - x0) * e), Ease.inOut);
   }
-  async friendThrow(item, kind) {
-    if (this.friendInP) await this.friendInP; // (it walked in during the last swallow)
-    else if (!this.friend) await this.friendIn(kind);
+  // how far a creature's body reaches ahead of its middle, the way it is facing (now: along -x)
+  frontOf(f) { f.updateMatrixWorld(true); return f.position.x - new T.Box3().setFromObject(f).min.x; }
+  async friendThrow(item, R) {
+    if (!this.friendInP) this.friendInP = this.friendIn(R);
+    await this.friendInP;
     this.friendInP = null;
-    const f = this.friend;
-    const sn = FRIEND_SND[kind]; sn && sfx[sn] && sfx[sn]();
-    // wind-up lean, then throw (arms forward no further than 1.2 rad: no armpit creases)
-    const a = f.userData.arms, ax = a && a.map((x) => x.rotation.x); // swing from the resting angle, whatever it is
-    await this.s.anim(0.15, (_, p) => { f.rotation.z = -0.2 * p; if (a) a.forEach((x, i) => (x.rotation.x = ax[i] - 1.2 * p)); }, Ease.inOut);
-    this.s.anim(0.3, (_, p) => { f.rotation.z = -0.2 + 0.3 * p; if (a) a.forEach((x, i) => (x.rotation.x = ax[i] - 1.2 + 1.2 * p)); }).then(() => this.s.tween(f.rotation, { z: 0 }, 0.3));
-    await this.physArrive(item, new T.Vector3(this.friendAt.x - 0.6, 1.1, this.friendAt.z), { time: 0.45, arc: 1.1 });
-    // it stays to watch from its corner, hops once when the item lands in its container, and leaves after the round
+    const f = this.friend, x = item.position.x, y = item.position.y;
+    const sn = FRIEND_SND[R.friend]; sn && sfx[sn] && sfx[sn]();
+    // wind-up lean with the thing drawn back up, then the throw (arms forward no further than 1.2 rad: no armpit creases)
+    const a = f.userData.arms, ax = a && a.map((m) => m.rotation.x); // swing from the resting angle, whatever it is
+    await this.s.anim(0.18, (e) => { f.rotation.x = -0.16 * e; item.position.set(x + 0.04 * e, y + 0.16 * e, item.position.z); if (a) a.forEach((m, i) => (m.rotation.x = ax[i] - 1.2 * e)); }, Ease.inOut);
+    this.s.anim(0.3, (_, p) => { f.rotation.x = -0.16 + 0.26 * p; if (a) a.forEach((m, i) => (m.rotation.x = ax[i] - 1.2 + 1.2 * p)); })
+      .then(() => { this.s.tween(f.rotation, { x: 0, y: -0.45 }, 0.35, Ease.inOut); }); // (then it turns to watch)
+    await this.physArrive(item, item.position.clone(), { time: 0.45, arc: 1.1 });
+    // it stays to watch from its corner, hops once when the thing lands in its container, and leaves after the round
   }
 
   // stuck child: the thing to sort hops (the base class adds a halo at 12 s)
@@ -419,7 +440,6 @@ export default class ColoursLesson extends Lesson {
     item.scale.setScalar(1);
     const ph = item.userData.phys;
     const r = ph.shape === 'box' ? ph.size.y / 2 : ph.r;
-    item.position.z = SPAWN.z - 0.5;
     await this.alive(physics.toss(item, new T.Vector3(SPAWN.x, r, SPAWN.z), { ...ph, time: 0.65, arc: 1.5, maxT: 1.0 }));
     physics.remove(item);
     await this.settle(item);
@@ -437,7 +457,7 @@ export default class ColoursLesson extends Lesson {
     {
       const p0 = item.position.clone(), p1 = new T.Vector3(tube.position.x + (Math.random() - 0.5) * 0.3, Math.max(u.mouthY + 0.8, item.position.y), tube.position.z);
       await s.anim(0.5, (_, p) => {
-        const up = 1 - (1 - Math.min(1, p * 1.6)) ** 2, over = Math.max(0, (p - 0.3) / 0.7) ** 1.5;
+        const up = 1 - (1 - Math.min(1, p * 1.6)) ** 2, q = Math.max(0, (p - 0.2) / 0.8), over = q * q * (3 - 2 * q); // (it slows to a stop over the mouth)
         item.position.set(p0.x + (p1.x - p0.x) * over, p0.y + (p1.y - p0.y) * up, p0.z + (p1.z - p0.z) * over);
       });
     }
@@ -459,12 +479,13 @@ export default class ColoursLesson extends Lesson {
   payoff(tube) {
     const u = tube.userData, s = this.s, b = u.body, f = u.face;
     if (this.oldFriend) hop(s, this.oldFriend, 0.4, 0.5);
+    const y0 = u.dims.faceY - 0.42; // it goes down from just under the smile, so the face is never covered
     u.bulge.visible = true;
     return s.anim(0.7, (_, q) => {
       const k = Math.sin(q * Math.PI) * (1 - q * 0.4);
       b.scale.set(1 + k * 0.07, 1 - k * 0.08, 1 + k * 0.07);
       f.scale.set(1 / (1 + k * 0.07), 1 / (1 - k * 0.08), 1); // the face does not squash
-      u.bulge.position.y = u.mouthY - 0.15 - q * (u.mouthY - 0.6);
+      u.bulge.position.y = y0 + (0.3 - y0) * q;
       { const r = u.wallR(u.bulge.position.y); u.bulge.scale.set(r, r, 1); }
     }).then(() => { b.scale.set(1, 1, 1); f.scale.set(1, 1, 1); u.bulge.visible = false; if (u.forceOpen === 0) u.forceOpen = null; });
   }
@@ -473,7 +494,7 @@ export default class ColoursLesson extends Lesson {
     // the watching friend (if this round had one) walks off the side at walking pace
     const f = this.oldFriend;
     this.oldFriend = null;
-    if (f) this.walkTo(f, new T.Vector3(this.friendAt.x + 4.8, f.position.y, f.position.z), { speed: 2.6, faceCamera: false }).then(() => { f.parent && f.parent.remove(f); });
+    if (f) this.walkTo(f, new T.Vector3(this.right(f.position.z) + 1.4, f.position.y, f.position.z), { speed: 2.6, faceCamera: false }).then(() => { f.parent && f.parent.remove(f); });
   }
 
   // The demo: a ghost hand drags from the item to its container AND the real item rides along under it: it lifts,
@@ -518,12 +539,12 @@ export default class ColoursLesson extends Lesson {
 
   // ---- the ending: the containers she filled, pokeable (each giggles and its pile jumps) ----
   creationView() {
-    const st = this.P.style;
-    // from a little higher, so the piles inside show over the rims
-    // (fitted to the 4:3 photo: every container side to side, the row in the middle of the picture)
-    if (st === 'basket') return { pos: [0, 4.2, 11.4], look: [0, 0.7, -1] };
-    if (st === 'bucket') return { pos: [0, 4.8, 11.8], look: [0, 1.2, -1] };
-    return { pos: [-0.6, 6.0, 11.6], look: [-0.6, 2.2, -1] };
+    // from a little higher, so the piles inside show over the rims; Pip and every container whole inside the photo's
+    // frame on every screen shape
+    const boxes = [this.pip, ...this.tubes.map((t) => t.userData.body)].map((o) => new T.Box3().setFromObject(o));
+    const x = (Math.min(...boxes.map((b) => b.min.x)) + Math.max(...boxes.map((b) => b.max.x))) / 2 + 0.45; // (Pip stands further back)
+    const look = [x, { basket: 0.7, bucket: 1.2, tube: 2.0 }[this.P.style], -1];
+    return { pos: fitBoxes(boxes, look, [0, 0.29, 1], { margin: 0.88, near: 9 }), look };
   }
   creationObjects() { return this.tubes.map((t) => t.userData.body); }
   onAdmirePoke(obj) {
