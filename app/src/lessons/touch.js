@@ -23,10 +23,10 @@ export function touchDist(a, b) {
   return d;
 }
 // how far to b's left a has to stand (dz in front of it), as it is posed now, so that b can spin round on the spot
-// without touching it
-export function besideSpin(a, b, dz) {
-  const reach = new Map();
-  points(b, (q) => { const y = Math.round(q.y / STEP), r = Math.hypot(q.x - b.position.x, q.z - b.position.z); if (r > (reach.get(y) || 0)) reach.set(y, r); });
+// (and hop `hop` high) without touching it
+export function besideSpin(a, b, dz, hop = 0) {
+  const reach = new Map(), up = Math.ceil(hop / STEP);
+  points(b, (q) => { const y = Math.round(q.y / STEP), r = Math.hypot(q.x - b.position.x, q.z - b.position.z); for (let i = 0; i <= up; i++) if (r > (reach.get(y + i) || 0)) reach.set(y + i, r); });
   let d = 0;
   points(a, (q) => { const r = reach.get(Math.round(q.y / STEP)) || 0, z = dz + q.z - a.position.z; if (Math.abs(z) < r) d = Math.max(d, q.x - a.position.x + Math.sqrt(r * r - z * z)); });
   return d;

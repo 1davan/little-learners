@@ -213,6 +213,7 @@ export default class SizesLesson extends Lesson {
       t.scale.setScalar(s);
       t.userData.tap = this.fitTap(t);
       t.userData.tap.enabled = false; // (opens as soon as it starts to arrive)
+      if (th.arrive === 'walk') t.position.x = Math.sign(xs[slot]) * (halfWidthAt(0) + t.userData.hit.r + 0.2); // (waits just outside the picture)
       t.scale.setScalar(0.001);
       this.root.add(t);
       this.things.push(t);
@@ -221,7 +222,7 @@ export default class SizesLesson extends Lesson {
     this.spawnProps(th);
     // the Go! badge keeps clear of the tallest one's top
     const tall = this.things.reduce((m, t) => (t.position.y + t.userData.hit.r > m.position.y + m.userData.hit.r ? t : m));
-    this.goSide = tall.position.x > 1.5 ? 'left' : 'right';
+    this.goSide = tall.userData.slotX > 1.5 ? 'left' : 'right';
     // each comes in as soon as its own spot is empty (last round's found one steps forward out of it, the others settle
     // away), and can be tapped from that moment (rule 0); a tap on a peekaboo bush counts as the thing hiding behind it
     this.hurry = false;
@@ -253,12 +254,12 @@ export default class SizesLesson extends Lesson {
       const { r, shape } = p.userData.scatter;
       p.position.set(x, r + 0.01, -2.0 - Math.random() * 0.6);
       p.rotation.y = Math.random() * 6;
+      this.root.add(p);
+      this.props.push(p);
+      physics.add(p, { shape, r, bounce: 0.5 }); // (its body is measured at full size)
       const k = p.scale.x;
       p.scale.setScalar(0.001); // (it grows in softly)
       this.s.anim(0.4, (e) => p.scale.setScalar(k * Math.max(0.001, e)), Ease.out);
-      this.root.add(p);
-      this.props.push(p);
-      physics.add(p, { shape, r, bounce: 0.5 });
     });
   }
 
@@ -282,9 +283,8 @@ export default class SizesLesson extends Lesson {
     if (mode === 'walk') {
       // it walks in from just outside the picture at walking pace (the motion layer adds steps); found on the way in,
       // it stops where it is (once it is well inside the picture)
-      const x1 = t.position.x, x0 = Math.sign(x1) * (halfWidthAt(0) + t.userData.hit.r + 0.2), inside = x1 < 0 ? Math.max(-x1, this.pipEdge - t.userData.hit.w) : halfWidthAt(0) - t.userData.hit.r - 0.3; // (on the left: past Pip, never in front of him)
+      const x1 = t.userData.slotX, x0 = t.position.x, inside = x1 < 0 ? Math.max(-x1, this.pipEdge - t.userData.hit.w) : halfWidthAt(0) - t.userData.hit.r - 0.3; // (on the left: past Pip, never in front of him)
       t.scale.setScalar(s);
-      t.position.x = x0;
       const dur = Math.abs(x1 - x0) / 4.6;
       await new Promise((res) => {
         let p = 0;

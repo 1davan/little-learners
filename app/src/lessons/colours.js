@@ -251,7 +251,7 @@ export default class ColoursLesson extends Lesson {
     if (tw === 'friend') { await this.friendThrow(item, R); return; } // (in the friend's arms until the throw)
     item.position.copy(P);
     if (tw === 'sky') {
-      await this.physArrive(item, new T.Vector3(-0.6, 7, P.z), { time: 0.6, arc: 0 });
+      await this.physArrive(item, new T.Vector3(-0.6, 7, P.z), { time: 0.5, arc: 0 });
     } else if (tw === 'tree') {
       // drops off a branch high up with a rustle and a falling leaf, bounces on the grass
       item.visible = false; // (nothing to see until it drops)
@@ -263,7 +263,7 @@ export default class ColoursLesson extends Lesson {
       item.position.x = -7.5;
       for (let i = 0; i < 3; i++) {
         const x0 = -7.5 + i * 2.5, x1 = x0 + 2.5;
-        await s.anim(0.34, (_, p) => { item.position.x = x0 + (x1 - x0) * p; item.position.y = P.y + Math.sin(p * Math.PI) * (1.2 - i * 0.3); b.rotation.z = -p * 1.0; });
+        await s.anim(0.3, (_, p) => { item.position.x = x0 + (x1 - x0) * p; item.position.y = P.y + Math.sin(p * Math.PI) * (1.2 - i * 0.3); b.rotation.z = -p * 1.0; });
         if (i === 2) sfx.land();
         await s.anim(0.12, (_, p) => { const k = Math.sin(p * Math.PI) * 0.18; b.scale.set(1 + k, 1 - k, 1 + k); });
       }
@@ -305,12 +305,12 @@ export default class ColoursLesson extends Lesson {
     // it leads with its left side to the child: the thing is in front of its tummy, and its face stays free
     this.root.add(f, item);
     f.rotation.y = -Math.PI / 2;
-    const reach = this.frontOf(f) + r * 0.92, low = r + 0.2; // (held just off the mat)
+    const reach = this.frontOf(f) + r + 0.18, low = r + 0.2; // (held just off the mat, clear of its face when it leans into the stop)
     const carry = (x) => { f.position.set(x, at.y, at.z); item.position.set(x - reach, at.y + low + Math.sin(x * 5) * 0.04, at.z); };
     const x0 = Math.max(at.x + 1.2, this.right(at.z) + reach + r + 0.1); // (both just outside the picture)
     carry(x0);
     this.friend = f;
-    await this.s.anim((x0 - at.x) / 3.4, (e) => carry(x0 + (at.x - x0) * e), Ease.inOut);
+    await this.s.anim((x0 - at.x) / 3.8, (e) => carry(x0 + (at.x - x0) * e), Ease.inOut);
   }
   // how far a creature's body reaches ahead of its middle, the way it is facing (now: along -x)
   frontOf(f) { f.updateMatrixWorld(true); return f.position.x - new T.Box3().setFromObject(f).min.x; }
@@ -542,9 +542,9 @@ export default class ColoursLesson extends Lesson {
     // from a little higher, so the piles inside show over the rims; Pip and every container whole inside the photo's
     // frame on every screen shape
     const boxes = [this.pip, ...this.tubes.map((t) => t.userData.body)].map((o) => new T.Box3().setFromObject(o));
-    const x = (Math.min(...boxes.map((b) => b.min.x)) + Math.max(...boxes.map((b) => b.max.x))) / 2;
+    const x = (Math.min(...boxes.map((b) => b.min.x)) + Math.max(...boxes.map((b) => b.max.x))) / 2 + 0.45; // (Pip stands further back)
     const look = [x, { basket: 0.7, bucket: 1.2, tube: 2.0 }[this.P.style], -1];
-    return { pos: fitBoxes(boxes, look, [0, 0.29, 1], { margin: 0.87, near: 12 }), look };
+    return { pos: fitBoxes(boxes, look, [0, 0.29, 1], { margin: 0.88, near: 9 }), look };
   }
   creationObjects() { return this.tubes.map((t) => t.userData.body); }
   onAdmirePoke(obj) {

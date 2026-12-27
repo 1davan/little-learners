@@ -91,6 +91,7 @@ const SEATS = {
 const ROW_Z = 2.6;
 const CAM_WIDE = [[0, 4.7, 13.2], [0, 2.6, 0]];
 const CAM_STORY = [[0, 4.3, 9.6], [0, 3.1, -1.5]]; // Pip and the story big while it plays and while she comforts
+const CAM_STORY_HAT = [[0, 4.8, 10.2], [0, 3.55, -1.5]]; // (his winter hat clear of the caption, even when he hops)
 
 export default class FeelingsLesson extends Lesson {
   build() {
@@ -149,7 +150,8 @@ export default class FeelingsLesson extends Lesson {
   }
   groundY(x, z) { return groundY(this.lv.stage, STAGE_C, x, z); }
   // An unhurried walk along a smooth curve through the given [x, z] points, feet on the grass, looking where it goes.
-  async stroll(a, pts, speed = 3) {
+  // front: it turns to the child over its last steps.
+  async stroll(a, pts, speed = 3, front = false) {
     const curve = new T.CatmullRomCurve3([a.position.clone().setY(0), ...pts.map(([x, z]) => new T.Vector3(x, 0, z))], false, 'centripetal');
     const len = curve.getLength(), p = new T.Vector3(), d = new T.Vector3(), yaw0 = a.rotation.y;
     const dur = Math.max(0.5, len / speed + 0.35), r = Math.min(0.5, 0.35 / dur), g = 2 * r * (1 - r); // sets off and stops gently, an even walk between
@@ -159,6 +161,7 @@ export default class FeelingsLesson extends Lesson {
       a.position.set(p.x, this.groundY(p.x, p.z), p.z);
       const to = Math.atan2(d.x, d.z), k = Math.min(1, (q * dur) / 0.3);
       a.rotation.y = k < 1 ? yaw0 + Math.atan2(Math.sin(to - yaw0), Math.cos(to - yaw0)) * k : to;
+      if (front) { const left = (1 - q) * dur; if (left < 0.5) a.rotation.y = Math.atan2(Math.sin(a.rotation.y), Math.cos(a.rotation.y)) * Ease.inOut(Math.max(0, left - 0.1) / 0.4); }
     });
     a.rotation.y = Math.atan2(Math.sin(a.rotation.y), Math.cos(a.rotation.y));
   }
@@ -214,6 +217,8 @@ export default class FeelingsLesson extends Lesson {
     }
     this.friends = [];
     this.glideCamera(...CAM_WIDE, 0.6);
+    // what rolled off the stage settles away before the new friends step in (they would stand on it)
+    for (const o of this.dynProps) if (o.parent && !o.userData.back && o.position.y < TOP - 0.5) { physics.remove(o); this.fadeAway(o, 0.25); }
 
     // The story (one quick moment, about 1.5-2 s) plays WHILE the friends step in: she can tap a friend from the
     // start of the round (rule 0). At the story's peak Pip's face changes, the feeling is named, and the prompt
@@ -371,9 +376,12 @@ export default class FeelingsLesson extends Lesson {
     pip.position.copy(PIP_POS); a.position.copy(at);
     const pose = (sa, sy, lean) => { pip.rotation.set(0, 0, 0.12 * lean); pip.scale.set(PS * sa, PS * sy, PS * sa); a.rotation.set(0, 0.6, -0.15 * lean); a.scale.set(sa, sy, sa); };
     let d;
-    if (kind === 'tap') { pose(1, 1, 0); d = Math.max(...[-SWAY, 0, SWAY].map((y) => { a.rotation.y = 0.6 + y; return besideSpin(a, pip, at.z - PIP_POS.z) + 0.05; })); }
+    if (kind === 'tap') { pose(1, 1, 0); d = Math.max(...[-SWAY, 0, SWAY].map((y) => { a.rotation.y = 0.6 + y; return besideSpin(a, pip, at.z - PIP_POS.z, 0.45) + 0.05; })); }
     else if (kind === 'breath') { pose(1.2, 1.2, 0); d = touchDist(a, pip) + 0.08; }
-    else { pose(1.07, 1 / 1.07, 1); a.userData.hugD = touchDist(a, pip); pose(1, 1, 0); d = Math.max(a.userData.hugD, touchDist(a, pip) + 0.05); }
+    else { pose(1.07, 1 / 1.07, 1); a.userData.hugD = touchDist(a, pip) + 0.04;
+      pose(1, 1, 0); // (its head turns to look at him: an ear must not reach his cheek)
+      d = Math.max(a.userData.hugD, ...[-0.35, 0, 0.35].map((y) => { a.rotation.y = 0.6 + y; return touchDist(a, pip) + 0.05; }));
+    }
     for (const [o, p, q, s] of keep) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); o.updateMatrixWorld(true); }
     return d;
   }
@@ -413,7 +421,7 @@ export default class FeelingsLesson extends Lesson {
     const c = (this.comforting = { kind, a, prog: 0, puff: 0, holding: false, taps: 0, anim: false, idle: 0, said: 0, auto: false, ready: false, x0: a.position.x, ar: a.rotation.z, pr: this.pip.rotation.z });
     const done = new Promise((res) => { c.res = res; });
     (this.arriveP || Promise.resolve()).then(() => { c.x0 = a.position.x; c.ar = a.rotation.z; c.ready = true; });
-    this.glideCamera(...CAM_STORY, 0.9);
+    this.glideCamera(...(this.lv.stage === 'stump' ? CAM_STORY_HAT : CAM_STORY), 0.9);
     this.say(GESTURE_LINE[kind]);
     if (!this.shown[kind]) { this.shown[kind] = true; this.s.wait(0.6).then(() => { if (this.comforting === c && !c.holding && !c.taps) this.comfortDemo(kind); }); }
     this.endStep = () => this.autoComfort(); this.endWaiting = true; // (autoplay: tools/autoplay.js)
@@ -569,15 +577,14 @@ export default class FeelingsLesson extends Lesson {
     const pts = [...(a.position.z < -7 ? [[side * 6.4, -4.8]] : []), ...(a.position.z < -2.8 ? [[side * 7.3, -0.9]] : []), [side * 6.2, 1.9]];
     if (a.userData.rowLast) {
       await this.wait(Math.max(0.01, q[side] + 0.5 - now)); // (once the others are past, straight to the near end)
-      if (!this.dead) await this.stroll(a, [[spot.x - 0.9, 1.2], [spot.x, ROW_Z]], 3.8);
+      if (!this.dead) await this.stroll(a, [[spot.x - 0.9, 1.2], [spot.x, ROW_Z]], 3.8, true);
     } else {
       let d = 0, x = a.position.x, z = a.position.z;
       for (const [px, pz] of pts) { d += Math.hypot(px - x, pz - z); x = px; z = pz; }
       q[side] = Math.max(now + d / v + (side < 0 ? 0.6 : 0), q[side] + 0.8); // (the left half a moment later, so the two halves never arrive in the middle together)
       await this.wait(Math.max(0.01, q[side] - now - d / v));
-      if (!this.dead) await this.stroll(a, [...pts, [spot.x + side * 1.0, ROW_Z], [spot.x, ROW_Z]], v);
+      if (!this.dead) await this.stroll(a, [...pts, [spot.x + side * 1.0, ROW_Z], [spot.x, ROW_Z]], v, true);
     }
-    if (!this.dead) await this.s.tween(a.rotation, { y: 0 }, 0.35, Ease.inOut);
   }
 
   update(dt, t) {

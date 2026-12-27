@@ -24,6 +24,12 @@ const V = (x, y, z) => new T.Vector3(x, y, z);
 const offRight = (P, z) => P.x + halfWidthAt(z) + 0.8; // just outside the picture, whatever the screen shape
 const wpos = (o) => o.getWorldPosition(new T.Vector3());
 
+// the height of the top of a character (hat and all) straight below or above `at`
+function topOf(o, at) {
+  const hit = new T.Raycaster(at.clone().add(V(0, 3, 0)), V(0, -1, 0)).intersectObject(o, true).find((h) => h.object.visible && !h.object.userData.outline);
+  return hit ? hit.point.y : at.y;
+}
+
 // Pip shows the feeling: face, sound, a body move and a floating symbol.
 // (ctx.tale.found: she has already found the friend and is comforting him, so Pip is hers and the story leaves him alone)
 export async function feel(ctx, emo) {
@@ -53,23 +59,42 @@ async function setDown(ctx, o) {
   await ctx.s.anim(0.08 + Math.sqrt(Math.max(0, y0 - TOP)) * 0.25, (e) => { o.position.y = y0 + (TOP - y0) * e; o.quaternion.slerpQuaternions(q0, qI, e); }, (t) => t * t);
 }
 
-// The knock: every piece above the bottom one tumbles away from Pip (a tower that only leaned came to rest on his face).
-function topple(items) {
-  items.forEach(({ o }, i) => i && physics.impulse(o, { x: 0.7 + i * 0.25, y: 0.8, z: 0.7 + (i % 2) * 0.5 }));
+// The knock: every piece above the bottom one tumbles forward and away from Pip, and what hit it bounces off to the right
+// (left to itself the top piece came down on his face).
+function topple(items, hit) {
+  items.forEach(({ o }, i) => i && physics.body(o)?.setLinvel({ x: 0.7 + i * 0.35, y: 1, z: 0.9 + (i % 2) * 0.6 }, true));
+  physics.body(hit)?.setLinvel({ x: 2.6, y: 1.6, z: 0.4 }, true);
 }
 
-// Put a set of tumbled physics props back where they started (one by one, with a note per piece).
-// each piece arcs back out in front of Pip (never through him) and lands on its home spot
+// Put a set of tumbled physics props back where they started, one by one, with a note per piece. A piece still on the
+// stage arcs back out in front of Pip (never through him); one that fell to the ground shrinks away there and grows
+// again at its place (flying back it went through the friends who stand in front).
 async function rebuild(ctx, items) {
-  for (let i = 0; i < items.length; i++) {
-    const { o, p, q } = items[i];
+  for (const it of items) {
+    const { o } = it;
     physics.remove(o);
+    it.fell = o.position.y < TOP - 0.1;
+    if (it.fell) ctx.s.tween(o.scale, { x: 0.001, y: 0.001, z: 0.001 }, 0.2, Ease.inOut);
+  }
+  await ctx.wait(0.05);
+  for (let i = 0; i < items.length; i++) {
+    const { o, p, q, k, fell } = items[i];
+    if (fell) {
+      if (i === 0) await ctx.wait(0.18);
+      o.position.copy(p); o.quaternion.copy(q); o.scale.setScalar(0.001);
+      sfx.note(i * 2);
+      await ctx.s.anim(0.3, (e) => o.scale.setScalar(k * Math.max(0.001, e)), Ease.out);
+      continue;
+    }
     const p0 = o.position.clone(), q0 = o.quaternion.clone();
     sfx.note(i * 2);
     await ctx.s.anim(0.42, (e, t) => {
-      const up = 1 - (1 - t) ** 2; // (up first, then over: clear of the stage's edge when it fell off)
-      o.position.lerpVectors(p0, p, e); o.position.y = p0.y + (p.y - p0.y) * up + Math.sin(t * Math.PI) * 0.8; o.position.z += Math.sin(e * Math.PI) * 1.1;
-      o.quaternion.slerpQuaternions(q0, q, e); }, Ease.inOut);
+      const up = 1 - (1 - t) ** 2; // (up first, then over)
+      o.position.lerpVectors(p0, p, e);
+      o.position.y = p0.y + (p.y - p0.y) * up + Math.sin(t * Math.PI) * 0.8;
+      o.position.z += Math.sin(e * Math.PI) * 1.1;
+      o.quaternion.slerpQuaternions(q0, q, e);
+    }, Ease.inOut);
   }
   for (const { o } of items) ctx.dyn(o, { shape: 'box', bounce: 0.2 });
 }
@@ -81,7 +106,8 @@ function tower(ctx, x, z, makers, h) {
     const o = mk();
     o.position.set(x + (i % 2 ? 0.04 : -0.04), TOP + h / 2 + i * (h + 0.02), z);
     ctx.props.add(o);
-    items.push({ o, p: o.position.clone(), q: o.quaternion.clone() });
+    o.userData.back = true; // (it comes back: feelings.js leaves it lying)
+    items.push({ o, p: o.position.clone(), q: o.quaternion.clone(), k: o.scale.x });
   });
   return items;
 }
@@ -152,7 +178,7 @@ export const STORIES = {
     physics.toss(ball, V(x, TOP + 1.3, z), { arc: 1.0, time: 0.55, maxT: 0.8, bounce: 0.6, mass: 2 });
     await ctx.wait(0.6);
     sfx.crunch();
-    topple(items);
+    topple(items, ball);
     await ctx.wait(0.25);
     await feel(ctx, 'angry');
     return () => rebuild(ctx, items);
@@ -246,6 +272,7 @@ export const STORIES = {
   // sad: Pip's ball rolls off the table and bounces away
   ballRoll: async (ctx, P) => {
     const ball = makeBall(0.45, [C.blue, C.yellow, C.red]);
+    ball.userData.back = true;
     ball.position.set(P.x + 1.6, TOP + 0.45, P.z + 0.7);
     ctx.props.add(ball);
     await popIn(ctx.s, ball, 1, 0.3, { sound: false });
@@ -277,7 +304,7 @@ export const STORIES = {
     physics.toss(ball, V(x, TOP + 1.9, z), { arc: 1.0, time: 0.55, maxT: 0.8, bounce: 0.6, mass: 2 });
     await ctx.wait(0.6);
     sfx.crunch();
-    topple(items);
+    topple(items, ball);
     await ctx.wait(0.25);
     await feel(ctx, 'angry');
     return () => rebuild(ctx, items);
@@ -447,13 +474,14 @@ export const STORIES = {
   // angry: acorns rain down — one bonks Pip right on the head!
   acorns: async (ctx, P) => {
     const nuts = [];
-    const headY = wpos(ctx.pip.userData.head).y + 0.7;
+    const headY = topOf(ctx.pip, V(P.x, wpos(ctx.pip.userData.head).y + 0.7, P.z + 0.2)) + 0.12; // (on his head, or on his hat)
     sfx.rustle();
     for (let i = 0; i < 6; i++) {
       const a = makeAcorn();
       a.scale.setScalar(0.75); // (at 1.3 an acorn was the size of the sheep's body)
       const bonk = i === 2;
       a.position.set(bonk ? P.x : P.x - 1.6 + i * 0.7, P.y + 4.5 + i * 0.25, P.z + (bonk ? 0.2 : 0.7));
+      a.userData.back = true;
       ctx.props.add(a);
       nuts.push(a);
       if (!bonk) ctx.dyn(a, { shape: 'ball', r: 0.15, bounce: 0.5, mass: 0.5 });
@@ -514,13 +542,12 @@ export const STORIES = {
     ctx.props.add(b);
     // it sits on the front of his head (or hat), at the right, and stays on when he hops
     const head = ctx.pip.userData.head, seat = V(0.5, 0.75, 0.55), to = wpos(head).add(seat);
-    const rc = new T.Raycaster(to.clone().add(V(0, 2, 0)), V(0, -1, 0)), hit = rc.intersectObject(ctx.pip, true).find((h) => h.object.visible && !h.object.userData.outline);
-    if (hit) to.y = hit.point.y + 0.16;
+    to.y = topOf(ctx.pip, to) + 0.16;
     seat.copy(to).sub(wpos(head));
-    const from = b.position.clone(), turn = V(0, 1, 0);
+    const from = b.position.clone(), turn = V(0, 1, 0), now = () => to.copy(seat).applyAxisAngle(turn, ctx.pip.rotation.y).add(wpos(head)); // (where the seat is, as he hops and twirls)
     let sits = false;
-    ctx.offs.push(onFrame(() => { if (sits && b.parent) b.position.copy(seat).applyAxisAngle(turn, ctx.pip.rotation.y).add(wpos(head)); }));
-    await ctx.s.anim(1.1, (e, p) => { b.position.lerpVectors(from, to, e); b.position.y += Math.sin(p * Math.PI * 4) * 0.5 * (1 - p); }, Ease.inOut);
+    ctx.offs.push(onFrame(() => { if (sits && b.parent) b.position.copy(now()); }));
+    await ctx.s.anim(1.1, (e, p) => { b.position.lerpVectors(from, now(), e); b.position.y += Math.sin(p * Math.PI * 4) * 0.5 * (1 - p); }, Ease.inOut);
     sits = true;
     b.userData.flap = 3;
     await feel(ctx, 'happy');
@@ -528,8 +555,7 @@ export const STORIES = {
     return async () => {
       b.userData.flap = 18;
       sits = false;
-      const p0 = b.position.clone();
-      await ctx.s.anim(1.6, (e) => { const a = e * Math.PI * 2; b.position.set(p0.x + Math.sin(a) * 1.3, p0.y + (1 - Math.cos(a)) * 0.25, p0.z + (1 - Math.cos(a)) * 0.35); }, Ease.inOut);
+      await ctx.s.anim(1.6, (e) => { const a = e * Math.PI * 2; b.position.copy(now()).add(V(Math.sin(a) * 1.3, (1 - Math.cos(a)) * 0.25, (1 - Math.cos(a)) * 0.35)); }, Ease.inOut);
       sits = true;
       b.userData.flap = 3;
     };
@@ -548,7 +574,7 @@ export const STORIES = {
     physics.toss(pk, V(x, TOP + 0.9, z), { arc: 0.9, time: 0.55, maxT: 0.8, shape: 'ball', r: 0.52, bounce: 0.35, mass: 3 });
     await ctx.wait(0.6);
     sfx.crunch();
-    topple(items);
+    topple(items, pk);
     await ctx.wait(0.25);
     await feel(ctx, 'angry');
     return () => rebuild(ctx, items);
