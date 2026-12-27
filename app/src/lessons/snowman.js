@@ -223,7 +223,7 @@ export default class SnowmanLesson extends Lesson {
   // the picture, whole, and no shadow falls across his face
   pipBeside(m) {
     if (m === this.men[0]) return;
-    const o = this.pip, a = o.position.clone(), x = m.g.position.x - 1.97, z = -2.2, r0 = o.rotation.y, far = Math.min(1, Math.abs(x - a.x) / 2), S = (k) => k * k * (3 - 2 * k);
+    const o = this.pip, a = o.position.clone(), x = m.g.position.x - (this.level ? 1.78 : 1.97), z = -2.2, r0 = o.rotation.y, far = Math.min(1, Math.abs(x - a.x) / 2), S = (k) => k * k * (3 - 2 * k);
     this.s.anim(0.9 + 0.9 * far, (_, k) => {
       const e = S(k);
       o.position.set(a.x + (x - a.x) * e, 0, a.z + (z - a.z) * e - Math.sin(e * Math.PI) * far);
@@ -464,7 +464,7 @@ export default class SnowmanLesson extends Lesson {
     if (dt) closeIn(H.off, dt, H.tau);
     if (b.grown) this.inHand(b, H.x, H.y, _p, dt); else this.onGround(b, H.x, H.y, _p);
     _p.add(H.off);
-    if (b.grown) { if (_p.y < b.r * SINK) _p.y = b.r * SINK; this.pushOut(b, _p); this.inView(b, _p); } else this.keepIn(b, _p);
+    if (b.grown) { if (_p.y < b.r * SINK) _p.y = b.r * SINK; this.pushOut(b, _p); if (this.inView(b, _w.copy(_p)).distanceTo(_p) > 0.005) { _p.copy(_w); this.over(b, _p); } } else this.keepIn(b, _p);
     const was = _w.copy(b.o.position), d = this.moveBall(b, _p);
     H.gone = (H.gone || 0) + d;
     if (H.moved) this.grow(b, d);        // (her rolling makes it grow, not a tap)
@@ -994,6 +994,7 @@ export default class SnowmanLesson extends Lesson {
       } else if (still && b.seen) {    // it may never lie half out of the picture (a smaller window, a push from its neighbour)
         const q = b.o.position; this.keepIn(b, _p.copy(q)); _p.y = q.y;
         if (_p.distanceTo(q) > 0.01) { _p.lerpVectors(q, _p, 1 - Math.exp(-dt / 0.12)); b.speed = 2; this.moveBall(b, _p); }
+        else { b.speed = 0; this.shove(b); }          // (and never half inside its neighbour)
       }
       if (b.wob > 0) { const k = b.wob; b.wob = Math.max(0, k - dt / 0.8); b.o.quaternion.premultiply(_q.setFromAxisAngle(_z, (Math.sin((1 - b.wob) * 12.56) - Math.sin((1 - k) * 12.56)) * 0.16)); }
     }
