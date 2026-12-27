@@ -24,7 +24,7 @@ export const EXTRA = Object.entries(TAKES).flatMap(([id, n]) => Array.from({ len
 // corner is against the rest of the game (a full song sits near the voice; one note is softer than a spoken word).
 export const REACH = 4;            // the limiter's curve covers peaks up to this
 export const MIX = 2.1 / REACH;      // the band into the limiter (music.js turns this down while a line is spoken)
-export const LEVEL = [0.92, 1.3, 1, 1.15], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.2, 0.2, 0.14, 0.22];
+export const LEVEL = [0.92, 1.3, 1, 1.07], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.2, 0.2, 0.14, 0.22];
 export const BEAT_LEVEL = 0.8, OUT = 1.25, MAX_VOICES = 16; // OUT: after the limiter; full volume then just reaches full scale
 
 // How one touch sounds. i: instrument, m: the sound, v: strength 0..1, rnd: a 0..1 random source, n: how many times
@@ -92,11 +92,13 @@ export function envelope(x) { const n = Math.ceil(x.length / 2048), e = new Floa
 // How much is sounding at time t (the voices' strengths added as power), and how much a new touch gives way to it.
 // A band that is already loud leaves less room, so a note that joins a crowd comes in a little softer, the way
 // players blend. It is decided once, when the note starts: nothing already sounding is turned down, so nothing pumps.
-export function loudNow(voices, t, sr) { let e = 0; for (const q of voices) { const age = t - q.t0; if (age < 0 || !q.env) continue; const l = q.lv * (q.env[Math.min(q.env.length - 1, Math.floor((age * sr) / 2048))] || 0); e += l * l; } return Math.sqrt(e); }
+// (a voice that has been let go, a damped piano key or a string plucked again, counts for what is left of it: q.off, q.tau)
+const level = (q, t, sr) => q.lv * (q.env[Math.min(q.env.length - 1, Math.floor(((t - q.t0) * sr) / 2048))] || 0) * (t > q.off ? Math.exp(-(t - q.off) / q.tau) : 1);
+export function loudNow(voices, t, sr) { let e = 0; for (const q of voices) { if (t < q.t0 || !q.env) continue; const l = level(q, t, sr); e += l * l; } return Math.sqrt(e); }
 export const blend = (load) => 1 / (1 + 5 * Math.max(0, load - 0.1));
 export function quietest(voices, t, sr) {
   let best = null, low = Infinity;
-  for (const q of voices) { const age = t - q.t0; if (age < 0.05 || !q.env) continue; const l = q.lv * (q.env[Math.min(q.env.length - 1, Math.floor((age * sr) / 2048))] || 0); if (l < low) { low = l; best = q; } }
+  for (const q of voices) { if (t - q.t0 < 0.05 || !q.env) continue; const l = level(q, t, sr); if (l < low) { low = l; best = q; } }
   return best || voices.values().next().value || null; // (all brand new: then the oldest)
 }
 
@@ -155,7 +157,7 @@ export class Band {
     if (i === PIANO && hold) this.release(q, t + hold);
     return q;
   }
-  end(q, t, tau) { try { q.g.gain.setTargetAtTime(0, t, tau); q.s.stop(t + tau * 9); } catch (e) { /* already over */ } }
+  end(q, t, tau) { if (!(q.off <= t)) { q.off = t; q.tau = tau; } try { q.g.gain.setTargetAtTime(0, t, tau); q.s.stop(t + tau * 9); } catch (e) { /* already over */ } }
   // a piano key comes up: the felt settles on the strings (a quick poke still sings for a moment)
   release(q, t) { this.end(q, t + 0.16, 0.11); if (q.f) { try { q.f.frequency.setTargetAtTime(500, t + 0.14, 0.09); } catch (e) { /* */ } } } // the felt takes the brightness first
   tick(id, v, when) {
