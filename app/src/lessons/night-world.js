@@ -127,7 +127,7 @@ export function makeWorld(root, level) {
     .map(([x, z, s], i) => ({ x, z, s, y: height(x, z) - 0.3 * s, ry: i * 1.9 }));
   for (const [layer, tint] of [['prop_scene_pine', 0x9fc0d8], ['snow', 0xf2f5ff]]) { const p = scInstances('prop_scene_pine', layer, pines, { tint, ink: layer === 'snow' ? 0 : 0.03 }); if (p) g.add(p); }
   const steps = propModel('prop_night_steps');
-  if (steps) { steps.position.set(0, 0, edge(0) + 0.72); night(steps); g.add(steps); }
+  if (steps) { steps.position.set(0, 0, edge(0) + 0.95); night(steps); g.add(steps); }
   const moon = makeMoon(level === 1 ? -17 : 17, 14.5, -50, 0.62); g.add(moon);
   let aur = null; if (level === 2) { aur = aurora(); g.add(aur); }
   // a few slow flakes; they brighten as they cross the beam (the shaft is drawn over them)

@@ -66,7 +66,7 @@ export default class NightLesson extends Lesson {
       // its owner's face on a little board beside the door
       // (Level 1 has one home glowing and needs no boards)
       const sign = this.level > 0 && propModel('prop_night_sign_' + who, { size: 0.95 });
-      if (sign) { night(sign); const q = g.localToWorld(V(i === 0 ? 1.55 : -1.55, 0, 1.35)); q.y = y + ground(q.x, q.z) * (y ? 0 : 1); sign.position.copy(q); sign.rotation.y = ry; this.root.add(sign); h.sign = sign; }
+      if (sign) { night(sign); sign.traverse((o) => { o.castShadow = false; }); const q = g.localToWorld(V(i === 0 ? 1.55 : -1.55, 0, 1.35)); q.y = y + ground(q.x, q.z) * (y ? 0 : 1); sign.position.copy(q); sign.rotation.y = ry; this.root.add(sign); h.sign = sign; }
       h.pool = this.light.pool({ p: g.localToWorld(V(0, who === 'owl' ? 1.6 : 1.0, who === 'seal' ? 0.2 : 0.7)), r: 1.9, col: 0xffb868 });
       h.hearth = glow(0xff9d4a, who === 'owl' ? 1.9 : 2.3, 0); h.hearth.position.copy(g.localToWorld(V(0, who === 'owl' ? 1.35 : who === 'seal' ? 1.0 : 0.75, who === 'seal' ? -0.75 : -0.3))); this.root.add(h.hearth);
       this.homes.push(h);
@@ -90,7 +90,7 @@ export default class NightLesson extends Lesson {
     const R = this.plan.rounds[r], pts = [];
     for (const [, s] of R.who) { const S = SPOTS[s]; pts.push(V(S.x - 0.9, 0, 3.15), V(S.x + 0.9, 0, 3.15), V(S.x, 1.75, S.z - 0.4)); }
     const box = (h) => { const [w, t] = HOME[h.who]; pts.push(V(h.x - w, h.y, h.z + 1.3), V(h.x + w, h.y, h.z + 1.3), V(h.x - w * 0.8, h.y + t, h.z), V(h.x + w * 0.8, h.y + t, h.z)); };
-    for (const h of this.homes) if (this.level === 2 || this.asked(R).includes(h.who)) box(h);
+    for (const h of this.homes) if (this.level === 2 || h.busy || this.asked(R).includes(h.who)) box(h);   // (her own work is never half off the picture)
     if (this.pond) { const q = this.pond.at; pts.push(V(q.x + 1.9, 0, q.z + 1.6), V(q.x - 1.9, 1.7, q.z)); }
     return frame(pts);
   }
@@ -128,12 +128,14 @@ export default class NightLesson extends Lesson {
     return new Promise((res) => this.s.anim(dur, (_, p) => { if (f.tok === tok) fn(p); }).then(() => { if (f.tok === tok) res(); }));
   }
   // a hop (or n little ones) to a place
-  hopTo(f, to, { dur = 0.5, up = 0.7, n = 1, turn = 0 } = {}) {
+  hopTo(f, to, { dur = 0.5, up = 0.7, n = 1, turn = 0, fwd = 0 } = {}) {
     const a = f.g.position.clone(), r0 = f.g.rotation.y;
     const dest = typeof to === 'function' ? to : () => to;
     return this.move(f, dur, (p) => {
       const b = dest(), q = p * n, i = Math.min(n - 1, Math.floor(q)), e = io(q - i), k = (i + e) / n;
       f.g.position.lerpVectors(a, b, k); f.g.position.y += 4 * (q - i) * (1 - q + i) * up;
+      // (a longer way round, in front of the drifts and the boards)
+      if (fwd) { const o = f.g.position; o.z += fwd * Math.sin(k * Math.PI); o.y = Math.max(o.y, ground(o.x, o.z) + 0.02); }
       f.g.rotation.y = r0 + (turn - r0) * Math.min(1, p * 3) * Math.min(1, (1 - p) * 5) ; if (p === 1) f.g.rotation.y = 0;
     });
   }
@@ -239,8 +241,10 @@ export default class NightLesson extends Lesson {
     const H = this.hold, F = this.finger, k = io(Math.min(1, H.t / 0.22)), z = H.z + (CARRY_Z - H.z) * k;
     const p = screenToPlaneZ(F.x + H.ox, F.y + H.oy, z);
     if (!p) return;
-    const lift = 0.06 * k;
-    H.f.g.position.set(p.x, Math.max(ground(p.x, z) + lift, p.y - MID), z);
+    const low = ground(p.x, z) + 0.06 * k;
+    H.f.g.position.set(p.x, Math.max(low, p.y - MID), z);
+    // picked up off the snow: whatever the snow took of the distance is given back, so it rises with her finger at once
+    if (H.t < 0.3 && p.y - MID < low) H.oy = project(_a.set(p.x, low + MID, z)).y - F.y;
     const place = this.placeAt(F.x, F.y, H.f);
     for (const h of this.homes) h.near = h === place ? 1 : 0;
     if (this.pond) this.pond.near = place === this.pond ? 1 : 0;
@@ -322,7 +326,7 @@ export default class NightLesson extends Lesson {
     setFace(f.g.userData.face, 'joy'); if (f.kind === 'owl') nsfx.hoot(); else sfx.squeak();
     const j = this.pond.join(f), dir = Math.sign(this.pond.at.x - f.g.position.x);
     if (f.pool) { const P = f.pool; this.s.wait(1.2).then(() => { P.want = 0; if (f.pool === P) f.pool = null; }); }
-    await this.hopTo(f, () => this.pond.spot(j), { dur: 1.15, up: 0.55, n: 2, turn: dir * 1.2 });
+    await this.hopTo(f, () => this.pond.spot(j), { dur: 1.5, up: 0.5, n: 3, turn: dir * 1.2, fwd: Math.max(0.5, 2.7 - (f.g.position.z + this.pond.at.z) / 2) });
     this.pond.start(j); setFace(f.g.userData.face, 'happy');
     sfx.step(this.pond.list.length - 1, 4, { soft: true });
   }
