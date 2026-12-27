@@ -70,13 +70,13 @@ def snooze():
     SKULL = U(0.14, ell((0, HY + 0.02, HZ), (0.43, 0.37, 0.39)), both(ell((0.2, HY - 0.12, HZ + 0.03), (0.25, 0.22, 0.25))))
     HEAD = floor_flat(U(0.1, SKULL, ell((0, HY - 0.13, HZ + 0.33), (0.21, 0.125, 0.14))), y=0.03, k=0.08)
     nost = both_p(spot((0.075, HY - 0.065, HZ + 0.455), (0.021, 0.017, 0.04)))
-    c.part('head', HEAD, bones='body', voxel=0.03, tris=620, paints=[
+    c.part('head', HEAD, bones='body', voxel=0.03, tris=380, paints=[
         (CREAM, solid(ell((0, HY - 0.2, HZ + 0.36), (0.25, 0.15, 0.22)))),
         (CHEEK, both_p(spot((0.285, HY - 0.085, HZ + 0.33), (0.062, 0.042, 0.12))), 0.03), (DEEP, nost, 0.02)])
     TAIL = [(0.12, 0.24, -0.5), (0.44, 0.17, -0.46), (0.6, 0.12, -0.16), (0.58, 0.085, 0.14), (0.5, 0.065, 0.33)]
     BODY = floor_flat(U(0.12, ell((0.04, 0.27, -0.36), (0.38, 0.27, 0.36)), tube(TAIL, [0.18, 0.14, 0.1, 0.07, 0.045])), y=0.012, k=0.08)
-    c.part('body', BODY, bones='body', voxel=0.034, tris=420, ao=[(HEAD, 0.12, 0.35)])
-    c.part('paw', floor_flat(U(0.03, ell((0.25, 0.06, 0.42), (0.085, 0.06, 0.12)), ell((0.24, 0.05, 0.52), (0.07, 0.048, 0.05))), y=0.006, k=0.03), bones='body', mirror=True, voxel=0.022, tris=90)
+    c.part('body', BODY, bones='body', voxel=0.034, tris=240, ao=[(HEAD, 0.12, 0.35)])
+    c.part('paw', floor_flat(U(0.03, ell((0.25, 0.06, 0.42), (0.085, 0.06, 0.12)), ell((0.24, 0.05, 0.52), (0.07, 0.048, 0.05))), y=0.006, k=0.03), bones='body', mirror=True, voxel=0.022, tris=64)
     HC = (0, HY + 0.03, HZ - 0.015)
     B = rot((-9, 0, -11))
     ST = Frame(HC, B @ arr([0, 1, 0]), B @ arr([0, 0, 1]))
@@ -85,7 +85,7 @@ def snooze():
     HAT = sub(0.006, sub(0.012, OUT, INN), lambda P: P[:, 1] - 0.185 - ZZ(P))
     sp = [(math.radians(a), y, r) for a, y, r in ((20, 0.33, 0.05), (-38, 0.38, 0.042), (75, 0.36, 0.055), (175, 0.38, 0.055), (-95, 0.37, 0.05), (-12, 0.49, 0.045))]
     seat = [(arr((math.sin(a) * math.sqrt(1 - ((y - 0.02) / 0.545) ** 2) * 0.488, y, math.cos(a) * math.sqrt(1 - ((y - 0.02) / 0.545) ** 2) * 0.452)), r) for a, y, r in sp]
-    c.part('hat', ST.f(HAT), bones='body', voxel=0.02, tris=520, base=SHELL, paints=[(SPECK, ST.p(spots(*seat)), 0.04)])
+    c.part('hat', ST.f(HAT), bones='body', voxel=0.024, tris=300, base=SHELL, paints=[(SPECK, ST.p(spots(*seat)), 0.04)])
     # shut eyes and a small smile, laid on the head as dark strips
     def strip(pts, w):
         P = catmull([(x, y, 0) for x, y in pts], 10)[0]

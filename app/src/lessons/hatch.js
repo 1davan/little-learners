@@ -54,8 +54,7 @@ export default class HatchLesson extends Lesson {
     mum.position.set(this.mumX, this.top, this.bankZ + 0.1); mum.rotation.y = -0.42;
     this.root.add(this.bank, this.sign, mum);
 
-    // babies, one of each colour, ready before they are needed
-    this.live = COLS.map((c) => { const b = makeBaby(c.baby, c.egg); b.scale.setScalar(this.babyS); b.userData.baseScale = this.babyS; b.visible = false; this.root.add(b); return b; });
+    this.live = []; // every baby that has hatched
     this.chips = makeChips(); this.root.add(this.chips);
 
     if (big) {
@@ -100,7 +99,7 @@ export default class HatchLesson extends Lesson {
     this.top = TURF * this.bankS;
     this.mumX = this.level ? 2.75 : 3.55;
     const tv = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), th = tv * camera.aspect, L = this.level;
-    this.shot = [{ x: 0, y: 1.5, h: 4.5, w: 4.2, tilt: 0.2 }, { x: 0.08, y: 1.42, h: 4.35, w: 6.35, tilt: 0.3 }, { x: 0, y: 1.42, h: 4.35, w: 6.6, tilt: 0.33 }][L];
+    this.shot = [{ x: 0, y: 1.5, h: 4.5, w: 4.2, tilt: 0.2 }, { x: 0.08, y: 1.42, h: 4.35, w: 6.6, tilt: 0.3 }, { x: 0, y: 1.42, h: 4.35, w: 6.6, tilt: 0.33 }][L];
     this.dist = Math.max(this.shot.h / 2 / tv, this.shot.w / 2 / th);
     this.bankZ = -Math.max(3.95, 5.35 / th - this.dist * Math.cos(this.shot.tilt) + 0.75);
   }
@@ -109,7 +108,7 @@ export default class HatchLesson extends Lesson {
     const tv = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), th = tv * camera.aspect;
     const at = (x, y, z, h, w, tilt) => { const d = Math.max(h / 2 / tv, w / 2 / th); return { pos: V(x, y + d * Math.sin(tilt), z + d * Math.cos(tilt)), look: V(x, y, z) }; };
     const lift = (h, w) => Math.max(0, w / 2 / th * tv - h / 2) * 0.85; // (a squarer window shows more sky, not more ground)
-    if (name === 'end') return this.level === 0 ? at(2.4, this.top + 1.12 + lift(3.9, 6.6), this.bankZ + 0.6, 3.9, 6.6, 0.1) : at(1.5, this.top + 1.3 + lift(4.4, 8.3), this.bankZ + 0.6, 4.4, 8.3, 0.16);
+    if (name === 'end') return this.level === 0 ? at(2.4, this.top + 1.12 + lift(3.9, 6.6), this.bankZ + 0.6, 3.9, 6.6, 0.1) : at(1.42, this.top + 1.3 + lift(4.4, 8.9), this.bankZ + 0.6, 4.4, 8.9, 0.16);
     const s = this.shot;
     return at(s.x, s.y, 0, s.h, s.w, s.tilt);
   }
@@ -164,11 +163,13 @@ export default class HatchLesson extends Lesson {
   fill(nest, n, now = false) {
     nest.slots = dice(n).map(([a, b]) => [a * 0.49, b * 0.48 + 0.02]);
     const side = Math.sign(nest.x);
-    nest.slots.forEach((_, i) => {
+    // (they come in one behind the other, the far places first, so no egg rolls through another)
+    const order = nest.slots.map((p, i) => i).sort((a, b) => side * (nest.slots[a][0] - nest.slots[b][0]) || a - b);
+    order.forEach((i, k) => {
       const e = this.newEgg(this.ci++);
       e.g.rotation.y = i * 1.4;
-      if (!now) this.setEgg(e, V(side * (6.4 + i * 0.25), 0.02, nest.z + 0.5 - i * 0.25));
-      this.toNest(e, nest, i, now ? null : { h: 0.9, dur: 0.78, turns: -2 * -1, delay: i * 0.07 });
+      if (!now) this.setEgg(e, V(side * (6.2 + k * 0.8), 0.02, nest.z + 0.4 + nest.slots[i][1] * 0.5));
+      this.toNest(e, nest, i, now ? null : { h: 0.9, dur: 0.85, turns: 2 });
     });
   }
   // Level 2: the nest gets as many straw cups as Mummy asks for
@@ -209,11 +210,11 @@ export default class HatchLesson extends Lesson {
   }
   restock() {
     let k = 0;
-    for (const s of this.spots) if (!s.egg) {
+    for (const s of [...this.spots].sort((a, b) => a.p.x - b.p.x)) if (!s.egg) {
       const e = this.newEgg(this.ci++);
       e.g.rotation.y = this.ci * 1.3; e.spot = s; s.egg = e; e.state = 'basket';
-      this.setEgg(e, V(6.4 + k * 0.3, 0.02, 0.9 - k * 0.2));
-      this.fly(e, s.p, { h: 1.0, dur: 0.75, turns: 2, delay: 0.05 + 0.08 * k++ });
+      this.setEgg(e, V(6.2 + k * 0.8, 0.02, s.p.z + 0.2));
+      this.fly(e, s.p, { h: 1.0, dur: 0.8, turns: 2 }); k++;
     }
   }
   egg() { return this.nests[0].eggs.find((e) => e.state === 'nest'); }
@@ -395,7 +396,7 @@ export default class HatchLesson extends Lesson {
     const n = e.nest, last = this.level === 0 || n.eggs.filter((q) => q.state === 'nest').length === 1, i = this.family.length;
     e.state = 'open'; e.u.crack(3); hsfx.crack(3);
     const count = this.level === 0 ? this.ask : ++this.done;
-    const baby = this.live[e.ci], S = this.babyS, f = baby.userData.face, home = e.g.position.clone();
+    const baby = this.newBaby(e.ci), S = this.babyS, f = baby.userData.face, home = e.g.position.clone();
     this.family.push({ ci: e.ci, i, baby, snooze: null, spot: this.level === 0 ? this.row[this.ask - 1].clone() : this.beds[i].clone(), awake: true });
     const me = this.family[i];
     let go; const next = new Promise((r) => { go = r; });
@@ -418,25 +419,29 @@ export default class HatchLesson extends Lesson {
       if (pose) { pose.up = 1.1 * Math.sin(p * Math.PI * 0.8); pose.hx = -0.12 * Math.sin(p * Math.PI); }
     }).then(() => { baby.scale.setScalar(S); if (pose) pose.hx = 0; if (f) setFace(f, 'joy'); });
     this.mumJoy();
-    await this.wait(this.level === 0 ? 0.7 : 0.55);
+    await this.wait(this.level === 0 ? 0.62 : 0.55);
     // up onto the bank, and one more egg rolls down
-    if (last) this.s.wait(this.level === 0 ? 0.46 : 0.12).then(() => { if (this.level === 0) this.nextEgg(); go(); });
+    if (last) this.s.wait(this.level === 0 ? 0.62 : 0.12).then(() => { if (this.level === 0) this.nextEgg(); go(); });
     if (this.level === 0 && this.ask === 5) this.s.wait(0.6).then(go);
     this.sink(e);
-    await this.leap(baby, me.spot, { h: 1.15 * (this.level ? 0.9 : 1), dur: 0.72, spin: me.spot.x < home.x ? -1 : 1 });
+    await this.leap(baby, me.spot, { h: this.level ? 1.0 + 0.28 * (i % 2) : 1.6, dur: 0.72, spin: me.spot.x < home.x ? -1 : 1 });
     baby.userData.poking = false;
     if (pose) Object.assign(pose, newPose());
     if (this.level) this.sleep(me); else { if (f) setFace(f, 'happy'); this.quirk(baby, i); }
   }
+  newBaby(ci) {
+    const b = makeBaby(COLS[ci].baby, COLS[ci].egg);
+    b.scale.setScalar(this.babyS); b.userData.baseScale = this.babyS; b.userData.ci = ci; b.visible = false;
+    this.root.add(b); this.live.push(b);
+    return b;
+  }
   count(n) {
-    const S = this.sign.userData.S;
     if (this.level === 0) { this.turnCard(n, n); this.say(n === 1 ? 'One!' : `One more... ${num[n]}!`, { voice: false }); }
     else { this.say(`${NUM[n]}!`, { voice: false }); sfx.step(n - 1, this.ask, { soft: true, vol: 0.13 }); }
-    void S;
   }
   nextEgg() {
     const e = this.wait5[this.ask];
-    if (e) this.toNest(e, this.nests[0], 0, { h: 0.62, dur: 0.66, turns: 1 });
+    if (e) this.toNest(e, this.nests[0], 0, { h: 0.4, dur: 0.66, turns: 1 });
   }
   // the empty shell crumbles down into the straw
   async sink(e) {
@@ -449,10 +454,11 @@ export default class HatchLesson extends Lesson {
   // A jump with weight: gathers, springs, twirls once in the air, sinks into the landing.
   async leap(b, to, { h = 1, dur = 0.7, spin = 0, land = true } = {}) {
     this.s.anim(0.3, (k) => this.tuck(b, mix(b.userData.bones && b.userData.bones.legL ? b.userData.bones.legL.scale.x : 1, 1, k))).then(() => this.tuck(b, 1));
+    to = to.clone();
     const S = this.babyS, from = b.position.clone(), r0 = b.rotation.y, r1 = r0 + spin * Math.PI * 2, pose = b.userData.pose;
     const sq = (k) => b.scale.set(S / Math.sqrt(k), S * k, S / Math.sqrt(k));
     await this.s.anim(0.13, (k) => { sq(1 - 0.16 * k); if (pose) pose.up = -0.2 * k; }, Ease.inOut);
-    hsfx.peep(this.live.indexOf(b), 'soft');
+    hsfx.peep(b.userData.ci, 'soft');
     await this.s.anim(dur, (_, p) => {
       b.position.lerpVectors(from, to, p); b.position.y += 4 * p * (1 - p) * h;
       b.rotation.y = mix(r0, r1, Ease.inOut(p));
@@ -520,7 +526,6 @@ export default class HatchLesson extends Lesson {
   async wake(me) {
     const b = me.baby, S = this.babyS, u = b.userData;
     if (me.awake) return;
-    if (b.visible) { me.flop = 0.12; hsfx.peep(me.ci, 'soft'); return; } // (its twin is hatching: it just stirs)
     me.awake = true; me.flop = -1;
     hsfx.peep(me.ci);
     const pf = me.snooze.userData.puff;
@@ -556,16 +561,14 @@ export default class HatchLesson extends Lesson {
     p.x = x; p.y = y; p.t = performance.now();
     this.place(p);
   }
-  // exactly under her finger, on an upright plane that eases in front of both rims as the egg comes up
+  // exactly under her finger, on an upright plane just in front of all the other eggs
   place(p) {
     const e = p.drag;
-    e.g.position.z = mix(p.z0, 0.62, p.lift);
+    e.g.position.z = mix(p.z0, 1.25, p.lift);
     const at = screenToPlaneZ(p.x, p.y, e.g.position.z);
     if (!at) return;
-    const k = 1 - p.lift;
     e.g.position.x = at.x + p.off.x; e.g.position.y = Math.max(mix(p.from.y, 0.5, p.lift), at.y + p.off.y);
     e.vz -= clamp((p.x - p.lx) / minSide(), -0.05, 0.05) * 26; p.lx = p.x; // it swings a little behind the finger
-    void k;
     const s = this.overNest(e);
     this.cups.forEach((c, i) => c.userData.lit(s === i ? 1 : 0));
   }
@@ -593,7 +596,7 @@ export default class HatchLesson extends Lesson {
   putIn(e, i) {
     if (e.spot) e.spot.egg = null;
     const d = e.g.position.distanceTo(this.slotPos(this.nest, i));
-    this.toNest(e, this.nest, i, { h: d > 1.6 ? 1.0 : 0.12, dur: clamp(0.16 + d * 0.17, 0.2, 0.62), turns: d > 1.6 ? -1 * -1 : 0 });
+    this.toNest(e, this.nest, i, { h: d > 1.6 ? 1.0 : 0.12, dur: clamp(0.16 + d * 0.17, 0.2, 0.62), turns: d > 1.6 ? 1 : 0 });
     const n = this.nest.eggs.length;
     this.turnCard(this.ask, n);
     this.say(`${NUM[n]}!`, { voice: false }); sfx.step(n - 1, this.ask, { soft: true, vol: 0.13 });
@@ -611,7 +614,7 @@ export default class HatchLesson extends Lesson {
     e.state = 'basket'; this.cur.wrong++;
     for (const q of this.nestEggs()) q.vz += 1.3;
     sfx.nope();
-    const rim = V(this.nest.x + 0.75, 0.55, this.nest.z + 0.55);
+    const rim = V(this.nest.x + 1.12, 0.62, this.nest.z + 0.85);
     if (!(await this.fly(e, rim, { h: 0.05, dur: 0.16, turns: 0 }))) return;
     this.fly(e, e.spot.p, { h: 0.55, dur: 0.75, turns: 1 });
     this.prompt();
@@ -656,7 +659,7 @@ export default class HatchLesson extends Lesson {
   update(dt, t) {
     const now = performance.now();
     for (const p of this.ptrs.values()) {
-      if (p.drag) { if (p.lift < 1) { p.lift = Math.min(1, p.lift + dt * 9); if (p.moved) this.place(p); else p.drag.g.position.y = p.from.y + 0.1 * p.lift; } this.idle = 0; }
+      if (p.drag) { if (p.lift < 1) { p.lift = Math.min(1, p.lift + dt * 11); if (p.moved) this.place(p); else p.drag.g.position.y = p.from.y + 0.1 * p.lift; } this.idle = 0; }
       else if (p.egg && p.egg.state === 'nest' && now - p.t > 220) { this.idle = 0; p.egg.touchT = now; this.warm(p.egg, dt * 0.16); this.print(p.egg, p.x, p.y); } // a still, warm hand
     }
     for (const e of this.eggs) this.eggLife(e, dt, t, now);

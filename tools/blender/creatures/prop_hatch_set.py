@@ -65,9 +65,9 @@ p.paint_fn(lambda q, n: n.y < -0.2, G3)
 # ferns tucked against its feet
 p.layer('sprout', base=G1).soft()
 for x, z, s in ((-5.2, 1.25, 0.8), (3.75, 1.85, 0.66), (5.3, 1.15, 0.85)):
-    for i in range(6):
-        az = 0.35 + i * 0.5 + 0.1 * math.sin(i * 3)
-        p.frond((x, 0, z), az, 0.95 * s, rise=0.55 * s, droop=0.55 * s, w=0.19 * s, lobes=5, thick=0.03)
+    for i in range(5):
+        az = 0.4 + i * 0.6 + 0.1 * math.sin(i * 3)
+        p.frond((x, 0, z), az, 0.95 * s, rise=0.55 * s, droop=0.55 * s, w=0.2 * s, lobes=3, thick=0.03)
 p.paint_fn(lambda q, n: n.y < 0, G3)
 
 # ---- the number card ----

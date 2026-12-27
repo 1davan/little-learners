@@ -125,14 +125,14 @@ export const TURF = 1.06; // the top of the grass on the bank, before it is scal
 export function makeBank(level) {
   const g = new T.Group(), turf = [0x9fd06a, 0xbcc868, 0x5c97a0][level], fern = [0x6cb557, 0x9cb84e, 0x4f9a88][level], earth = [0xffffff, 0xfff0dc, 0xaab4d8][level];
   add(g, SET, undefined, { tint: earth, ink: 0.02 }, false); add(g, SET, 'stones', { tint: earth, ink: 0.016 }, false);
-  add(g, SET, 'turf', { tint: turf, ink: 0.02 }, false); add(g, SET, 'sprout', { tint: fern, ink: 0.014 }, false);
+  add(g, SET, 'turf', { tint: turf, ink: 0.02 }, false); add(g, SET, 'sprout', { tint: fern, ink: 0 }, false);
   return g;
 }
 export function makeNest() { const g = new T.Group(); add(g, 'prop_hatch_nest', undefined, { ink: 0.018 }); return g; }
 export function makeBasket() { const g = new T.Group(); add(g, SET, 'basket', { ink: 0.017 }); add(g, SET, 'bed', { ink: 0 }, false); return g; }
 // a straw cup on its own material, so it can glow when an egg comes near
 export function makeCup() {
-  const g = new T.Group(), m = scMesh(SET, 'cup', { ink: 0.012 });
+  const g = new T.Group(), m = scMesh(SET, 'cup', { ink: 0 });
   if (m) { m.material = toonUnique(0xffffff, { vertexColors: true }); g.add(m); }
   g.userData.lit = (k) => { if (m) { m.material.emissive.setRGB(0.5 * k, 0.36 * k, 0.08 * k); } };
   return g;
