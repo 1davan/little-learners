@@ -400,6 +400,7 @@ export default class DigLesson extends Lesson {
       await this.s.anim(0.24, (e) => o.position.lerpVectors(over, to, e), Ease.in);
       if (this.dead) return;
       dsfx.drop(); this.nudgeBucket();
+      o.traverse((m) => { m.castShadow = false; }); // (up there its shadow would only fall behind the bucket)
     }
     th.state = 'placed';
     for (const t of this.things) if (t.state === 'free') t.choices = this.placesFor(t);

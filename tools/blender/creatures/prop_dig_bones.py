@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from dinokit import *
 
 BONE, BONE_D, SOCKET, LINE, BLUSH = 0xfff4de, 0xd8b488, 0xdcb890, 0x85604a, 0xffc4ae
-PLATE, PLATE_D, BRASS, BRASS_D = 0xfbb39a, 0xc9644f, 0xc08a4e, 0x9a6a3c
+PLATE, PLATE_D, RIM, BRASS, BRASS_D = 0xf59c7e, 0xcf6d57, 0xffdcc0, 0xc08a4e, 0x9a6a3c
 here = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -208,14 +208,13 @@ for nm, ids in (('platesF', (0, 1)), ('platesM', (2, 3, 4)), ('platesB', (5, 6))
         out = arr((lean, 1, 0.1 if z > -0.1 else -0.04 if z > -0.5 else -0.22)); out /= np.linalg.norm(out)
         w = h * 0.45 - 0.012
         lf = Leaf([p - out * h * 0.12, p + out * h * 0.22, p + out * h * 0.6, p + out * (h * 0.98 - 0.015)], [w * 0.6, w, w * 0.86, w * 0.3], [0.05, 0.046, 0.04, 0.034], face=(s * 0.89, 0.0, 0.45))
-        def veins(P, N, l=lf, h=h):      # a rib up the middle and two pairs that branch off it, like a leaf
+        def panel(P, N, l=lf):      # a coral middle in a pale rim, and one strong rib up it
             x, _, t, _, w, _ = l.local(P)
-            x = np.abs(x)
-            d = x - 0.021 * (1.25 - t)
-            for t0 in (0.2, 0.46):
-                d = np.minimum(d, np.maximum(np.abs(t * h - t0 * h - x * 0.75) * 0.8 - 0.014, np.maximum(x - w * 0.66, 0.1 - t)))
-            return np.maximum(d, t - 0.88)
-        add('stego_' + nm, 'p%d' % i, lf, int(200 + 420 * h), 0.022, base=PLATE, paints=[(PLATE_D, veins, 0.045)])
+            return (np.abs(x) / w - 0.74 * np.maximum(np.sin(math.pi * np.clip((t - 0.02) / 0.88, 0, 1)), 0) ** 0.45) * w
+        def rib(P, N, l=lf, h=h):
+            x, _, t, _, _, _ = l.local(P)
+            return np.maximum(np.abs(x) - (0.014 + 0.022 * h) * (1.12 - t), t - 0.7)
+        add('stego_' + nm, 'p%d' % i, lf, int(200 + 420 * h), 0.022, base=RIM, paints=[(PLATE, panel, 0.05), (PLATE_D, rib, 0.04)])
     e0, e1 = arr(seats[0]), arr(seats[-1]); d = (e1 - e0) / np.linalg.norm(e1 - e0)
     add('stego_' + nm, 'ridge', tube([tuple(e0 - d * 0.1)] + seats + [tuple(e1 + d * 0.08)], [0.05] * (len(seats) + 2)), 360, 0.024)
 rod('stego', [(0, HY, HZ - 0.1), (0, 1.04, 0.42), (0, 1.31, -0.18), (0, 1.36, -0.5), (0, 1.06, -1.12), (0.02, 0.74, -1.36), (0.12, 0.58, -1.7)],
