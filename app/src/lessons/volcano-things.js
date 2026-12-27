@@ -113,7 +113,7 @@ export function makeHearts(n = 9) {
 // (whole inside the picture from 4:3 to wide. In Levels 2 and 3 they are a small bed at his feet, clear
 // of the way his friend walks and of the cup, and much smaller than the things she can pick up)
 const RING = [[-0.15, 2.85], [-2.0, 2.95], [1.05, -1.0], [-1.08, 3.0], [2.0, -1.25], [-3.9, -1.1], [2.95, -1.05], [0.8, 2.25], [1.67, -2.2], [-2.85, 2.6], [4.05, -1.3], [2.73, -2.2], [-4.45, -1.9], [3.8, -2.2], [-3.65, 0.75]];
-const SHARED = [[-0.5, 3.0], [0.05, 3.02], [-0.22, 2.74], [0.6, 2.98], [0.33, 2.7], [0.88, 2.72], [-0.95, 3.02], [-0.72, 2.74]];
+const SHARED = [[-0.5, 3.08], [0.05, 3.08], [-0.22, 2.9], [0.6, 3.06], [0.33, 2.88], [0.88, 2.86], [-0.98, 3.08], [-0.74, 2.9]];
 const PETAL = [0xff9fb8, 0xffd66b, 0xffffff, 0xc9a5f2, 0xffb48a, 0x9fd8f5];
 export function makeBlooms(all = true) {
   const SPOTS = all ? RING : SHARED, n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));

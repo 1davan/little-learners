@@ -21,8 +21,8 @@ import { vsfx } from './volcano-sound.js';
 const HIM = -1.35;                                  // he sits a little left, so the bubble has the right side to itself
 const CAM = { pos: new T.Vector3(0, 2.9, 8.8), look: new T.Vector3(0, 1.75, 0) }, BACK = 0.75;      // (BACK: how much further off on a nearly square screen)
 const CARRY = 1.95;                                 // things in her hand move on this plane, just in front of his tummy
-const SIDE = -0.78, SNUG = 2.26, PATH = 2.18, ROOM = 2.6, FRIEND = 0.82;      // his friend: which side (angle from the front), how close he sits, how close he walks past, how far off while the blanket goes round, his size there
-const CUP = [-0.4, 2.9], CUPK = 0.72;              // where the empty cup stays (x from him, z), and how big: outside the way his friend walks
+const SIDE = -0.78, SNUG = 2.26, PATH = 2.08, ROOM = 2.6, FRIEND = 0.84;      // his friend: which side (angle from the front), how close he sits, how close he walks past, how far off while the blanket goes round, his size there
+const CUP = [-0.4, 2.98], CUPK = 0.68;              // where the empty cup stays (x from him, z), and how big: outside the way his friend walks
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -316,7 +316,7 @@ export default class VolcanoLesson extends Lesson {
     this.things = list.map((kind, i) => {
       const fly = FLIES[kind], j = (fly ? air : land).indexOf(kind), th = makeThing(kind, SIZE[kind]); let x;
       if (kinds.length === 2) x = at.g[i]; else if (fly) x = air.length === 1 ? 2.2 : [1.62, 3.0][j]; else x = land.length === 1 ? 1.5 : at.g[j];
-      th.home.set(x, fly ? at.y + (j ? 0.6 : 0) : th.lift, 1.25); th.g.position.copy(th.home); th.scale = 0.01; th.g.scale.setScalar(0.01); this.root.add(th.g); th.wait = i * 0.1; th.front = kind === 'friend' ? 2.32 : CARRY; return th;
+      th.home.set(x, fly ? at.y + (j ? 0.6 : 0) : th.lift, 1.25); th.g.position.copy(th.home); th.scale = 0.01; th.g.scale.setScalar(0.01); this.root.add(th.g); th.wait = i * 0.1; th.front = kind === 'friend' ? 2.2 : CARRY; return th;
     });
     this.cue();
   }
@@ -370,7 +370,7 @@ export default class VolcanoLesson extends Lesson {
     const w = this.things.find((x) => x.kind === this.right); if (w) this.lightUp(w);
   }
   accept(th, glide = false) {
-    this.clearHints(); this.job = { th, done: 0 }; this.guy.pant = false; this.guy.shiver = 0; vsfx.hum();
+    this.clearHints(); fx.clearHands(); this.job = { th, done: 0 }; this.guy.pant = false; this.guy.shiver = 0; vsfx.hum();
     this.dropThought(); for (const x of this.things) if (x !== th && !x.gone) this.away(x);
     const k = th.kind;
     if (k === 'friend') { this.phase = 'lead'; if (!this.f.on || this.f.thing !== th) { th.held = false; this.cuddle(th); } return; }      // (she carries him all the way; when she lets go, or he is there, he walks)
@@ -435,7 +435,8 @@ export default class VolcanoLesson extends Lesson {
     this.afterJob();
   }
   // things that stay with him: they glide to their place by his side
-  keep(th, to, size = 1) { th.gone = true; delete th.leaving; this.kept.push(th); const a = th.g.position.clone(); this.s.anim(0.8, (e, p) => { th.g.position.lerpVectors(a, to, e); th.g.position.y += Math.sin(p * Math.PI) * 0.35; th.g.position.z += Math.sin(p * Math.PI) * 0.8; th.g.scale.setScalar(1 + (size - 1) * e); }, Ease.inOut).then(() => vsfx.set()); }
+  // (the straw is turned to the side, out of his friend's way)
+  keep(th, to, size = 1) { th.gone = true; delete th.leaving; this.kept.push(th); const a = th.g.position.clone(); this.s.anim(0.8, (e, p) => { th.g.position.lerpVectors(a, to, e); th.g.position.y += Math.sin(p * Math.PI) * 0.35; th.g.position.z += Math.sin(p * Math.PI) * 0.8; th.g.scale.setScalar(1 + (size - 1) * e); th.g.rotation.y = (-Math.PI / 2) * e; }, Ease.inOut).then(() => vsfx.set()); }
   afterJob() { if (this.level === 1) { this.mood0 = this.guy.mood; this.breathe(0.75, { cue: false }); this.step('breathe'); this.sour = null; } else this.allCalm(); }
 
   // His friend goes down onto the grass and walks round the front of him, feet and all, to sit close; they lean on each
@@ -444,7 +445,7 @@ export default class VolcanoLesson extends Lesson {
     if (this.friend === th) return; this.phase = 'rest'; const g = this.guy, o = th.g, face = o.userData.model.userData.face, turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
     if (this.f.thing === th) { this.f.thing = null; this.f.what = 'none'; } th.held = false; th.gone = true; delete th.leaving; this.kept.push(th); this.friend = th; this.friendD = SNUG;
     const a0 = Math.atan2(o.position.x - HIM, o.position.z), d0 = Math.max(PATH, Math.hypot(o.position.x - HIM, o.position.z)), way = [], len = [0];
-    for (let i = 0; i <= 48; i++) { const k = i / 48, q = a0 + (SIDE - a0) * k, near = clamp(k * 2.2), d = d0 + (PATH - d0) * near * near * (3 - 2 * near) + (SNUG - PATH) * clamp((k - 0.8) / 0.2); way.push([HIM + Math.sin(q) * d, Math.cos(q) * d]); if (i) len.push(len[i - 1] + Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1])); }
+    for (let i = 0; i <= 48; i++) { const k = i / 48, q = a0 + (SIDE - a0) * k, near = clamp(k * 4), d = d0 + (PATH - d0) * near * near * (3 - 2 * near) + (SNUG - PATH) * clamp((k - 0.8) / 0.2); way.push([HIM + Math.sin(q) * d, Math.cos(q) * d]); if (i) len.push(len[i - 1] + Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1])); }
     const L = len[48], y0 = o.position.y, y1 = th.lift * FRIEND, k0 = o.scale.x, fall = y0 > y1 + 0.05 ? clamp(Math.sqrt((y0 - y1) / 3.2), 0.16, 0.5) : 0, dur = Math.max(0.7, L / 1.5), from = th.home.y > 0 ? o.position.clone() : null;
     this.s.wait(this.level === 2 ? 0.45 : Math.min(0.9, fall + dur * 0.5)).then(() => { g.worry = 0; g.heat = 0; this.heat0 = 0; g.mood = Math.max(g.mood, 0.8); g.feel('happy'); this.afterJob(); this.s.wait(2.2).then(() => { if (g.special === 'happy') g.feel(null); }); });
     (async () => {
@@ -455,7 +456,8 @@ export default class VolcanoLesson extends Lesson {
         const R = 0.14, m = 1 / (1 - R), q = p < R ? (m * p * p) / (2 * R) : p > 1 - R ? 1 - (m * (1 - p) * (1 - p)) / (2 * R) : m * (p - R / 2), want = q * L; let i = 0; while (i < 47 && len[i + 1] < want) i++;
         const u = clamp((want - len[i]) / Math.max(1e-6, len[i + 1] - len[i])), A = way[i], B = way[i + 1], ahead = Math.atan2(B[0] - A[0], B[1] - A[1]);
         o.position.set(A[0] + (B[0] - A[0]) * u, y0 + (y1 - y0) * (fall ? 1 : clamp(p * 4)), A[1] + (B[1] - A[1]) * u);
-        const side = clamp(turn(0, ahead), -1.3, 1.3), look = side + (0.4 - side) * clamp((p - 0.8) / 0.2);      // (never his back to her) r0 += turn(r0, look) * 0.16; o.rotation.y = r0; o.scale.setScalar(k0 + (FRIEND - k0) * clamp(p * 1.6));
+        // (he looks where he walks, but never turns his back to her)
+        const side = clamp(turn(0, ahead), -1.45, 1.45), look = side + (0.4 - side) * clamp((p - 0.8) / 0.2); r0 += turn(r0, look) * 0.16; o.rotation.y = r0; o.scale.setScalar(k0 + (FRIEND - k0) * clamp(p * 1.6));
       }, (p) => p);
       this.snug = true; const r1 = o.rotation.y; this.s.anim(0.5, (e) => { o.rotation.y = r1 + turn(r1, 0.4) * e; o.rotation.z = -0.13 * e; }, Ease.out);
       if (face) setFace(face, 'joy'); g.lean = -0.09; g.pat(0.8); vsfx.purr(); this.heart(0.42, -0.9); this.heart(0.36, -0.3);
