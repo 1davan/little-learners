@@ -30,7 +30,7 @@ float inkD = length((modelViewMatrix * vec4(position, 1.0)).xyz);
 vec3 transformed = position + aPush * clamp(inkD / 15.0, 0.42, 1.25);
 vFar = aFar; vPt = aPaint;`);
     s.fragmentShader = 'varying float vFar; varying vec3 vPt;\n' + s.fragmentShader.replace('#include <fog_fragment>', fade('vFar'))
-      .replace('#include <alphamap_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb, vPt * 0.4, smoothstep(17.0, 32.0, vFogDepth) * 0.9 * vFar);');
+      .replace('#include <alphamap_fragment>', '#ifdef USE_FOG\ndiffuseColor.rgb = mix(diffuseColor.rgb, vPt * 0.4, smoothstep(17.0, 32.0, vFogDepth) * 0.9 * vFar);\n#endif');
   };
   ink.customProgramCacheKey = () => 'still-ink';
   const lamp = new T.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, fog: false });

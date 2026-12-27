@@ -102,7 +102,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(19.0, 46.0, vFogDe
 #endif
 #include <fog_fragment>`).replace('#include <alphamap_fragment>', `{
   vec3 pt = vColor.rgb * uTint;
+#ifdef USE_FOG
   diffuseColor.rgb = mix(mix(diffuseColor.rgb, pt * pt * 0.17, 0.3), pt * 0.4, smoothstep(17.0, 32.0, vFogDepth) * 0.9);
+#endif
 }`);
     };
     m.userData.shared = true;
