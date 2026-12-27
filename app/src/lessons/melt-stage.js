@@ -8,9 +8,9 @@ import { makeBonfire, glow } from '../engine/scenery.js';
 
 // the snow in each light: sunny, pink sunset, night
 export const LOOKS = [
-  { base: 0xe6eef9, light: 0xfafcff, shade: 0xc9d8f0, edge: 0xdfe9f7, shadow: 0xa9b9e2, bank: 0xf4f7fd, tint: 0xffffff, contact: 0x5f86c4, fire: 0.0 },
-  { base: 0xf6e2ec, light: 0xfff3ee, shade: 0xdcc3e2, edge: 0xf0d8e8, shadow: 0xb79fd6, bank: 0xe4dafb, tint: 0xfff0f2, contact: 0x8268b8, fire: 0.02 },
-  { base: 0x9fb2e4, light: 0xc3d2f6, shade: 0x7f92d0, edge: 0x93a6dc, shadow: 0x6a78bc, bank: 0xcfdaf8, tint: 0xdce8ff, contact: 0x3c4a96, fire: 0.4 },
+  { base: 0xe6eef9, light: 0xfafcff, shade: 0xc9d8f0, edge: 0xdfe9f7, shadow: 0xa9b9e2, bank: 0xf4f7fd, cold: 0xffffff, tint: 0xffffff, contact: 0x5f86c4, fire: 0.0 },
+  { base: 0xf6e2ec, light: 0xfff3ee, shade: 0xdcc3e2, edge: 0xf0d8e8, shadow: 0xb79fd6, bank: 0xe4dafb, cold: 0xd3d6ff, tint: 0xfff0f2, contact: 0x8268b8, fire: 0.02 },
+  { base: 0x9fb2e4, light: 0xc3d2f6, shade: 0x7f92d0, edge: 0x93a6dc, shadow: 0x6a78bc, bank: 0xcfdaf8, cold: 0xeaf0ff, tint: 0xdce8ff, contact: 0x3c4a96, fire: 0.4 },
 ];
 
 // A long, soft bank of snow along the back, in one piece: whatever scenery is behind it, the play is in snow.
@@ -46,6 +46,28 @@ export function pool(col, w, d, a, blend = T.NormalBlending) { // a soft patch o
   m.position.y = 0.012; m.renderOrder = -4; m.userData.noPoke = true;
   return m;
 }
+export function softLight(col, s) { // a soft round light that faces the camera, plainly visible on white snow
+  const m = new T.Sprite(new T.SpriteMaterial({ map: discTex(), color: col, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.scale.setScalar(s); m.renderOrder = 1; m.userData.noPoke = true; return m;
+}
+// The closest camera that shows all of these [x, y, z] points clear of the edges and the caption, level with her work.
+export const tanV = () => Math.max(Math.tan((20 * Math.PI) / 180), 8.4 / (16 * (innerWidth / innerHeight)));
+export function fitView(pts, { y = 2.5, side = 0.94, top = 0.74, bottom = 0.92, min = 5 } = {}) {
+  const tv = tanV(), th = (tv * innerWidth) / innerHeight;
+  for (let d = min; d < 20; d += 0.1) {
+    let best = null;
+    for (let ly = 0.7; ly < 2.4; ly += 0.1) {
+      const l = Math.hypot(d, y - ly), c = d / l, s = (y - ly) / l; let lo = -1e9, hi = 1e9, up = -9, dn = 9;
+      for (const p of pts) { const z = d - p[2], w = z * c + (y - p[1]) * s; if (w < 1) { up = 9; break; } const v = ((p[1] - y) * c + z * s) / (w * tv), q = side * th * w; if (v > up) up = v; if (v < dn) dn = v; lo = Math.max(lo, p[0] - q); hi = Math.min(hi, p[0] + q); }
+      if (lo > hi || up > top || dn < -bottom) continue;
+      const off = Math.abs(top - up - (dn + bottom)); if (!best || off < best.off) best = { off, x: (lo + hi) / 2, ly };
+    }
+    if (best) return { pos: new T.Vector3(best.x, y, d), look: new T.Vector3(best.x, best.ly, 0) };
+  }
+  return { pos: new T.Vector3(0, y, 9), look: new T.Vector3(0, 1.3, 0) };
+}
+// the four corners of something w wide and h tall standing at (x, z)
+export const corners = (x, z, w, h, y = 0) => [[x - w / 2, y, z], [x + w / 2, y, z], [x - w / 2, y + h, z], [x + w / 2, y + h, z]];
+
 export function makeFire(level) {
   const g = new T.Group(), f = makeBonfire();
   f.traverse((o) => { if (o.isSprite) { o.material.opacity = 0.3; o.visible = level === 2; } });
@@ -201,4 +223,3 @@ export class Puffs {
 // where a screen point meets the ground (y = 0), or null
 const _ray = new T.Raycaster(), _n = new T.Vector2(), _g = new T.Plane(new T.Vector3(0, 1, 0), 0);
 export function groundAt(x, y, out) { _n.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2); _ray.setFromCamera(_n, camera); return _ray.ray.intersectPlane(_g, out); }
-export { glow };

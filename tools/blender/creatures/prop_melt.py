@@ -3,7 +3,7 @@
   prop_melt_mitten    one fat red mitten with a snowflake; origin at the middle of the cuff's opening's foot, hand up
   prop_melt_cocoa     a mug of cocoa with marshmallows
   prop_melt_snowball  three hand-packed snowballs in a pile
-  prop_melt_jug       a juice jug, argMode 'tint' (the pot); layers trim, juice, and one fruit each: berry, orange, grape;
+  prop_melt_jug       a juice jug, argMode 'tint' (the pot); layers trim, juice, and one fruit each: berry, lemon, blueberry;
                       anchor 'spout'. It pours toward -x.
   prop_melt_lolly     an ice lolly the way it sits in a mould: tip down, stick up. argMode 'tint'; layer 'stick'.
                       origin = the middle of its flat end (where the stick goes in); body y -1..0, stick 0..0.42
@@ -127,22 +127,39 @@ def cocoa():
     c.build()
 
 
+def crumble(P, f=9.0, ph=0.0):
+    """-1..1: a crumbly, irregular bumpiness (sines in many directions), for packed snow"""
+    v = np.zeros(len(P))
+    for i in range(9):
+        a, b = i * 2.399 + ph, math.asin(1 - 2 * (i + 0.5) / 9)
+        n = arr([math.cos(b) * math.cos(a), math.sin(b), math.cos(b) * math.sin(a)])
+        v += np.sin(P @ n * f * (0.75 + 0.11 * i) + i * 1.7 + ph)
+    return v / 3.2
+
+
 def snowball():
-    c = start('snowball', SNOW, 0.022)
-    c.shade = under(0.9, SHADE, top=0.45, low=-0.7)
-    def lump(at, r, ph):
-        at = arr(at)
+    c = start('snowball', 0xf4f9ff, 0.022)
+    c.shade = under(1.0, (0.46, 0.62, 0.98), top=0.75, low=-0.7)
+    AT = (((-0.38, 0.35, 0.05), 0.38), ((0.38, 0.34, 0.0), 0.365), ((0.02, 0.86, 0.02), 0.345))
+    dents = [[arr(d) / np.linalg.norm(d) for d in ds] for ds in (          # where two small hands pressed it (each seen from the front)
+        ((-0.5, 0.35, 0.8), (0.35, -0.25, 0.9), (-0.9, -0.2, 0.3), (0.1, 0.95, 0.3)),
+        ((0.45, 0.3, 0.85), (-0.3, -0.35, 0.9), (0.95, -0.1, 0.2), (0.1, 0.9, 0.45)),
+        ((-0.4, 0.05, 0.9), (0.5, 0.5, 0.7), (0.85, -0.3, 0.4), (-0.6, 0.75, 0.2)))]
+    def pits(P, i):
+        at, r = AT[i]; q = (P - arr(at)) / r
+        return sum(np.exp(-(np.linalg.norm(q - n, axis=1) / 0.36) ** 2) for n in dents[i])
+    def lump(i):
+        at, r = AT[i]
         def f(P):
-            q = P - at
-            d = np.linalg.norm(q, axis=1) - r
-            for i in range(9):       # thumb prints and pats from two small hands
-                a, b = i * 2.4 + ph, math.asin(1 - 2 * (i + 0.5) / 9)
-                n = arr([math.cos(b) * math.cos(a), math.sin(b), math.cos(b) * math.sin(a)])
-                d = d + 0.085 * r * np.exp(-(np.linalg.norm(q / r - n, axis=1) / 0.42) ** 2) * (1 if i % 2 else -0.7)
-            return d * 0.9
+            q = P - arr(at)
+            return (np.linalg.norm(q, axis=1) - r + 0.075 * r * pits(P, i) - 0.011 * crumble(P, 11, i * 1.3) - 0.011 * crumble(P, 30, i * 2.1)) * 0.85
         return f
-    for i, (at, r) in enumerate((((-0.37, 0.36, 0.05), 0.38), ((0.38, 0.35, 0.0), 0.37), ((0.02, 0.86, 0.02), 0.36))):
-        c.part('ball%d' % i, floor_flat(lump(at, r, i * 1.3), k=0.08), bones='body', voxel=0.034, tris=950, ao=[(lump(a2, r2, 0), 0.16, 0.35) for j, (a2, r2) in enumerate((((-0.37, 0.36, 0.05), 0.38), ((0.38, 0.35, 0.0), 0.37), ((0.02, 0.86, 0.02), 0.36))) if j != i])
+    for i in range(3):
+        c.part('ball%d' % i, floor_flat(lump(i), k=0.08), bones='body', voxel=0.023, tris=1250,
+               ao=[(ell(AT[j][0], (AT[j][1],) * 3), 0.2, 0.5) for j in range(3) if j != i])
+    # what fell off while she was rolling them
+    for k, (x, z, r) in enumerate(((-0.72, 0.36, 0.085), (0.12, 0.44, 0.1), (0.7, 0.36, 0.07), (-0.2, 0.52, 0.055))):
+        c.part('crumb%d' % k, floor_flat(lambda P, x=x, z=z, r=r: np.linalg.norm((P - arr([x, r * 0.75, z])) * arr([1, 1.15, 1]), axis=1) - r - 0.013 * crumble(P, 22, x * 5), k=0.03), bones='body', voxel=0.022, tris=120)
     c.build()
 
 
@@ -164,12 +181,15 @@ def jug():
     c.part('b', U(0.06, ell((0, 0.44, zz), (0.125, 0.09, 0.05)), ell((0, 0.35, zz), (0.07, 0.085, 0.045))), bones='body', voxel=0.015, tris=420,
            paints=[(0xffe08a, lambda P, N: np.min([np.hypot(P[:, 0] - x, (P[:, 1] - y) * 0.75) - 0.0115 for x, y in ((-0.06, 0.44), (0.0, 0.42), (0.06, 0.44), (-0.03, 0.37), (0.035, 0.365), (0.0, 0.32))], axis=0), 0.012)])
     c.part('bl', U(0.0, *[ell((x, 0.52, zz + 0.02), (0.055, 0.026, 0.03), (0, 0, d)) for x, d in ((-0.05, 24), (0.05, -24), (0, 90))]), bones='body', voxel=0.013, tris=300, base=0x58b85c)
-    c.layer('orange', base=0xff9a2e)
-    c.part('o', ell((0, 0.41, zz), (0.125, 0.125, 0.05)), bones='body', voxel=0.016, tris=420, paints=[(0xffc877, lambda P, N: np.hypot(P[:, 0] + 0.04, P[:, 1] - 0.45) - 0.03, 0.015)])
-    c.part('ol', ell((0.05, 0.54, zz + 0.01), (0.075, 0.032, 0.03), (0, 0, 24)), bones='body', voxel=0.013, tris=160, base=0x58b85c)
-    c.layer('grape', base=0x9a62e0)
-    c.part('g', U(0.0, *[ell((x, y, zz + 0.006 * (i % 2)), (0.056, 0.056, 0.045)) for i, (x, y) in enumerate(((-0.075, 0.47), (0.0, 0.48), (0.075, 0.47), (-0.038, 0.4), (0.04, 0.4), (0.0, 0.33)))]), bones='body', voxel=0.0135, tris=700)
-    c.part('gl', ell((0.03, 0.55, zz + 0.01), (0.07, 0.03, 0.03), (0, 0, 20)), bones='body', voxel=0.013, tris=160, base=0x58b85c)
+    c.layer('lemon', base=0xffd23a)
+    LEM = move(U(0.05, ell((0, 0, 0), (0.135, 0.098, 0.05)), ell((-0.14, 0, 0), (0.034, 0.03, 0.03)), ell((0.145, 0, 0), (0.026, 0.024, 0.026))), (0, 0.4, zz), (0, 0, 24))
+    c.part('o', LEM, bones='body', voxel=0.0145, tris=460, paints=[(0xfff0a0, lambda P, N: np.hypot((P[:, 0] + 0.045) * 0.7, P[:, 1] - 0.425) - 0.026, 0.015)])
+    c.part('ol', ell((0.075, 0.545, zz + 0.01), (0.075, 0.034, 0.03), (0, 0, 30)), bones='body', voxel=0.013, tris=160, base=0x58b85c)
+    c.layer('blueberry', base=0x4d7be6)
+    BB = ((-0.075, 0.44), (0.078, 0.43), (0.0, 0.335))
+    crown = lambda P, N: np.min([np.hypot(P[:, 0] - x + 0.012, P[:, 1] - y - 0.018) - 0.024 for x, y in BB], axis=0)
+    c.part('g', U(0.0, *[ell((x, y, zz + 0.008 * i), (0.083, 0.08, 0.052)) for i, (x, y) in enumerate(BB)]), bones='body', voxel=0.0135, tris=700, paints=[(0x2c4aa8, crown, 0.012)])
+    c.part('gl', U(0.0, ell((-0.04, 0.545, zz + 0.01), (0.07, 0.03, 0.03), (0, 0, -24)), ell((0.06, 0.55, zz + 0.012), (0.06, 0.028, 0.03), (0, 0, 28))), bones='body', voxel=0.013, tris=220, base=0x58b85c)
     c.layer('skin')
     c.anchor('spout', (-0.6, 1.06, 0))
     c.build()
@@ -201,6 +221,11 @@ def rack():
         (0xe3ab74, lambda P, N: H + 0.045 - P[:, 1])])
     for s in (-1, 1):
         c.part('leg%d' % s, U(0.03, box((s * 1.5, 0.66, 0), (0.085, 0.62, 0.36), 0.05), box((s * 1.5, 0.08, 0), (0.12, 0.08, 0.52), 0.05)), bones='body', voxel=0.034, tris=700, ao=[(box((0, H, 0), (1.62, 0.075, 0.44)), 0.14, 0.4)])
+    # a dark plank back, so clear moulds and whatever is in them stand out against it
+    def back(P):
+        gap = np.abs(P[:, 1] / 0.29 - np.round(P[:, 1] / 0.29)) * 0.29
+        return box((0, 0.725, -0.34), (1.46, 0.565, 0.05), 0.03)(P) + 0.026 * np.exp(-(gap / 0.03) ** 2)
+    c.part('back', back, bones='body', voxel=0.045, tris=800, base=0x7d5138, paints=[(0x8c5d40, lambda P, N: np.sin(P[:, 0] * 2.2 + np.floor(P[:, 1] / 0.29 + 0.5) * 2.4) * 0.1 + 0.02, 0.05)], ao=[(box((0, H, 0), (1.62, 0.075, 0.44)), 0.3, 0.45)])
     c.part('rail', box((0, 0.13, -0.24), (1.45, 0.07, 0.06), 0.04), bones='body', voxel=0.028, tris=300, base=0xb87846)
     c.build()
 
@@ -262,14 +287,17 @@ def wall():
 
 
 def stand():
-    c = start('stand', SNOW, 0.022)
-    c.shade = under(0.85, SHADE, top=0.55, low=-0.4)
+    c = start('stand', 0xf6faff, 0.022)
+    c.shade = under(0.9, SHADE, top=0.6, low=-0.4)
+    # shovelled snow: overlapping scoops with a hollow patted into the top, crumbs round the foot
+    SC = (((0.0, 0.04, 0.0), (0.74, 0.5, 0.62)), ((-0.5, 0.0, 0.16), (0.42, 0.33, 0.4)), ((0.5, 0.0, 0.12), (0.44, 0.36, 0.42)), ((0.14, 0.0, 0.42), (0.46, 0.27, 0.32)), ((-0.24, 0.02, -0.32), (0.5, 0.38, 0.36)))
     def f(P):
-        a = np.arctan2(P[:, 0], P[:, 2])
-        w = 1 + 0.05 * np.sin(a * 3 + 0.5) + 0.03 * np.sin(a * 5 + 2)
-        d = ell((0, 0.0, 0), (0.92, 0.62, 0.78))(P / np.stack([w, np.ones(len(P)), w], 1))
-        return sub(0.14, sub(0.05, lambda Q: d, lambda Q: Q[:, 1] - 0.0 + 0.05), lambda Q: 0.42 - Q[:, 1])(P)
-    c.part('heap', f, bones='body', voxel=0.04, tris=1100)
+        d = U(0.09, *[ell(a, b) for a, b in SC])(P) - 0.02 * crumble(P, 8, 0.4) - 0.011 * crumble(P, 24, 1.9)
+        d = sub(0.1, lambda Q: d, lambda Q: 0.42 + 0.012 * crumble(Q, 14, 3.0) - Q[:, 1])(P)
+        return np.maximum(d, -P[:, 1] - 0.05) * 0.85
+    c.part('heap', f, bones='body', voxel=0.032, tris=1800)
+    for k, (x, z, r) in enumerate(((-0.86, 0.42, 0.085), (0.62, 0.62, 0.075), (0.93, 0.36, 0.055), (-0.5, 0.66, 0.05))):
+        c.part('crumb%d' % k, floor_flat(lambda P, x=x, z=z, r=r: np.linalg.norm((P - arr([x, r * 0.75, z])) * arr([1, 1.15, 1]), axis=1) - r - 0.012 * crumble(P, 22, x * 5), k=0.03), bones='body', voxel=0.022, tris=110)
     c.build()
 
 

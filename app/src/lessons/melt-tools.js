@@ -2,9 +2,10 @@
 // heap of snow), sits exactly under her finger while she holds it, and drifts back when she lets go.
 import * as T from '../three.js';
 import { propModel } from '../engine/prop-models.js';
-import { screenToPlaneZ, project, screenRadius } from '../engine/stage.js';
+import { camera, screenToPlaneZ, project, screenRadius } from '../engine/stage.js';
 import { setFace } from '../engine/faces.js';
 import { glow } from '../engine/scenery.js';
+import { softLight } from './melt-stage.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // kind: model, how tall it is made, hot or cold, floats or stands, turn (so its best side shows)
@@ -20,7 +21,6 @@ const KIND = {
   icecream: { model: 'prop_word_icecream', h: 1.4, hot: false, ry: 0 },
   lolly: { model: 'prop_word_lolly', h: 1.3, hot: false, ry: -0.3 },
 };
-export const isHot = (id) => KIND[id].hot;
 const _v = new T.Vector3();
 
 export class Tool {
@@ -42,16 +42,20 @@ export class Tool {
     this.home = home.clone(); if (!this.floats) this.home.y += this.half;
     this.pos = this.home.clone(); this.vel = new T.Vector3(); this.lean = 0; this.big = 1; this.size = 1; this.spin = 0; this.glad = 0;
     this.held = 0; this.wait = 0; this.t = Math.random() * 9; this.puffT = 0; this.hopT = -1; this.goal = null; this.lx = 0;
-    this.small = Math.min(1, 0.48 / this.r);
+    this.small = Math.min(1, (id === 'sun' ? 0.48 : 0.42) / this.r); this.near = 1; this.shine = 0; // near: smaller as it comes closer, so it keeps its size on the screen
     g.position.copy(this.pos);
   }
   // is a screen point on it? (generous: a finger is wide)
   hit(x, y) { if (!this.obj.visible || this.away) return 9; const c = project(this.pos); return Math.hypot(c.x - x, c.y - y) / Math.max(screenRadius(this.pos, this.r) * 1.2, Math.min(innerWidth, innerHeight) * 0.085); }
   // put it exactly under the finger, on the plane in front of what she is working on
-  to(x, y, z, minY = -9) {
+  to(x, y, z) {
     const p = screenToPlaneZ(x, y, z); if (!p) return;
+    const low = (this.floats ? this.r : this.half) * this.small * 0.9 + 0.04, c = camera.position; let near = 1;
+    if (p.y < low) { // down by the snow it comes toward her instead of sinking in, and is still under her finger
+      const k = (low - c.y) / (p.y - c.y), z0 = z; z = Math.min(c.z - 2.6, c.z + (p.z - c.z) * k); p.set(c.x + (p.x - c.x) * k, low, z); near = (c.z - z) / (c.z - z0);
+    }
     this.lean = clamp(this.lean + (p.x - this.pos.x) * -0.35, -0.4, 0.4);
-    this.pos.set(p.x, Math.max(minY, p.y), z); this.vel.set(0, 0, 0); this.obj.position.copy(this.pos); this.wait = 0.55;
+    this.near = near; this.pos.set(p.x, p.y, z); this.vel.set(0, 0, 0); this.obj.position.copy(this.pos); this.wait = 0.55;
   }
   hop() { if (this.hopT < 0) this.hopT = 0; }
   update(dt, puffs, flakes) {
@@ -65,11 +69,17 @@ export class Tool {
       }
     }
     this.lean *= Math.exp(-7 * dt);
-    const near = this.held ? 1 : this.wait > 0 && !this.goal ? 1 : 0, want = (near ? this.small : 1) * this.size; this.big += (want - this.big) * Math.min(1, dt * 14);
+    if (!this.held) this.near += (1 - this.near) * Math.min(1, dt * 6);
+    const near = this.held ? 1 : this.wait > 0 && !this.goal ? 1 : 0, want = (near ? this.small : 1) * this.size * this.near; this.big += (want - this.big) * Math.min(1, dt * 14);
     let up = this.floats && !this.held ? Math.sin(this.t * 1.7) * 0.05 : 0, sq = 0;
     if (this.hopT >= 0) { this.hopT += dt / 0.7; const p = this.hopT; if (p >= 1) this.hopT = -1; else { up += p > 0.2 && p < 0.8 ? 0.34 * Math.sin(((p - 0.2) / 0.6) * Math.PI) : 0; sq = p < 0.2 ? -0.1 * Math.sin((p / 0.2) * Math.PI) : p > 0.8 ? -0.09 * Math.sin(((p - 0.8) / 0.2) * Math.PI) : 0.04; } }
     this.obj.position.copy(this.pos); this.obj.position.y += up + (this.floats ? 0 : sq * this.half);
-    this.sway.rotation.z = this.lean; this.sway.scale.set(this.big * (1 - sq * 0.5), this.big * (1 + sq), this.big * (1 - sq * 0.5));
+    // "this one": a warm light close round it (never over anyone else) and a slow swell
+    this.shine = Math.max(0, this.shine - dt); const sh = this.shine > 0 && !near && !this.away ? 1 : 0; this.sh = (this.sh || 0) + (sh - (this.sh || 0)) * Math.min(1, dt * 5);
+    if (this.sh > 0.01 && !this.ring) { this.ring = softLight(0xffb42e, 1); this.ring.position.z = -Math.min(0.5, this.r * 0.7); this.obj.add(this.ring); }
+    if (this.ring) { const s = this.r * this.big * (2.75 + 0.2 * Math.sin(this.t * 4)); this.ring.scale.set(s, s, 1); this.ring.material.opacity = 0.9 * this.sh; this.ring.visible = this.sh > 0.01; }
+    const b = this.big * (1 + 0.05 * this.sh * Math.sin(this.t * 4));
+    this.sway.rotation.z = this.lean; this.sway.scale.set(b * (1 - sq * 0.5), b * (1 + sq), b * (1 - sq * 0.5));
     this.glad = Math.max(0, this.glad - dt);
     if (this.rays) { this.spin += dt * (0.25 + (this.held ? 0.9 : 0) + (this.glad > 0 ? 1.6 : 0)); this.rays.rotation.z = Math.sin(this.spin * 1.0) * 0.26; const s = 1 + Math.sin(this.t * 3.1) * 0.03; this.rays.scale.set(s, s, 1); }
     if (this.gl) { this.gl.material.opacity = (near ? 0.16 : 0.34) + Math.sin(this.t * 2.3) * 0.03; const s = 3.4 * this.big * this.big; this.gl.scale.set(s, s, 1); }

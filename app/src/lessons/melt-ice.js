@@ -159,9 +159,11 @@ export class Ice {
     const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     const L = (this.L = lattice(N)), n = L.n;
     this.slab = !inner;
-    this.w = w; this.h = h; this.d = d; this.inner = inner;
+    this.inner = inner;
     this.group = new T.Group();
     const C = (this.C = new T.Vector3(0, h / 2, 0));
+    if (inner) this.group.add(inner);
+    const body = inner ? this.points(inner) : null; // every point of what is frozen, measured from the middle of the block
     const ext = [w / 2, h / 2, d / 2];
     // the block is what is left inside a set of planes: six faces a little out of true, chamfered edges, chipped corners
     const planes = [], add = (x, y, z, off) => { const l = Math.hypot(x, y, z); planes.push([x / l, y / l, z / l, off]); };
@@ -174,6 +176,9 @@ export class Ice {
       add(a, b, 0, sup(a, b, 0) - ch - rnd() * ch); add(0, a, b, sup(0, a, b) - ch - rnd() * ch); add(a, 0, b, sup(a, 0, b) - ch * 1.4 - rnd() * ch * 1.6);
       if (!this.slab) for (const c of [-1, 1]) add(a, b, c, sup(a, b, c) - 0.22 - rnd() * (b > 0 ? 0.3 : 0.05));
     }
+    // whoever is inside is wholly inside: any face or chamfer they would poke through moves out past them
+    if (body) for (const p of planes) { if (p[1] < -0.99) continue; let r = 0; for (let i = 0; i < body.length; i += 3) { const q = p[0] * body[i] + p[1] * body[i + 1] + p[2] * body[i + 2]; if (q > r) r = q; } p[3] = Math.max(p[3], r + 0.1); }
+    this.w = Math.max(planes[0][3], planes[2][3]) * 2; this.d = Math.max(planes[1][3], planes[3][3]) * 2; this.h = h / 2 + planes[4][3]; this.front = planes[3][3];
     const P0 = (this.P0 = new Float32Array(n * 3)), dir = (this.dir = new Float32Array(n * 3)), Ro = (this.Ro = new Float32Array(n)), Ri = (this.Ri = new Float32Array(n));
     const ice = (this.ice = new Float32Array(n * 3));
     for (let i = 0; i < n; i++) {
@@ -195,7 +200,7 @@ export class Ice {
     this.lag = new Float32Array(n); this.frontN = 0;
     for (let i = 0; i < n; i++) { const z = L.Q[i * 3 + 2]; const f = z > 0.99; this.lag[i] = this.slab ? 0.0 : f ? 0.3 : 0.74; if (f) this.frontN++; }
     this.bottom = -C.y;
-    if (inner) { this.group.add(inner); this.wrap(inner, ext); }
+    if (inner) this.wrap(body, ext);
     this.P = new Float32Array(P0);
     const g = (this.geo = new T.BufferGeometry());
     g.setIndex(new T.BufferAttribute(L.index, 1));
@@ -215,37 +220,41 @@ export class Ice {
       this.core = mk(mat(CORE_F, U, { side: T.BackSide }), 0);
     }
     this.skin = mk(mat(SKIN_F, U, { transparent: true, side: this.slab ? T.DoubleSide : T.FrontSide, depthWrite: !this.slab }), 3);
-    this.mean = 0; this.dirty = false; this.hot = 0;
+    this.mean = 0; this.dirty = false; this.hot = 0; this.stir = 0; // stir: how much she is moving over it (0..1)
     this.hits = { i: -1, d: 1e9, added: 0 };
     if (bubbles) this.addBubbles(bubbles, rnd);
   }
 
-  // How far out the frozen thing reaches in every direction, plus a little room: the ice never melts past this.
-  wrap(inner, ext) {
-    const { L, Ri, Ro, C } = this, N = L.N, W = this.group;
+  // every point of the frozen thing, from the middle of the block
+  points(inner) {
+    const { C, group: W } = this, M = new T.Matrix4(), out = [];
     W.updateMatrixWorld(true);
     _m.copy(W.matrixWorld).invert();
-    Ri.fill(0);
-    const M = new T.Matrix4();
     inner.traverse((o) => {
       if (!o.isMesh || o.userData.outline || o.isInstancedMesh) return;
       for (let p = o; p && p !== W; p = p.parent) if (!p.visible) return;
       if (o.material && o.material.transparent && o.material.opacity < 0.3) return;
       const pos = o.geometry.attributes.position, stepBy = pos.count > 1500 ? 2 : 1;
       M.multiplyMatrices(_m, o.matrixWorld);
-      for (let i = 0; i < pos.count; i += stepBy) {
-        o.getVertexPosition(i, _v); _v.applyMatrix4(M).sub(C);
-        const r = _v.length();
-        const x = _v.x / ext[0], y = _v.y / ext[1], z = _v.z / ext[2], ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z), k = 1 / Math.max(ax, ay, az, 1e-5);
-        // back to the lattice point this direction leaves through
-        let f, a, b;
-        if (az >= ax && az >= ay) { f = z > 0 ? 0 : 1; a = z > 0 ? x * k : -x * k; b = y * k; }
-        else if (ax >= ay) { f = x > 0 ? 2 : 3; a = x > 0 ? -z * k : z * k; b = y * k; }
-        else { f = y > 0 ? 4 : 5; a = x * k; b = y > 0 ? -z * k : z * k; }
-        const id = L.at(f, clamp(Math.round((a + 1) / 2 * N), 0, N), clamp(Math.round((b + 1) / 2 * N), 0, N));
-        if (r > Ri[id]) Ri[id] = r;
-      }
+      for (let i = 0; i < pos.count; i += stepBy) { o.getVertexPosition(i, _v); _v.applyMatrix4(M).sub(C); out.push(_v.x, _v.y, _v.z); }
     });
+    return new Float32Array(out);
+  }
+  // How far out the frozen thing reaches in every direction, plus a little room: the ice never melts past this.
+  wrap(body, ext) {
+    const { L, Ri, Ro } = this, N = L.N;
+    Ri.fill(0);
+    for (let q = 0; q < body.length; q += 3) {
+      const r = _v.fromArray(body, q).length();
+      const x = _v.x / ext[0], y = _v.y / ext[1], z = _v.z / ext[2], ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z), k = 1 / Math.max(ax, ay, az, 1e-5);
+      // back to the lattice point this direction leaves through
+      let f, a, b;
+      if (az >= ax && az >= ay) { f = z > 0 ? 0 : 1; a = z > 0 ? x * k : -x * k; b = y * k; }
+      else if (ax >= ay) { f = x > 0 ? 2 : 3; a = x > 0 ? -z * k : z * k; b = y * k; }
+      else { f = y > 0 ? 4 : 5; a = x * k; b = y > 0 ? -z * k : z * k; }
+      const id = L.at(f, clamp(Math.round((a + 1) / 2 * N), 0, N), clamp(Math.round((b + 1) / 2 * N), 0, N));
+      if (r > Ri[id]) Ri[id] = r;
+    }
     const tmp = new Float32Array(Ri.length);
     for (let pass = 0; pass < 7; pass++) {
       for (let i = 0; i < Ri.length; i++) {
@@ -255,7 +264,7 @@ export class Ice {
       }
       Ri.set(tmp);
     }
-    for (let i = 0; i < Ri.length; i++) Ri[i] = Math.min(Math.max(Ri[i] + 0.06, 0.3), Ro[i] * 0.95);
+    for (let i = 0; i < Ri.length; i++) Ri[i] = Math.min(Math.max(Ri[i] + 0.06, 0.3), Ro[i] - 0.015);
   }
 
   addBubbles(n, rnd) {
@@ -285,8 +294,9 @@ export class Ice {
 
   // Warm the ice along a finger's path on the screen, (x0, y0) to (x1, y1) in pixels, r = the reach in pixels.
   // amt = how much the middle of the path melts. Works from the points as they are drawn right now, so what melts is
-  // exactly what is under the finger. frost > 0 (and amt 0) paints cold instead. Returns { added, i } (i = nearest point).
-  dab(x0, y0, x1, y1, r, amt, frost = 0) {
+  // exactly what is under the finger. frost > 0 (and amt 0) paints cold instead; cap = it never melts further than this.
+  // Returns { added, i } (i = nearest point).
+  dab(x0, y0, x1, y1, r, amt, frost = 0, cap = 1) {
     const { P, NN, ice, L } = this, n = L.n, W = innerWidth / 2, H = innerHeight / 2, out = this.hits;
     this.group.updateWorldMatrix(true, false);
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.group.matrixWorld);
@@ -307,7 +317,7 @@ export class Ice {
       const k = 1 - q * q, f = k * k * (0.55 + 0.45 * k);
       if (frost) { ice[a + 2] = Math.min(1, ice[a + 2] + frost * f); added += frost * f; continue; }
       const was = ice[a];
-      if (was < 1) { ice[a] = Math.min(1, was + amt * f); added += ice[a] - was; }
+      if (was < cap) { ice[a] = Math.min(cap, was + amt * f); added += ice[a] - was; }
       if (ice[a + 2] > 0) ice[a + 2] = Math.max(0, ice[a + 2] - (amt * 6 + 0.1) * f);
     }
     if (bi >= 0) this.dirty = true;
@@ -326,13 +336,14 @@ export class Ice {
     let sum = 0;
     for (const i of L.front) sum += Math.min(1, ice[i * 3] / 0.93);
     this.mean = sum / L.front.length;
-    const creep = Math.min(0.2, dt * 2.2);
+    // warmth only travels while she moves: a finger that rests melts its own spot and no more
+    const go = 0.04 + 0.96 * this.stir, creep = Math.min(0.2, dt * 2.2) * go; this.stir = Math.max(0, this.stir - dt * 1.5);
     for (let i = 0; i < n; i++) {
       const a = i * 3; let s = 0; const k0 = L.start[i], k1 = L.start[i + 1];
       for (let k = k0; k < k1; k++) s += ice[L.near[k] * 3];
       s /= k1 - k0;
       let m = ice[a]; if (s > m) m += (s - m) * creep;
-      const fl = this.lag[i] * this.mean; if (fl > m) m += (fl - m) * 0.2;
+      const fl = this.lag[i] * this.mean; if (fl > m) m += (fl - m) * 0.2 * go;
       ice[a] = m;
       if (this.slab) { P[a] = P0[a]; P[a + 1] = P0[a + 1]; P[a + 2] = P0[a + 2] * (1 - 0.94 * m); continue; }
       const R = Ro[i] + (Ri[i] - Ro[i]) * Math.min(1, m * 1.02);
