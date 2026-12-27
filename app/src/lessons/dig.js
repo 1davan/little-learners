@@ -310,16 +310,16 @@ export default class DigLesson extends Lesson {
     this.held = null; this.near = null;
     if (th.state === 'placed' || th.state === 'flying') return;
     this.pose(th);
-    if (tapped) { this.back(th, 0.25); this.wake(th); this.showHint(false); return; } // a tap: it wiggles and the hand shows the way
+    if (tapped) { this.back(th); this.wake(th); this.showHint(false); return; } // a tap: it wiggles and the hand shows the way
     if (!zone) { this.back(th); return; }
     if (zone.right) this.put(th); else this.no(th, zone);
   }
   wake(th) { th.wig = 1; }
   // back to where it lay
-  async back(th, dur = 0.42) {
+  async back(th) {
     th.state = 'free';
     const tok = (th.token = {}), from = th.obj.position.clone(), k0 = th.k, far = from.distanceTo(th.home);
-    await this.s.anim(far < 0.4 ? 0.2 : dur, (e, p) => {
+    await this.s.anim(far < 0.4 ? 0.2 : clamp(0.3 + far * 0.1, 0.42, 0.9), (e, p) => {
       if (th.token !== tok) return;
       th.k = k0 * (1 - e); th.lean *= 0.85;
       th.obj.position.lerpVectors(from, th.home, e); th.obj.position.y += Math.sin(p * Math.PI) * Math.min(0.5, far * 0.22);
@@ -341,7 +341,7 @@ export default class DigLesson extends Lesson {
       o.position.set(p0.x + Math.sin(p * Math.PI * 5) * 0.1 * (1 - p), p0.y + Math.sin(p * Math.PI) * 0.1, p0.z);
       th.lean = Math.sin(p * Math.PI * 5) * 0.12 * (1 - p); this.pose(th);
     });
-    if (th.token === tok && !this.dead) this.back(th, 0.5);
+    if (th.token === tok && !this.dead) this.back(th);
   }
   sayNo() {} // (the bone does its own)
   makeErrorless() { for (const t of this.things) if (t.state === 'free') { t.wrong = Math.max(1, t.wrong); t.choices = this.placesFor(t); } }

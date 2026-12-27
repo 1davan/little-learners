@@ -286,6 +286,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
         const s = g.s * Math.min(1, g.life * 5);
         grains.setMatrixAt(i, m4.compose(p3.set(g.x, g.y, g.z), q4.setFromEuler(e3.set(g.a, g.a * 0.7, i)), s3.setScalar(s)));
       }
+      grains.visible = live;
       if (live) grains.instanceMatrix.needsUpdate = true;
     },
     dispose() { tex.dispose(); gGeo.dispose(); },

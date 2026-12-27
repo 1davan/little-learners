@@ -44,6 +44,7 @@ function thing(model, id, bone) {
 }
 export function boneMesh(kind, part, ink = 0.021) {
   const g = new T.Group(), m = scMesh(KIND, `${kind}_${part}`, { ink });
+  if (m && part.startsWith('plates')) m.material = toonUnique(0xffbe92, { vertexColors: true }); // apricot: sand-coloured plates would be lost in the sand
   if (m) { m.castShadow = m.receiveShadow = true; g.add(m); }
   return g;
 }
