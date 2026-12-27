@@ -30,6 +30,9 @@ Hunt for these by name:
 8. **Accidents of layout:** awkward overlaps and tangents, heads against busy backgrounds, half-cropped props, crowding on one side, dead space on the other.
 9. **Dead code** left behind by what you replace. Delete it.
 
+## Before you start: is there work here already?
+Run `git log --oneline -8` and `git status`. If your branch already holds work on your job, committed or not, an earlier run of the same job was interrupted. That work is yours: read it, commit what is sound, and carry on from it. Do not start again or redo what is done. (Reviewers: judge what is there, and change nothing.)
+
 ## How to work
 1. **Look first.** Capture your games or models, open the frames full size, and write yourself a ranked list: what would an art director circle in red? Fix from the top. Ten real improvements beat fifty nudges.
 2. **Fix causes, not symptoms.** A bad model gets re-sculpted; it doesn't get hidden, shrunk or covered.
