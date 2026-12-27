@@ -376,14 +376,16 @@ export class Ice {
       for (const i of tris) if (!S.has(i)) S.set(i, [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
       for (let pass = 0; pass < 6; pass++) for (const [i, nb] of rim) { const p = S.get(i); for (let a = 0; a < 3; a++) { let q = 0; for (const j of nb) q += S.get(j)[a]; p[a] += (q / nb.length - p[a]) * 0.55; } }
       const mid = new T.Vector3(); for (const i of tris) mid.add(_v.fromArray(S.get(i))); mid.divideScalar(tris.length);
-      const edges = new Map(), pos = [], put = (i, k) => { const p = S.get(i); pos.push(p[0] - dir[i * 3] * k - mid.x, p[1] - dir[i * 3 + 1] * k - mid.y, p[2] - dir[i * 3 + 2] * k - mid.z); };
+      // front, back and rim are three sheets of their own points: smooth across each, crisp where they meet
+      const edges = new Map(), pos = [], idx = [], ids = new Map();
+      const at = (i, sheet, k) => { const key = i * 8 + sheet; let q = ids.get(key); if (q === undefined) { q = pos.length / 3; ids.set(key, q); const p = S.get(i); pos.push(p[0] - dir[i * 3] * k - mid.x, p[1] - dir[i * 3 + 1] * k - mid.y, p[2] - dir[i * 3 + 2] * k - mid.z); } return q; };
       for (let t = 0; t < tris.length; t += 3) {
         const [a, b, d] = [tris[t], tris[t + 1], tris[t + 2]];
-        put(a, 0); put(b, 0); put(d, 0); put(a, T0); put(d, T0); put(b, T0);
+        idx.push(at(a, 0, 0), at(b, 0, 0), at(d, 0, 0), at(a, 1, T0), at(d, 1, T0), at(b, 1, T0));
         for (const [x, y] of [[a, b], [b, d], [d, a]]) { const r = y + '_' + x; if (edges.has(r)) edges.delete(r); else edges.set(x + '_' + y, [x, y]); }
       }
-      for (const [x, y] of edges.values()) { put(x, 0); put(x, T0); put(y, 0); put(y, 0); put(x, T0); put(y, T0); }
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+      for (const [x, y] of edges.values()) { const x0 = at(x, 2, 0), x1 = at(x, 3, T0), y0 = at(y, 2, 0), y1 = at(y, 3, T0); idx.push(x0, x1, y0, y0, x1, y1); }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
       const o = new T.Mesh(g, shardMat); o.position.copy(mid); o.renderOrder = 3;
       out.push({ mesh: o, dir: mid.clone().sub(C).normalize(), y: mid.y });
     }

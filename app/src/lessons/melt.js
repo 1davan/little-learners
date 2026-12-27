@@ -18,7 +18,6 @@ import { fx } from '../engine/fx.js';
 import { cursor } from '../engine/cursor.js';
 import { setCamera, camera, project, screenRadius } from '../engine/stage.js';
 import { Ease } from '../engine/tween.js';
-import { TABLET } from '../engine/toon.js';
 import { Ice } from './melt-ice.js';
 import { LOOKS, makeSnow, makeFire, Puddle, Water, Puffs, groundAt, pool } from './melt-stage.js';
 import { Tool, isHot, boxOf } from './melt-tools.js';
@@ -73,7 +72,7 @@ export default class MeltLesson extends Lesson {
     const v = this.view(); setCamera(v.pos, v.look);
     const onSize = () => { if (!this.busyCam && this.view) { const q = this.view(); setCamera(q.pos, q.look); } };
     addEventListener('resize', onSize); this.offs.push(() => removeEventListener('resize', onSize));
-    if (this.pip) { this.pip.position.set(-3.55, 0, -0.7); this.pip.rotation.y = 0.7; this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72; }
+    if (this.pip) { this.pip.position.set(L === 1 ? -4.75 : -3.55, 0, L === 1 ? -1.3 : -0.7); this.pip.rotation.y = 0.7; this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72; }
     if (L === 0) {
       const fox = (this.fox = this.friend('fox', 2.1)); this.sit(fox, 0);
       this.addTool('sun', V3(2.75, 3.05, 1.0)); this.tool = this.tools[0];
@@ -110,7 +109,7 @@ export default class MeltLesson extends Lesson {
     const b = boxOf(o), w = Math.max(spec.h < 1.6 && spec.who ? 1.9 : 2.35, Math.min(3.0, (b.max.x - b.min.x) + 0.62)), h = Math.min(2.95, spec.h + 0.62), d = clamp((b.max.z - b.min.z) + 0.5, 1.7, 2.3);
     o.position.set(-(b.max.x + b.min.x) / 2 * (spec.who ? 0.5 : 1), spec.who ? 0.05 : 0.26, 0);
     if (spec.who && -b.min.z > d / 2) o.position.z = -b.min.z - d / 2 + 0.12;
-    const ice = new Ice({ w, h, d, inner: o, seed: seed + 3, N: TABLET ? 20 : 26, tint: this.look.tint });
+    const ice = new Ice({ w, h, d, inner: o, seed: seed + 3, N: 20, tint: this.look.tint });
     ice.group.position.copy(at); ice.spec = spec; ice.obj = o; ice.zf = d / 2;
     const c = pool(this.look.contact, w * 1.75, d * 1.75, 0.55); ice.shade = c; ice.group.add(c);
     this.stage.add(ice.group); this.shadeFrozen(o, false);
@@ -134,7 +133,7 @@ export default class MeltLesson extends Lesson {
       for (let k = 1; k < 3; k++) if (this.blocks[r + k]) this.slide(this.blocks[r + k], QUEUE[k], 1.15 + k * 0.12);
     }
     this.begin(ice);
-    if (this.level === 1) this.offer(ice.spec);
+    if (this.level === 1) { if (r) this.s.wait(0.3).then(() => this.offer(ice.spec)); else this.offer(ice.spec); }
     this.cue();
   }
   begin(ice) { this.ice = ice; this.phase = 'melt'; this.ticks = 0; this.base = this.puddle.want; if (this.chars) this.scanChars(); }
@@ -150,9 +149,9 @@ export default class MeltLesson extends Lesson {
     }
     this.tool = null;
   }
-  clearTools() {
-    for (const t of this.tools) { t.away = true; t.held = 0; this.s.anim(0.35, (e) => { const k = Math.max(0.001, 1 - e); t.size = k; t.big = k; if (t.stand) t.stand.scale.setScalar(k * 0.8); }, Ease.in).then(() => { this.stage.remove(t.obj); if (t.stand) this.stage.remove(t.stand); t.obj.visible = false; }); }
-    this.tools = []; this.tool = null;
+  clearTools(which = () => true) {
+    for (const t of this.tools.filter((q) => !q.away && which(q))) { t.away = true; t.held = 0; this.s.anim(0.35, (e) => { const k = Math.max(0.001, 1 - e); t.size = k; t.big = k; if (t.stand) t.stand.scale.setScalar(k * 0.8 + 0.001); }, Ease.in).then(() => { this.stage.remove(t.obj); if (t.stand) this.stage.remove(t.stand); t.obj.visible = false; this.tools = this.tools.filter((q) => q !== t); }); }
+    this.tools = this.tools.filter((t) => !t.away || t.obj.visible); if (this.tool && this.tool.away) this.tool = null;
   }
 
   promptText() {
@@ -320,10 +319,12 @@ export default class MeltLesson extends Lesson {
   open(ice) {
     this.phase = 'open'; ice.dead = true; ice.crack = 0; this.dripT = 0;
     const gp = ice.group.position;
-    this.snd.crack();
+    this.snd.crack(); if (this.level > 0) this.clearTools((t) => !t.hot);
     for (const q of ice.shatter()) {
       const m = q.mesh; m.position.applyMatrix4(ice.group.matrixWorld); this.stage.add(m);
       const v = q.dir.clone().multiplyScalar(1.5 + Math.random() * 0.7); v.y = Math.max(0.4, v.y) + 1.1 + Math.random() * 0.8; v.z = clamp(v.z, -1.2, 1.0);
+      const go = this.party ? this.party.aside : FREED, gl = Math.hypot(go.x, go.z), k = (v.x * go.x + v.z * go.z) / gl; // the way out is kept clear
+      if (k > -0.3 && !ice.slab) { v.x -= (go.x / gl) * (k + 0.3); v.z -= (go.z / gl) * (k + 0.3); }
       this.shards.push({ m, v, w: V3(Math.random() - 0.5, Math.random() - 0.5, (Math.random() - 0.5) * 1.4).multiplyScalar(4), t: 0, down: 0, r: 0.12 });
     }
     ice.hide(); ice.shade.visible = false;
@@ -456,9 +457,9 @@ export default class MeltLesson extends Lesson {
   onFinale() { this.phase = 'done'; this.ptr.clear(); this.busyCam = true; for (const t of this.tools) { t.held = 0; t.glad = 8; } if (this.level === 1) this.clearTools(); if (this.party) this.party.finale(); }
   creationView() {
     const b = new T.Box3(), v = V3(0, 0, 0); for (const g of [...this.friends, ...this.made]) { if (g.parent !== this.stage) continue; g.getWorldPosition(v); b.expandByPoint(v); b.expandByPoint(v.clone().setY(g.userData.tall || 1.2)); }
-    if (this.fire) b.expandByPoint(FIRE);
+    if (this.fire) b.expandByPoint(this.fire.position);
     const c = b.getCenter(V3(0, 0, 0)), sz = b.getSize(V3(0, 0, 0)), th = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), a = innerWidth / innerHeight;
-    const d = Math.max((sz.x / 2 + 1.0) / (th * a), (2.0) / (th * 0.62)) + sz.z / 2;
+    const d = Math.max((sz.x / 2 + 1.0) / (th * a), 1.5 / (th * 0.62)) + sz.z / 2;
     const look = V3(c.x, 1.15, c.z);
     const s = this.tools[0]; if (s && s.id === 'sun') s.home.set(c.x - Math.min(2.6, sz.x * 0.5), 3.1, c.z + 0.4), s.wait = 0;
     return { pos: V3(c.x - 0.6, 2.9, c.z + d), look };

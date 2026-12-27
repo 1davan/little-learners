@@ -13,15 +13,15 @@ export const LOOKS = [
   { base: 0x9fb2e4, light: 0xc3d2f6, shade: 0x7f92d0, edge: 0x93a6dc, shadow: 0x6a78bc, tint: 0xdce8ff, contact: 0x3c4a96, fire: 0.4 },
 ];
 
-export function makeSnow(level, { back = -8.2 } = {}) {
+export function makeSnow(level, { back = -8.2, n = 7 } = {}) {
   const L = LOOKS[level], g = new T.Group();
   const p = paintPatch('pit', 34, 25, { base: L.base, light: L.light, shade: L.shade, edge: L.edge, shadow: L.shadow });
   p.position.set(0, 0.006, -3.2); p.renderOrder = -6; g.add(p);
   // drifts along the back: whatever is behind them, the play is in snow
   const items = [];
-  for (let i = 0; i < 9; i++) {
-    const k = (i - 4) / 4, s = 1 + 0.35 * Math.sin(i * 2.7);
-    items.push({ x: k * 13.5 + Math.sin(i * 4.1) * 0.6, y: -0.12, z: back - 1.4 * (1 - k * k) + Math.sin(i * 1.9) * 0.6, ry: i * 1.3, s: [2.5 * s, 2.4 + 0.9 * Math.sin(i * 1.7 + 1), 1.7] });
+  for (let i = 0; i < n; i++) {
+    const k = (i / (n - 1)) * 2 - 1, s = 1 + 0.35 * Math.sin(i * 2.7);
+    items.push({ x: k * 13.5 + Math.sin(i * 4.1) * 0.6, y: -0.12, z: back - 1.4 * (1 - k * k) + Math.sin(i * 1.9) * 0.6, ry: i * 1.3, s: [3.1 * s, 2.4 + 0.9 * Math.sin(i * 1.7 + 1), 1.7] });
   }
   const d = scInstances('prop_melt_stand', 'prop_melt_stand', items, { tint: new T.Color(0xffffff).lerp(new T.Color(L.light), 0.8).getHex(), ink: 0.02 });
   if (d) g.add(d);
@@ -38,7 +38,7 @@ export function pool(col, w, d, a, blend = T.NormalBlending) { // a soft patch o
 }
 export function makeFire(level) {
   const g = new T.Group(), f = makeBonfire();
-  f.traverse((o) => { if (o.isSprite) { o.material.opacity = level === 2 ? 0.3 : 0.1; o.visible = level > 0; } });
+  f.traverse((o) => { if (o.isSprite) { o.material.opacity = 0.3; o.visible = level === 2; } });
   g.add(f, pool(0xffb25e, 6.4, 4.4, LOOKS[level].fire + 0.12));
   g.userData.anim = f.userData.anim;
   return g;
@@ -94,7 +94,7 @@ const _m = new T.Matrix4(), _q = new T.Quaternion(), _s = new T.Vector3(), _p = 
 export class Water {
   constructor(root, puddles, onPlink = () => {}) {
     this.puddles = puddles; this.onPlink = onPlink;
-    const mat = toon(0xa5e4fb, { emissive: 0x2f9fd0, emissiveIntensity: 0.18 });
+    const mat = toon(0x9bd8ff, { emissive: 0x2f8fe0, emissiveIntensity: 0.3 });
     this.max = 96;
     const im = (this.im = new T.InstancedMesh(dropGeo, mat, this.max));
     im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); im.renderOrder = 4; im.userData.sh = 1;

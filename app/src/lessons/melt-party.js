@@ -98,7 +98,7 @@ export function party(game) {
 
   // ---------------------------------------------------------------- the yard
   P.build = () => {
-    const snow = makeSnow(2, { back: -8.6 }); snow.children[0].position.x = 2; stage.add(snow);
+    const snow = makeSnow(2, { back: -8.6, n: 5 }); snow.children[0].position.x = 2; stage.add(snow);
     const v = game.view(); setCamera(v.pos, v.look);
     const onSize = () => { if (!game.busyCam && game.view) { const q = game.view(); setCamera(q.pos, q.look); } };
     addEventListener('resize', onSize); game.offs.push(() => removeEventListener('resize', onSize));
@@ -121,11 +121,11 @@ export function party(game) {
     // three friends behind the gate
     [['penguin', 1.6, -1.05, -3.35], ['bear', 1.65, 0, -3.95], ['bunny', 1.85, 1.05, -3.35]].forEach(([who, h, x, z], i) => {
       const g = game.friend(who, h); g.position.set(GX + x, 0, z); g.rotation.y = -x * 0.12; stage.add(g); g.updateMatrixWorld(true);
-      const a = g.userData.anchors, b = g.userData.bones.armR, hand = b.worldToLocal(V3(...a.handR).applyMatrix4(g.matrixWorld));
+      const a = g.userData.anchors, b = (g.userData.arms || g.userData.wings)[1], hand = b.worldToLocal(V3(...a.handR).applyMatrix4(g.matrixWorld));
       friends.push({ g, hand, i, spot: V3([3.45, 4.95, 6.4][i], 0, [0.05, -0.1, 0.05][i]), via: V3(GX + x * 0.55, 0, GZ), lolly: null }); game.friends.push(g);
     });
     // the gate's sheet of ice, and the last frozen one, already waiting in the corner
-    const ice = new Ice({ w: 2.86, h: 2.68, d: 0.42, inner: null, seed: 5, bubbles: 14, tint: L.tint }); ice.group.position.set(GX, 0, GZ); ice.zf = 0.21; ice.spec = {}; ice.obj = null;
+    const ice = new Ice({ w: 2.86, h: 2.68, d: 0.42, inner: null, N: 20, seed: 5, bubbles: 14, tint: L.tint }); ice.group.position.set(GX, 0, GZ); ice.zf = 0.21; ice.spec = {}; ice.obj = null;
     stage.add(ice.group); ice.shade = pool(L.contact, 3.2, 1.6, 0.35); ice.group.add(ice.shade);
     seal = game.makeBlock({ who: 'seal', h: 1.5 }, 11, V3(-4.0, 0, -0.25));
     game.blocks = [ice, seal]; game.plan = [];
@@ -139,7 +139,7 @@ export function party(game) {
     game.ice = null; game.phase = 'party';
     if (r < 4) game.demoDone = false; // a new thing to do: show it once
     if (phase === 'snow') {
-      cloud = game.addTool('cloud', V3(1.95, 2.95, 0.55)); cloud.big = 0.01; cloud.size = 0.01; s.anim(0.45, (_, p) => { cloud.size = Math.max(0.01, Ease.back(p)); });
+      cloud = game.addTool('cloud', V3(1.95, 2.95, 0.55)); cloud.small = 1; cloud.big = 0.01; cloud.size = 0.01; s.anim(0.45, (_, p) => { cloud.size = Math.max(0.01, Ease.back(p)); });
     }
     if (phase === 'gate') { game.puddle0 = game.puddle; game.puddle = P.puddle2; see('B'); offer(['sun', 'snowball', 'icecream'], [2, 0, 1], GX, 1.35); game.begin(game.blocks[0]); }
     if (phase === 'hand') wishes();
@@ -256,7 +256,7 @@ export function party(game) {
   }
 
   // ---------------------------------------------------------------- the gate opens
-  P.opened = (ice) => { game.payoffP = come(); game.success(V3(GX, 1.2, GZ), '', { still: 0 }); };
+  P.opened = (ice) => { game.clearTools(); game.payoffP = come(); game.success(V3(GX, 1.2, GZ), '', { still: 0 }); };
   async function come() {
     for (const f of friends) setFace(f.g.userData.face, 'joy');
     play('penguin');
@@ -288,6 +288,7 @@ export function party(game) {
       if (p) { const f = screenToPlaneZ(p.x, p.y, 1.0); l.o.position.set(f.x, Math.max(0.3, f.y), 1.0); l.o.rotation.z = Math.PI * smooth(0, 1, l.flip); }
       else if (sel === l) { l.o.position.lerp(_a.set(l.home.x, RIM + 0.55 + Math.sin(t * 3) * 0.03, 0.75), Math.min(1, dt * 10)); l.o.rotation.z = Math.PI * smooth(0, 1, l.flip); }
     }
+    for (const f of friends) if (f.holds) { const o = f.g.userData.pose; o.fwd = 1.15; o.upR = Math.max(o.upR, 0.32); inHand(f, f.holds.position, f.holds.quaternion); }
     for (const f of friends) if (f.wish) { f.wish.position.y = f.g.userData.tall + 0.95 + Math.sin(t * 1.8 + f.i) * 0.03; f.wish.position.x = f.g.position.x + 0.42; }
   }
   async function goBack(l) { // out of her hand and into its mould again, from above
@@ -303,16 +304,17 @@ export function party(game) {
     give(l, f);
   }
   const pulse = (f) => f.wish && s.anim(0.5, (_, p) => { f.wish.scale.setScalar(1 + 0.22 * Math.sin(p * Math.PI)); });
+  // the lolly stays upright in the friend's paw, whatever the arm does
+  const inHand = (f, at, q) => { const g = f.g, b = (g.userData.arms || g.userData.wings)[1]; b.updateWorldMatrix(true, false); at.copy(f.hand).applyMatrix4(b.matrixWorld); q.setFromEuler(_e.set(0.1, g.rotation.y, Math.PI + 0.12, 'YXZ')); at.y += 0.2; at.x += Math.sin(g.rotation.y) * 0.1; at.z += Math.cos(g.rotation.y) * 0.1; };
   async function give(l, f) {
-    l.given = true; l.held = null; f.lolly = l; const g = f.g, u = g.userData, o = u.pose, b = u.bones.armR, hand = V3(0, 0, 0);
+    l.given = true; l.held = null; f.lolly = l; const g = f.g, u = g.userData, o = u.pose, hand = V3(0, 0, 0);
     stage.attach(l.o); const a = l.o.position.clone(), k0 = l.o.scale.x, q0 = l.o.quaternion.clone(), q1 = new T.Quaternion(), k1 = 0.62; setFace(u.face, 'joy'); sfx.pup();
     s.anim(0.3, (e) => { f.wish.scale.setScalar(Math.max(0.001, 1 - e)); }, Ease.in).then(() => { stage.remove(f.wish); f.wish = null; });
     await s.anim(0.42, (_, p) => {
-      const e = Ease.inOut(p); o.upR = 0.75 * e; o.fwd = 0.55 * e; b.updateWorldMatrix(true, false); hand.copy(f.hand).applyMatrix4(b.matrixWorld);
-      q1.setFromEuler(_e.set(0.12, g.rotation.y, Math.PI + 0.1)); _b.set(0, 0.24 * k1, 0); hand.add(_b);
+      const e = Ease.inOut(p); f.arm = e; o.upR = 0.32 * e; o.fwd = 1.15 * e; inHand(f, hand, q1);
       l.o.position.lerpVectors(a, hand, e); l.o.quaternion.slerpQuaternions(q0, q1, e); l.o.scale.setScalar(k0 + (k1 - k0) * e);
     });
-    b.attach(l.o); play(u.kind); lick(f);
+    f.holds = l.o; play(u.kind); lick(f);
     if (friends.every((q) => q.lolly) && phase === 'hand') { phase = 'handed'; game.payoffP = s.wait(1.15); game.success(f.g.position.clone().setY(1.2), '', { still: 0 }); }
   }
   async function lick(f) { const o = f.g.userData.pose; for (let i = 0; i < 3; i++) await s.anim(0.5, (_, p) => { const e = Math.sin(p * Math.PI); o.hx = 0.14 * e; o.hy = -0.22 * e; o.k = -0.02 * e; }); o.hx = o.hy = o.k = 0; setFace(f.g.userData.face, 'happy'); }
@@ -374,9 +376,9 @@ export function party(game) {
   P.errorless = () => { if (phase === 'hand') { const f = friends.find((q) => !q.lolly), l = f && lollies[f.want]; if (l) game.addHalo(l.o, 0.7); return true; } return P.owns; };
 
   P.after = async () => {
-    if (phase === 'frozen') { const c = cloud; c.away = true; game.tools = []; s.anim(1.6, (_, p) => { c.goal = null; c.home.set(1.95 + p * 0.5, 2.95 + p * 3.4, -0.5 - p * 2); c.pos.copy(c.home); c.update(0.016, game.puffs, game.flakes); }).then(() => stage.remove(c.obj)); }
+    if (phase === 'poured') for (const j of jugs) game.fadeAway(j.o, 0.5); // empty: out of the way
+    if (phase === 'frozen') { const c = cloud; c.away = true; game.tools = game.tools.filter((q) => q !== c); game.tool = null; s.anim(1.6, (_, p) => { c.goal = null; c.home.set(1.95 + p * 0.5, 2.95 + p * 3.4, -0.5 - p * 2); c.pos.copy(c.home); c.update(0.016, game.puffs, game.flakes); }).then(() => stage.remove(c.obj)); }
     if (phase === 'gate') { game.clearTools(); }
-    if (phase === 'handed') { const n = V3(0, 0, 0); for (const f of friends) game.scanChars(); }
     if (phase === 'block') game.clearTools();
   };
   P.aside = V3(0.35, 0, 1.0);
