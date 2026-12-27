@@ -37,7 +37,7 @@ export default class HatchLesson extends Lesson {
   // ================================================================ the scene
   build() {
     const L = this.level, big = L === 0;
-    this.goSide = 'right';
+    this.goSide = big ? 'left' : 'right'; // clear of Mummy's face and of the card
     this.demoDur = 2.6;
     this.pip.visible = false; // Mummy is the audience here; Pip speaks from the caption
     this.eggS = big ? 1.45 : 0.85;
@@ -51,7 +51,7 @@ export default class HatchLesson extends Lesson {
     this.sign = makeSign(); this.sign.scale.setScalar(0.86); this.sign.position.set(-4.05, this.top, this.bankZ + 0.55); this.sign.rotation.y = 0.16;
     const mum = (this.mum = makeMummy());
     mum.scale.setScalar(big ? 0.8 : 0.75); mum.userData.baseScale = mum.scale.x;
-    mum.position.set(this.mumX, this.top, this.bankZ + 0.1); mum.rotation.y = -0.42;
+    mum.position.set(this.mumX, this.top, this.bankZ + 0.1); mum.rotation.y = big ? -0.3 : -0.42;
     this.root.add(this.bank, this.sign, mum);
 
     this.setVolcano();
@@ -104,7 +104,7 @@ export default class HatchLesson extends Lesson {
   layout() {
     this.bankS = 0.78;
     this.top = TURF * this.bankS;
-    this.mumX = this.level ? 2.75 : 3.55;
+    this.mumX = this.level ? 2.75 : 3.92; // (Level 1: far enough from the last egg to nod without touching it)
     const tv = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), th = tv * camera.aspect, L = this.level;
     this.shot = [{ x: 0, y: 1.5, h: 4.5, w: 4.2, tilt: 0.2 }, { x: 0.08, y: 1.42, h: 4.35, w: 6.6, tilt: 0.3 }, { x: 0, y: 1.42, h: 4.35, w: 6.6, tilt: 0.33 }][L];
     this.dist = Math.max(this.shot.h / 2 / tv, this.shot.w / 2 / th);
@@ -115,7 +115,7 @@ export default class HatchLesson extends Lesson {
     const tv = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), th = tv * camera.aspect;
     const at = (x, y, z, h, w, tilt) => { const d = Math.max(h / 2 / tv, w / 2 / th); return { pos: V(x, y + d * Math.sin(tilt), z + d * Math.cos(tilt)), look: V(x, y, z) }; };
     const lift = (h, w) => Math.max(0, w / 2 / th * tv - h / 2) * 0.85; // (a squarer window shows more sky, not more ground)
-    if (name === 'end') return this.level === 0 ? at(2.4, this.top + 1.12 + lift(3.9, 6.6), this.bankZ + 0.6, 3.9, 6.6, 0.1) : at(1.42, this.top + 1.3 + lift(4.4, 8.9), this.bankZ + 0.6, 4.4, 8.9, 0.16);
+    if (name === 'end') return this.level === 0 ? at(2.5, this.top + 1.12 + lift(3.9, 6.6), this.bankZ + 0.6, 3.9, 6.6, 0.1) : at(1.42, this.top + 1.3 + lift(4.4, 8.9), this.bankZ + 0.6, 4.4, 8.9, 0.16);
     const s = this.shot;
     return at(s.x, s.y, 0, s.h, s.w, s.tilt);
   }
@@ -464,13 +464,14 @@ export default class HatchLesson extends Lesson {
   async leap(b, to, { h = 1, dur = 0.7, spin = 0, land = true } = {}) {
     this.s.anim(0.3, (k) => this.tuck(b, mix(b.userData.bones && b.userData.bones.legL ? b.userData.bones.legL.scale.x : 1, 1, k))).then(() => this.tuck(b, 1));
     to = to.clone();
+    dur *= clamp(b.position.distanceTo(to) / 4.6, 1, 1.4); // (a long way takes longer)
     const S = this.babyS, from = b.position.clone(), r0 = b.rotation.y, turn = spin * 0.75, pose = b.userData.pose;
     const sq = (k) => b.scale.set(S / Math.sqrt(k), S * k, S / Math.sqrt(k));
     await this.s.anim(0.13, (k) => { sq(1 - 0.16 * k); if (pose) pose.up = -0.2 * k; }, Ease.inOut);
     hsfx.peep(b.userData.ci, 'soft');
     await this.s.anim(dur, (_, p) => {
       b.position.lerpVectors(from, to, p); b.position.y += 4 * p * (1 - p) * h;
-      b.position.x = mix(from.x, to.x, 1 - (1 - p) ** 2); // (sideways first, so it comes down clear of whoever stands next to its place)
+      b.position.x = mix(from.x, to.x, 1 - (1 - p) ** (this.level ? 1.3 : 2)); // (sideways first, so it comes down clear of whoever stands next to its place)
       b.rotation.y = r0 + turn * Math.sin(p * Math.PI) ** 0.8; b.rotation.z = -spin * 0.1 * Math.sin(p * Math.PI * 2);
       sq(p < 0.16 ? 0.84 + 0.26 * (p / 0.16) : 1 + 0.1 * (1 - 2 * p) ** 2);
       if (pose) pose.up = 1.0 * Math.sin(Math.min(1, p * 1.15) * Math.PI);
@@ -486,7 +487,7 @@ export default class HatchLesson extends Lesson {
   mumJoy() {
     const m = this.mum, f = m.userData.face, o = m.userData.pose;
     if (f) { setFace(f, 'joy'); this.s.wait(1.1).then(() => setFace(f, 'happy')); }
-    if (o && !m.userData.poking) this.s.anim(1.2, (_, p) => { if (!m.userData.poking) { o.neck = 0.34 * Math.sin(p * Math.PI) ** 2; o.hx = 0.12 * Math.sin(p * Math.PI * 2); } }).then(() => { if (!m.userData.poking) { o.neck = o.hx = 0; } });
+    if (o && !m.userData.poking) this.s.anim(1.2, (_, p) => { if (!m.userData.poking) { o.neck = (this.level ? 0.34 : 0.2) * Math.sin(p * Math.PI) ** 2; o.hx = 0.12 * Math.sin(p * Math.PI * 2); } }).then(() => { if (!m.userData.poking) { o.neck = o.hx = 0; } });
   }
 
   // ---- each baby is a little different (they do it on the bank, while the next egg is already hers) ----
@@ -706,6 +707,7 @@ export default class HatchLesson extends Lesson {
     // lean toward the camera's own left and right, whichever way the speckles face
     const ry = e.g.rotation.y; e.g.rotation.order = 'ZXY'; e.g.rotation.set(e.lx, ry, e.lz);
     const glow = e.u.halo, go = e.state === 'nest' ? e.shown * e.shown * (e.hot ? 0.5 + 0.1 * Math.sin(t * 5 + e.ph) : 0.34) * (this.level ? 0.62 / Math.sqrt(e.nest.slots.length) : 1) : 0; // (many warm eggs together share one glow)
+    glow.position.set(0.42 * Math.sin(ry), 0.52, -0.42 * Math.cos(ry)); // always right behind it, whichever way it is turned
     glow.visible = go > 0.02; glow.material.opacity = go;
   }
 
@@ -742,7 +744,7 @@ export default class HatchLesson extends Lesson {
   onFinale() {
     this.phase = 'end'; this.ptrs.clear();
     if (this.level === 0) {
-      const M = this.mumX, z = this.bankZ + 0.95, spots = [[M - 2.16, z + 0.05], [M - 1.08, z + 0.2], [M - 0.02, z + 0.36], [M + 1.05, z + 0.14], [M - 3.24, z + 0.14]];
+      const M = this.mumX - 0.37, z = this.bankZ + 0.95, spots = [[M - 2.16, z + 0.05], [M - 1.08, z + 0.2], [M - 0.02, z + 0.36], [M + 1.05, z + 0.14], [M - 3.24, z + 0.14]];
       const order = [4, 0, 1, 2, 3]; // left to right, as they stood
       this.family.forEach((m, i) => {
         const [x, zz] = spots[order[i]]; m.spot.set(x, this.top, zz);
