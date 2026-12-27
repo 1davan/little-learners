@@ -179,14 +179,14 @@ function piano(m, sr) {
     // and is too soft to wake the very high ones
     const a = (Math.abs(Math.sin(Math.PI * n * strike)) + 0.3) / n ** fall * Math.sqrt(1 + (n / 5) ** 2) * (Math.exp(-((f / 7000) ** 1.4)) + 0.004) * ripple(f) * (0.85 + 0.3 * rnd());
     if (a > top) top = a;
-    const slow = (12.5 - k * 3) / (1 + 0.3 * (n - 1) + (f / 3300) ** 2), fast = slow * (0.22 + 0.06 * rnd());
+    const slow = (7.5 - k * 2) / (1 + 0.3 * (n - 1) + (f / 3300) ** 2), fast = slow * (0.22 + 0.06 * rnd());
     // together the strings push the bridge hard and that sound dies quickly; out of step they barely move it, and
     // that part lingers and beats slowly: the strong start and long singing tail of a piano note
     partial(out, sr, f, a * 0.6, fast, 0, { attack: 0.002 });
     if (n <= 10) {
       const j = 1 + 0.25 * (rnd() - 0.5), ph = rnd() * 1.2;
       partial(out, sr, f * d1 ** j, a * (0.27 + 0.08 * rnd()), slow, ph, { attack: 0.004 });
-      partial(out, sr, f * d2 ** j, a * (0.08 + 0.05 * rnd()), slow * 0.82, -ph, { attack: 0.004 });
+      partial(out, sr, f * d2 ** j, a * (0.05 + 0.04 * rnd()), slow * 0.82, -ph, { attack: 0.004 });
     } else partial(out, sr, f * d1, a * 0.36, slow, rnd(), { attack: 0.003 });
   }
   // the knock of hammer and key through the soundboard: stronger against the note the higher it is

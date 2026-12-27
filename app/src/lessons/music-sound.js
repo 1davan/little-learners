@@ -24,8 +24,8 @@ export const EXTRA = Object.entries(TAKES).flatMap(([id, n]) => Array.from({ len
 // corner is against the rest of the game (a full song sits near the voice; one note is softer than a spoken word).
 export const REACH = 4, KNEE = 0.75; // the limiter's curve covers peaks up to REACH and is a straight line below KNEE
 export const MIX = 1.85 / REACH;      // the band into the limiter (music.js turns this down while a line is spoken)
-export const LEVEL = [0.85, 1.3, 1.2, 1.2], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.26, 0.26, 0.17, 0.28];
-export const BEAT_LEVEL = 0.8, OUT = 1.18, MAX_VOICES = 16; // OUT: after the limiter; at full volume the loudest hit stays just under full scale
+export const LEVEL = [0.85, 1.45, 1.2, 1.3], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.26, 0.26, 0.17, 0.28];
+export const BEAT_LEVEL = 0.8, OUT = 1.15, MAX_VOICES = 16; // OUT: after the limiter; at full volume the loudest hit stays just under full scale; never more than 16 sounds at once, the beat's tick included
 
 // How one touch sounds. i: instrument, m: the sound, v: strength 0..1, rnd: a 0..1 random source, n: how many times
 // this pad has been played, has(id): is that take rendered yet. A harder touch is louder and also brighter (a
@@ -35,8 +35,10 @@ export function voice(i, m, v, rnd = Math.random, n = 0, has = () => true) {
   const wob = rnd() - 0.5;
   if (i === DRUMS) { const k = TAKES[m] ? n % TAKES[m] : 0; if (k && has(m + '.' + k)) id = m + '.' + k; rate = 1 + wob * (m === 'tomH' || m === 'tomL' ? 0.003 : 0.012); } // (the toms are tuned to the song, so they barely move)
   else if (i === GUITAR) rate = 1 + wob * 0.0012; // within a cent: the finger never lands in quite the same place
-  const top = i === GUITAR ? 500 + 10000 * v * v : i === PIANO ? 700 + 11000 * v ** 2.5 : i === DRUMS ? (m === 'hat' || m === 'cymbal' ? 4000 + 12000 * v ** 1.5 : 800 + 13000 * v ** 2.5) : 1200 + 12000 * v ** 2.5; // Hz: where the highs are rolled off (metal stays metal)
-  return { id, rate, gain: (0.18 + 0.82 * v ** 1.4) * (1 + 0.07 * (rnd() - 0.5)), lp: top > 11000 && i !== PIANO ? null : { f: Math.min(16000, top * (i === PIANO ? 1 : 0.92 + 0.16 * rnd())), q: 0.4 } }; // (the piano always has one: its damper uses it)
+  // tone: everything above `f` Hz is turned down by `db` for a softer touch (a shelf, so the whole upper half of the sound mellows,
+  // not just its top edge). At a firm touch each instrument is as it was made; softer ones are rounder.
+  const [f, full, per] = i === GUITAR ? [900, 0.9, 13] : i === PIANO ? [1000, 0.8, 24] : i === DRUMS ? [m === 'hat' || m === 'cymbal' ? 5000 : 1400, 0.95, 20] : [2000, 0.9, 20];
+  return { id, rate, gain: (0.18 + 0.82 * v ** 1.4) * (1 + 0.07 * (rnd() - 0.5)), tone: { f, db: Math.max(-12, Math.min(1.5, per * (v - full))) + (i === PIANO ? 0 : 0.8 * (rnd() - 0.5)) } };
 }
 
 const raw = new Map(); // rendered once per sample rate, kept for the next visit
@@ -139,7 +141,7 @@ export class Band {
     const old = this.last.get(key);
     if (old) this.end(old, t, 0.007);
     const room = blend(loudNow(this.voices, t, c.sampleRate));
-    if (this.voices.size >= MAX_VOICES) { const o = quietest(this.voices, t, c.sampleRate); if (o) { this.end(o, t, 0.02); this.voices.delete(o); } } // too many at once: the faintest one bows out
+    this.makeRoom(t);
     const s = c.createBufferSource(), g = c.createGain(), sr = c.sampleRate;
     const n = (this.hits.get(key) || 0) + 1; this.hits.set(key, n);
     const w = voice(i, m, v, Math.random, n, (id) => raw.has(id + sr));
@@ -147,7 +149,7 @@ export class Band {
     s.playbackRate.value = w.rate;
     g.gain.value = w.gain * room;
     let f = null;
-    if (w.lp) { f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = w.lp.q; f.frequency.value = w.lp.f; s.connect(f); f.connect(g); } // softer is also mellower
+    if (i === PIANO || Math.abs(w.tone.db) > 0.4) { f = c.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = w.tone.f; f.gain.value = w.tone.db; s.connect(f); f.connect(g); } // softer is also mellower (the piano always has one: its damper uses it)
     else s.connect(g);
     g.connect((loop ? this.loop : this.live)[i]);
     s.start(t);
@@ -157,11 +159,14 @@ export class Band {
     if (i === PIANO && hold) this.release(q, t + hold);
     return q;
   }
+  // too many at once: the faintest one bows out (in 20 ms, so it makes no click)
+  makeRoom(t) { if (this.voices.size >= MAX_VOICES) { const o = quietest(this.voices, t, this.ctx.sampleRate); if (o) { this.end(o, t, 0.02); this.voices.delete(o); } } }
   end(q, t, tau) { if (!(q.off <= t)) { q.off = t; q.tau = tau; } try { q.g.gain.setTargetAtTime(0, t, tau); q.s.stop(t + tau * 9); } catch (e) { /* already over */ } }
   // a piano key comes up: the felt settles on the strings (a quick poke still sings for a moment)
-  release(q, t) { this.end(q, t + 0.16, 0.11); if (q.f) { try { q.f.frequency.setTargetAtTime(500, t + 0.14, 0.09); } catch (e) { /* */ } } } // the felt takes the brightness first
+  release(q, t) { this.end(q, t + 0.16, 0.11); if (q.f) { try { q.f.gain.setTargetAtTime(-24, t + 0.14, 0.09); q.f.frequency.setTargetAtTime(400, t + 0.14, 0.09); } catch (e) { /* */ } } } // the felt takes the brightness first
   tick(id, v, when) {
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), q = { s, g };
+    this.makeRoom(Math.max(when, c.currentTime)); // (the beat counts as a voice too)
     s.buffer = this.buffer(id); g.gain.value = v; s.connect(g); g.connect(this.beat); s.start(Math.max(when, c.currentTime));
     this.voices.add(q); s.onended = () => { this.voices.delete(q); g.disconnect(); };
   }
