@@ -77,8 +77,9 @@ export default class WeatherLesson extends Lesson {
     const k = (z - camera.position.z) / _d.z; return out.set(camera.position.x + _d.x * k, camera.position.y + _d.y * k);
   }
   ndc(nx, ny, z, out = new T.Vector2()) { return this.onPlane(((nx + 1) / 2) * innerWidth, ((1 - ny) / 2) * innerHeight, z, out); }
+  edge(z) { return this.ndc(1, 0.5, z, _w2).x; } // half the width of the screen, there
   // how big each friend is with n of them out
-  kOf(kind, n) { return (n === 1 ? (kind === 'snow' ? 0.82 : 1) : n === 2 ? { snow: 0.78 }[kind] || 0.86 : 0.62) * Math.min(1, camera.aspect / 1.55); }
+  kOf(kind, n) { return (n === 1 ? (kind === 'snow' ? 0.82 : 1) : n === 2 ? { snow: 0.70 }[kind] || 0.86 : 0.62) * Math.min(1, camera.aspect / 1.55); }
   // where each friend may go: all of it on screen, under the caption, above the grass, and the wind never over the kite
   bounds() {
     camera.updateMatrixWorld(); const n = this.active.length, W = this.W, kz = -0.9;
@@ -364,7 +365,7 @@ export default class WeatherLesson extends Lesson {
       const c = this.makeThing(id), x = ROW.x[i] * Math.min(1, camera.aspect / 1.5), home = new T.Vector3(x, hill(x, ROW.z) + 0.02, ROW.z); c.home = home; c.r = r;
       for (const q of [c.o, c.stand]) if (q) { q.position.copy(home); q.scale.setScalar(0.01); this.root.add(q); }
       c.ph = i * 1.7; c.ks = 0; this.wait(i * 0.07).then(() => this.s.anim(0.38, (e) => { c.ks = e; }));
-      c.tap = input.addDrag(c.o, { radius: 0.85, offset: new T.Vector3(0, 0.5, 0), autoHome: false, minY: home.y, onMove: () => { c.o.position.y = Math.max(home.y, c.o.position.y - 0.62); }, // held by the middle, not by its foot
+      c.tap = input.addDrag(c.o, { radius: 0.85, offset: new T.Vector3(0, 0.5, 0), autoHome: false, minY: home.y, onMove: () => { const p = c.o.position, e = this.edge(home.z) - 0.75; p.x = clamp(p.x, -e, e); p.y = clamp(p.y - 0.62, home.y, 4.6); }, // held by the middle, not by its foot, and always whole on screen
         zones: () => [{ pos: this.P.m.position.clone().setY(this.P.m.position.y + 1.1), radius: 1.7, monkey: true }], onDrop: (zone, info) => this.give(c, zone, info) });
       this.things.push(c);
     });

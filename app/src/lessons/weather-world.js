@@ -245,7 +245,7 @@ void main() {
   kites() {
     const { g: k, tail } = makeKite(); this.kite = k; this.kTail = tail; k.scale.setScalar(0.86); this.root.add(k); this.kNew = 0;
     // kFly, kTop: its own patch of sky, kept clear of the weather friends (set each round by the lesson)
-    const rx = this.L.level === 2 ? 5.75 : 2.95, rz = this.L.level === 2 ? -0.5 : 0.1; this.kRest = V(rx, hill(rx, rz) + 0.42, rz); // (Level 3: it lies by the tree, well away from the things to choose from)
+    const rx = this.L.level === 2 ? 5.75 : 2.95, rz = this.L.level === 2 ? -0.5 : 0.1; this.kRest = V(rx, hill(rx, rz) + (this.L.level === 2 ? 0.52 : 0.42), rz); // (Level 3: it lies by the tree, well away from the things to choose from)
     this.kTop = 3.7; this.kX = this.kFly = 3.0; this.kUp = 0; this.kUpV = 0; this.kHold = 0; this.kP = this.kRest.clone(); this.kV = V(0, 0, 0); this.kDir = 1;
     this.string = new Rope(this.root, 0.013, 0xfffaf0, 20); this.string.m.visible = false; this.holder = null; this._h = V(0, 0, 0); this._k = V(0, 0, 0);
     this.kite.position.copy(this.kRest);
@@ -319,7 +319,7 @@ void main() {
     this.kX += (this.kFly - this.kX) * Math.min(1, dt * 1.6);
     this.kY = (this.kY ?? this.kTop) + (this.kTop - (this.kY ?? this.kTop)) * Math.min(1, dt * 1.6);
     S.set(this.kX + this.kDir * 0.24 + Math.sin(t * 0.9) * 0.18 * u, this.kY + Math.sin(t * 1.35) * 0.13 * u, -0.9);
-    const p = this.kite.position; p.lerpVectors(b, S, e); p.y += Math.sin(e * Math.PI) * 0.35;
+    const p = this.kite.position; p.lerpVectors(b, S, e); p.x = lerp(b.x, S.x, Math.sin(e * Math.PI / 2)); // (out to the side first, then up: round the wind, not behind it)
     // lying back against the grass at rest, face to the wind when up
     const w = U.uWind.value; this.kite.rotation.set(lerp(-1.18, -0.10, e), 0, lerp(0.10, -this.kDir * 0.30 + Math.sin(t * 2.2) * 0.07 * (1 + this.flut) - w * 0.16, e));
     this.kTail.rotation.z += (lerp(0.06, this.kDir * 0.35 + w * 0.55 + Math.sin(t * 3.1) * 0.18, e) - this.kTail.rotation.z) * Math.min(1, dt * 5); this.kTail.rotation.x = lerp(this.L.level === 2 ? 0.10 : 0.30, 0, e);
