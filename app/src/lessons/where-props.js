@@ -12,6 +12,26 @@ import { propModel } from '../engine/prop-models.js';
 const V = (x, y, z) => new T.Vector3(x, y, z);
 const SAND = 0xf2cf7e, SAND_DK = 0xd9b062;
 
+// The box model without its floor, for the box a friend hides under (the floor came down through the friend's head).
+// Same vertices, fewer triangles; made once per model part and shared.
+const noFloor = new Map();
+function dropFloor(o) {
+  const g0 = o.geometry, p = g0.attributes.position;
+  if (!noFloor.has(g0)) {
+    const g = new T.BufferGeometry(), ix = g0.index, keep = [];
+    for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]);
+    const floor = (i) => p.getY(i) < 0.14 && Math.abs(p.getX(i)) < 1.07 && Math.abs(p.getZ(i)) < 0.82;
+    for (let i = 0; i < ix.count; i += 3) {
+      const a = ix.getX(i), b = ix.getX(i + 1), c = ix.getX(i + 2);
+      if (!(floor(a) && floor(b) && floor(c))) keep.push(a, b, c);
+    }
+    g.setIndex(keep);
+    g.userData.shared = true;
+    noFloor.set(g0, g);
+  }
+  o.geometry = noFloor.get(g0);
+}
+
 // Open-topped pail. The holder pivots at the back edge so "under" can tip the front up for a peek.
 function pail(color, r, h, upsideDown) {
   const holder = new T.Group();
@@ -65,10 +85,10 @@ function makeBucketProp(mode) {
     if (hb) g.userData.flop = (s) => s.tween(hb.rotation, { x: -1.75 }, 0.45, Ease.inOut);
   } else {
     g.userData.zones = {
-      on: { pos: V(0, 2.4, 0), rest: V(0, h + 0.04, 0), radius: 1.3 },
-      under: { pos: V(0, 0.55, 1.3), rest: V(0, 0, 0), radius: 1.2, fit: 0.55 },   // a crab is 3.5 wide: 0.55 keeps its claws inside the pail
+      on: { pos: V(0, 2.4, 0), rest: V(0, h - 0.1, 0), radius: 1.3 },
+      under: { pos: V(0, 0.55, 1.3), rest: V(0, 0, 0), radius: 1.2, fit: 0.6 },   // a crab is 3.5 wide: 0.6 (claws up) keeps it inside the pail
     };
-    g.userData.cover = liftCover(body, 2.1, 0.42);
+    g.userData.cover = liftCover(body, 2.1, { rest: 0.42, fwd: 0.5 });
   }
   g.userData.wobble = body;
   return g;
@@ -107,13 +127,14 @@ function makeBoxProp(mode) {
     const inside = new T.Mesh(geo.box(W - 2 * t, 0.02, D - 2 * t), basic(0x8a5a32));
     inside.position.y = t + 0.01;
     if (!pm) box.add(inside);
-    g.userData.zones = { in: { pos: V(0, 1.8, 0), rest: V(0, 0.35, 0.05), radius: 1.5, rim: H, fit: 0.9 } };   // sits up: head and bill above the rim
+    g.userData.zones = { in: { pos: V(0, 1.8, 0), rest: V(0, 0.35, 0.12), radius: 1.5, rim: H, fit: 0.8 } };   // sits up: head and bill above the rim
   } else {
     g.userData.zones = {
       on: { pos: V(0, 2.1, 0), rest: V(0, H + t, 0), radius: 1.3 },
-      under: { pos: V(0, 0.5, 1.2), rest: V(0, 0, 0), radius: 1.2, fit: 0.85 },
+      under: { pos: V(0, 0.5, 1.2), rest: V(0, 0, 0), radius: 1.2, fit: 0.62 },   // a duck is 2 long: 0.62 fits it inside, tail and all
     };
-    g.userData.cover = liftCover(holder, 2.0, 0.5);
+    g.userData.cover = liftCover(holder, 2.0, { rest: 0.52, fwd: 0.45 });
+    if (pm) pm.traverse((o) => { if (o.isSkinnedMesh && o.geometry.index) dropFloor(o); });
   }
   box.position.z = D / 2;
   holder.position.z = -D / 2;
@@ -123,27 +144,36 @@ function makeBoxProp(mode) {
   return g;
 }
 
-// Lifts the whole prop up (friend scoots under), drops it with a thunk, then tips the front up for a peek.
-function liftCover(holder, lift, tip) {
+// Lifts the whole prop up (friend scoots under), drops it with a thunk, tips the front up for a peek, then comes to rest
+// leaning on the friend's head with its face showing underneath. It turns about its back edge.
+//   rest: the angle it leans at (measured so the friend, `fwd` in front of the middle, touches nothing);
+//   shut: the angle it first comes down at (0 = flat on the sand; the hat's crown is too shallow for that)
+// Each move takes the cover over from the last one: a move that was overtaken stops writing (an old "come down again"
+// used to flatten the cover onto a friend who had just gone back under). Each resolves to its job number, or 0 if overtaken.
+function liftCover(holder, lift, { rest, fwd, shut = 0 }) {
+  let job = 0;
+  const move = (s, y, x, dur, ease) => {
+    const me = ++job, y0 = holder.position.y, x0 = holder.rotation.x;
+    return s.anim(dur, (e) => {
+      if (me !== job) return;
+      holder.position.y = y0 + (y - y0) * e;
+      holder.rotation.x = x0 + (x - x0) * e;
+    }, ease).then(() => (me === job ? me : 0));
+  };
   return {
-    async lift(s, dur = 0.45) { await s.tween(holder.position, { y: lift }, dur, Ease.inOut); },
+    lift: (s, dur = 0.45) => move(s, lift, 0, dur, Ease.inOut),
     async drop(s, dur = 0.35) {
-      await s.tween(holder.position, { y: 0 }, dur, Ease.in);
+      if (!await move(s, 0, -shut, dur, Ease.in)) return;
       sfx.thunk();
-      await s.anim(0.25, (_, p) => { holder.scale.set(1 + Math.sin(p * Math.PI) * 0.08, 1 - Math.sin(p * Math.PI) * 0.1, 1 + Math.sin(p * Math.PI) * 0.08); });
-      holder.scale.setScalar(1);
+      s.anim(0.25, (_, p) => { const k = Math.sin(p * Math.PI); holder.scale.set(1 + k * 0.08, 1 + k * 0.05, 1 + k * 0.08); });   // a little give as it lands, not waited for (never squashed flatter: the friend is right under it)
     },
-    tip(s) { return s.tween(holder.rotation, { x: -tip }, 0.4, Ease.inOut); },
-    // after the peek: back down low, just a crack open for the eyes (it never stays hovering)
-    settle(s) { return s.tween(holder.rotation, { x: -Math.min(tip, 0.14) }, 0.45, Ease.inOut); },
-    // open: lifted clear, so the friend can hop out from under it without passing through it
-    open(s) { return Promise.all([s.tween(holder.position, { y: lift }, 0.45, Ease.inOut), s.tween(holder.rotation, { x: 0 }, 0.45, Ease.inOut)]); },
-    // with a scheduler it settles back smoothly; without one it snaps (round reset)
-    reset(s) {
-      holder.scale.setScalar(1);
-      if (!s) { holder.position.y = 0; holder.rotation.x = 0; return; }
-      return Promise.all([s.tween(holder.position, { y: 0 }, 0.45, Ease.inOut), s.tween(holder.rotation, { x: 0 }, 0.45, Ease.inOut)]).then(() => sfx.tap());
-    },
+    tip: (s) => move(s, 0, -rest - 0.14, 0.4, Ease.inOut),
+    settle: (s) => move(s, 0, -rest, 0.45, Ease.inOut),
+    // open: lifted clear, so the friend can come out from under it without passing through it
+    open: (s) => move(s, lift, 0, 0.25, Ease.out),
+    // back down on the sand; `after` = the job it follows (it stays away if the cover has been taken over since)
+    async reset(s, after = job) { if (after === job && await move(s, 0, 0, 0.45, Ease.inOut)) sfx.tap(); },
+    fwd,
     hides: true,
   };
 }
@@ -235,7 +265,7 @@ function makeBoatProp() {
   }).then(() => { st.amp = 1; st.dx = 0; st.roll = 0; });
   g.userData.ride = bob;
   // seat: bob-local spot on the deck (rest is the same spot in prop space, at the bob's rest height)
-  g.userData.zones = { in: { pos: V(0, 1.7, 0), rest: V(0, Y0 + DECK, 0), seat: V(0, DECK, 0), radius: 1.6, rim: Y0 + RIM } };
+  g.userData.zones = { in: { pos: V(0, 1.7, 0), rest: V(0.2, Y0 + DECK, 0), seat: V(0.2, DECK, 0), radius: 1.6, rim: Y0 + RIM, fit: 0.92 } };   // a little to the right: the claw stays clear of the flag pole
   // loose bits land on the deck (then ride along), and float on the pool's water if they bounce out
   g.userData.phys = [{ cont: [0, Y0 + DECK - 0.1, 0], r: 0.65, h: 0.45 }, { box: [0, WATER - 0.06, 0], size: [PX * 1.6, 0.12, PZ * 1.6] }];
   g.userData.deckY = Y0 + DECK;
@@ -281,7 +311,7 @@ function makeCastleProp() {
   const pm = propModel('prop_castle'); // Blender sandcastle (same size) replaces the code-built one
   if (pm) { c.clear(); c.add(pm); }
   g.add(c, blobShadow(1.6));
-  g.userData.zones = { on: { pos: V(0, 2.75, 0), rest: V(0, 2.24, 0), radius: 1.35 } };   // feet on the battlements
+  g.userData.zones = { on: { pos: V(0, 2.75, 0), rest: V(-0.1, 2.07, 0), radius: 1.35, fit: 0.85 } };   // feet on the battlements, claw clear of the turret's flag
   g.userData.wobble = c;
   return g;
 }
@@ -312,10 +342,10 @@ function makeUmbrellaProp() {
   const shade = blobShadow(1.9);
   shade.material = shade.material.clone();
   g.add(pole2 || pole, canopy, shade);
-  const tipY = POLE + 0.55;   // feet on the canopy's ball finial
+  const tipY = POLE + 0.42;   // sitting on the canopy's ball finial, a foot on each side
   g.userData.zones = {
     on: { pos: V(0, tipY + 0.6, 0), rest: V(0, tipY, 0), radius: 1.3 },
-    under: { pos: V(0, 0.8, 0.8), rest: V(0, 0, 1.05), radius: 1.5 },   // in front of the pole, well under the canopy
+    under: { pos: V(0, 0.8, 0.8), rest: V(0, 0, 1.22), radius: 1.5 },   // in front of the pole (tail clear of it), well under the canopy
   };
   // "under": the umbrella gives a little bow over the friend (the canopy dips 0.5 and tilts; the pole never squashes)
   g.userData.cover = {
@@ -404,12 +434,13 @@ function makeChairProp() {
   g.add(ch, blobShadow(2.0));
   g.userData.zones = {
     // the friend sits in the canvas at full size (no arm rests: claws hang free); underneath it fits between the legs
-    on: { pos: V(0, 2.3, 0.1), rest: V(0, SEAT - 0.07, 0.15), radius: 1.6, fit: 1 },
+    on: { pos: V(0, 2.3, 0.1), rest: V(0, SEAT + 0.01, 0.15), radius: 1.6, fit: 1 },
     under: { pos: V(0, 0.5, 1.4), rest: V(0, 0, 0.1), radius: 1.4, fit: 0.8 },
   };
   g.userData.cover = {
     async lift() {},
     async drop(s, dur = 0.35) { sfx.thunk(); await s.anim(dur, (_, p) => { const k = Math.sin(p * Math.PI); ch.scale.set(1 + k * 0.05, 1 - k * 0.08, 1 + k * 0.05); }); ch.scale.setScalar(1); },
+    low: true,   // the seat is lower than a standing crab's eyes: it ducks before it goes under
     tip(s) { return s.anim(0.4, (_, p) => { ch.rotation.z = Math.sin(p * Math.PI * 2) * 0.03; }); },
     reset() { ch.scale.setScalar(1); ch.rotation.z = 0; },
     hides: false,
@@ -548,15 +579,15 @@ function makeHatProp() {
   h.add(crown, brim, band, bow);
   const pm = propModel('prop_hat'); // Blender sun hat (same size)
   if (pm) { h.clear(); h.add(pm); }
-  h.position.z = 1.0;
+  h.position.z = 2.1;   // it tips about the back of its brim (about the crown, the back of the brim went into the sand)
   holder.add(h);
-  holder.position.z = -1.0;
+  holder.position.z = -2.1;
   g.add(holder, blobShadow(2.1));
   g.userData.zones = {
-    on: { pos: V(0, 1.9, 0), rest: V(0, 1.15, 0), radius: 1.2 },
-    under: { pos: V(0, 0.5, 1.5), rest: V(0, 0, 0), radius: 1.4, fit: 0.65 },   // the brim (r 2.4) covers the claws
+    on: { pos: V(0, 1.9, 0), rest: V(0, 1.03, 0), radius: 1.2 },
+    under: { pos: V(0, 0.5, 1.5), rest: V(0, 0, 0.3), radius: 1.4, fit: 0.6 },   // the brim (r 2.4) covers the claws
   };
-  g.userData.cover = liftCover(holder, 1.8, 0.5);
+  g.userData.cover = liftCover(holder, 1.8, { rest: 0.27, fwd: 0.9, shut: 0.25 });
   g.userData.phys = [{ box: [0, 0.6, 0], size: [2.0, 1.1, 2.0] }];
   g.userData.wobble = h;
   return g;
