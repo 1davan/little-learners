@@ -9,7 +9,8 @@
 //   - the hand (hand* below) is the game's own pointer layer: a held thing is placed under the finger in the pointer
 //     event itself, with no spring in between, and things happen where she touches them: passing the light beeps,
 //     reaching the slot drops the coin, reaching the friend gives the bag. Letting go early is fine too: a good lands
-//     on the belt, which carries it the last bit; a tap brings it halfway.
+//     on the belt, which carries it the last bit. A tap never does the job: the thing hops where it stands, and the
+//     hand shows the drag.
 //   - shop-stage.js: room, furniture, list board. shop-goods.js: the goods and the rounds. shop-friends.js: customers.
 import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
@@ -30,9 +31,12 @@ const V = (x, y, z) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const HAND_Z = -0.03, GLASS = CT + 0.18;                // the plane a held good hangs in; how low it can go
 const BAG_R = BAG.x + 0.68, TILL_L = TILL.x - 1.0;      // the bag's right side, the till's left side
+const HAND_H = 0.155;                                    // the pointing hand's height, as a part of the screen's short side
+const HERE = 0.42;                                       // which way a customer stands
+const ENJOY = 2.4;                                       // how long a friend enjoys his thing, in seconds
+const COMES = 0.16;                                      // a thing leaves the shelf when she moves, or holds on this long
 const LOOK_T = 3;                                        // Level 3: how long the list shows
 const COUNT = ['One!', 'Two!', 'Three!', 'Four!', 'Five!'], WORD = ['one', 'two', 'three', 'four', 'five'];
-const WAIT_X = 1.36;                                     // where a tapped good waits on the belt
 const _v = V(0, 0, 0), _w = V(0, 0, 0);
 
 export default class ShopLesson extends Lesson {
@@ -73,11 +77,11 @@ export default class ShopLesson extends Lesson {
     this.camAt = 'shop';
     for (const R of this.plan) for (const id of [...R.list, ...(R.shelf || [])]) { photoOf(id); makeGood(id); }     // everything is ready before the curtain opens
     this.setOut(0);
-    this.newBag(true);
+    this.newBag();
     if (lv === 0) for (const [x, k] of [[-1.25, 1.15], [1.2, 1.15]]) { const j = bake('prop_k_jars', { ink: 0.018, scale: k }); j.position.set(x, S.SHELF_Y[1], S.SHELF_Z - 0.1); this.root.add(j); }
     const bit = makeGood('apple'); biteOut(bit); bit.position.set(-30, 0, 0); bit.traverse((o) => { o.frustumCulled = false; }); this.root.add(bit); this.wait(0.6).then(() => this.root.remove(bit));
     // the first customer is already at the counter
-    const f = this.friends[0]; f.g.position.copy(S.CUSTOMER); f.g.rotation.y = 0.42; f.g.visible = true; f.state = 'here';
+    const f = this.friends[0]; f.g.position.copy(S.CUSTOMER); f.g.rotation.y = HERE; f.g.visible = true; f.state = 'here';
     this.hands();
     const rs = () => { this.views(); if (this.view[this.camAt]) this.look(this.camAt, 0.01); };
     window.addEventListener('resize', rs);
@@ -94,11 +98,27 @@ export default class ShopLesson extends Lesson {
     };
     this.view = {
       shop: fit(-5.05, 4.35, -0.42, 5.75, 0.1),
-      give: fit(-5.6, -1.3, -0.5, 3.0),
+      give: null,                                          // worked out for each friend, see giveView()
       corner: fit(S.CORNER_X - 5.6, S.CORNER_X + 4.85, -0.35, 3.8, 0.1),
     };
+    const v = this.view.shop, half = tan * asp;
+    const c = this.view.corner.pos, n = Math.hypot(1, 0.1), up = (tan - 0.1) / n, on = (1 + tan * 0.1) / n;       // the corner view's top ray
+    this.room.userData.trim((z) => v.pos.x + half * (v.pos.z - z), (z) => c.y + ((c.z - z) / on) * up);
   }
-  look(name, dur = 0.75) { this.camAt = name; const v = this.view[name]; return this.glideCamera(v.pos, v.look, dur); }
+  // The close-up: the friend, hat or ears and all, with the bag standing in front, whole and right down to the floor.
+  // Each point must fall inside the picture's margins; the camera's distance follows from the tightest pair.
+  giveView() {
+    const f = this.friend, c = S.CUSTOMER, top = f.tall(this.gift) + 0.12, b = f.bagSpot(c, HERE), tan = Math.tan((camera.fov * Math.PI) / 360), tx = tan * camera.aspect;
+    const P = [[c.x - 1.05, 1, c.z], [c.x + 1.15, 1, c.z], [c.x, top, c.z + 0.1], [b.x - 0.45, 0, b.z + 0.36], [b.x + 0.45, 0, b.z + 0.36], [b.x - 0.45, 0.85, b.z + 0.36]];
+    const n = Math.hypot(1, 0.1), s = 0.1 / n, k = 1 / n;                                                  // looking down a little, like the other views
+    const T0 = 0.8 * tan, B0 = -0.88 * tan, R0 = 0.88 * tx, L0 = -0.88 * tx;
+    let yt = -1e9, yb = 1e9, xr = -1e9, xl = 1e9;
+    for (const [x, y, z] of P) { const u = y * k - z * s, d = -y * s - z * k; yt = Math.max(yt, u - T0 * d); yb = Math.min(yb, u - B0 * d); xr = Math.max(xr, x - R0 * d); xl = Math.min(xl, x - L0 * d); }
+    const D = Math.max((yt - yb) / (T0 - B0), (xr - xl) / (R0 - L0)), u = (yt - T0 * D + yb - B0 * D) / 2, x = (xr - R0 * D + xl - L0 * D) / 2;
+    const pos = V(x, u * k + D * s, -u * s + D * k);
+    return { pos, look: V(x, pos.y - (pos.z / k) * s, 0) };
+  }
+  look(name, dur = 0.75) { this.camAt = name; if (name === 'give') this.view.give = this.giveView(); const v = this.view[name]; return this.glideCamera(v.pos, v.look, dur); }
 
   // ================================================================ a round
   get R() { return this.plan[Math.min(this.cur_r, this.plan.length - 1)]; }
@@ -109,8 +129,15 @@ export default class ShopLesson extends Lesson {
     this.board.turn.rotation.x = 0; this.board.side = 'list';
     this.board.setList(R.list);
     const all = [...R.list, ...(R.shelf || [])];
-    const keep = this.goods.filter((g) => g.state === 'shelf' && all.includes(g.userData.id));
-    for (const g of this.goods) if (g.state === 'shelf' && !keep.includes(g)) this.leaveShelf(g);
+    // whatever is still out (on the belt, on its way back) goes home first; only then may its place be cleared
+    const keep = [];
+    for (const g of this.goods) {
+      if (g.state === 'gone' || g.state === 'bag' || g.state === 'bagging') continue;
+      const stay = all.includes(g.userData.id);
+      if (stay) { keep.push(g); this.stepUp(g); if (g.state !== 'shelf' && !(this.held && this.held.o === g)) this.goHome(g); }
+      else if (g.state === 'shelf') this.leaveShelf(g);
+      else { if (this.held && this.held.o === g) { this.held = null; cursor.setGrab(false); } this.goHome(g).then(() => this.leaveShelf(g)); }
+    }
     this.goods = keep.slice();
     // places: one big row for Level 1, two rows of three for the others
     const big = lv === 0 ? 1.16 : 1;
@@ -129,32 +156,42 @@ export default class ShopLesson extends Lesson {
       if (r > 0) { u.turn.scale.setScalar(0.001); this.wait(0.05 + i * 0.07).then(() => this.s.anim(0.34, (_, q) => { const k = q < 0.6 ? Ease.out(q / 0.6) * 1.06 : 1.06 - 0.06 * ((q - 0.6) / 0.4); u.turn.position.y = -u.hh * (1 - k); u.turn.scale.setScalar(Math.max(0.001, k)); })); }
     });
     for (const g of this.goods) { g.want = R.list.includes(g.userData.id); g.beeped = false; }
-    this.nBeep = 0; this.paid = 0; this.showT = lv === 2 ? LOOK_T : 0;
+    this.nBeep = 0; this.paid = 0; this.showT = lv === 2 ? LOOK_T + (r > 0 ? 0.6 : 0) : 0;
   }
-  leaveShelf(g) { const t = g.userData.turn; g.state = 'gone'; this.s.anim(0.25, (e) => { t.position.y = -g.userData.hh * e; t.scale.setScalar(Math.max(0.001, 1 - e)); }).then(() => this.root.remove(g)); }
-  newBag(now = false) {
+  leaveShelf(g) { const t = g.userData.turn, k = t.scale.x, hh = g.userData.hh; g.state = 'gone'; g.backing = null; this.s.anim(0.25, (e) => { const q = Math.max(0.001, k * (1 - e)); t.position.y = -hh * (1 - q); t.scale.setScalar(q); }).then(() => this.root.remove(g)); }
+  // the things she does not need step back into the shelf, small and out of play; for the next list they step up again
+  stepTo(g, back) {
+    if (!!g.back === back) return;
+    g.back = back;
+    const t = g.userData.turn, hh = g.userData.hh, k0 = t.scale.x, z0 = t.position.z, k1 = back ? 0.76 : 1, z1 = back ? -0.16 : 0, tok = (g.backing = {});
+    this.s.anim(back ? 0.5 : 0.3, (e) => { if (g.backing !== tok) return; const k = k0 + (k1 - k0) * e; t.scale.setScalar(k); t.position.set(0, -hh * (1 - k), z0 + (z1 - z0) * e); }, Ease.inOut);
+  }
+  stepUp(g) { this.stepTo(g, false); }
+  newBag(delay = 0) {
     const b = (this.bag = S.makeBag());
     b.position.copy(BAG); b.userData.home = BAG.clone(); b.userData.full = 0;
     this.root.add(b);
-    if (now) return;
+    if (!delay) return;
     // it is shaken open: flat first, then full height
-    b.scale.set(1.12, 0.02, 0.5);
-    snd.rustle(0.6);
-    this.s.anim(0.42, (_, p) => { const k = p < 0.55 ? Ease.out(p / 0.55) * 1.05 : 1.05 - 0.05 * Ease.inOut((p - 0.55) / 0.45); b.scale.set(1.12 - 0.12 * k, Math.max(0.02, k), 0.5 + 0.5 * Math.min(1, k)); }).then(() => b.scale.setScalar(1));
+    b.scale.set(1.12, 0.02, 0.5); b.visible = false;
+    this.wait(delay).then(() => { b.visible = true; snd.rustle(0.6); return this.s.anim(0.42, (_, p) => { const k = p < 0.55 ? Ease.out(p / 0.55) * 1.05 : 1.05 - 0.05 * Ease.inOut((p - 0.55) / 0.45); b.scale.set(1.12 - 0.12 * k, Math.max(0.02, k), 0.5 + 0.5 * Math.min(1, k)); }); }).then(() => b.scale.setScalar(1));
   }
 
   startRound(r) {
     if (r > 0) {
+      // the friend has had his moment. The camera draws back to a counter that is already filling up again, he packs his
+      // things and walks off, and the next one comes in as soon as he has set out; the words come last
       this.look('shop', 0.8);
-      this.newBag();
-      const old = this.friends[r - 1];
-      old.leave();
-      this.wait(0.25).then(() => this.friends[r].arrive());
+      const used = this.coins; this.coins = []; this.wait(1.2).then(() => used.forEach((c) => this.root.remove(c)));
+      this.turnBoard(false);
+      this.setOutKeepingTurn(r);
+      this.newBag(0.3);
+      this.friends[r - 1].leave(() => this.wait(0.2).then(() => this.friends[r].arrive()));
     }
     this.phase = 'shop';
     this.stuck = 0;
     console.log('ROUND READY r' + r + ' touch after ' + Math.round(performance.now() - this.cur.t0) + 'ms');
-    this.cue();
+    if (r > 0) this.wait(0.5).then(() => { if (this.phase === 'shop') this.cue(); }); else this.cue();
   }
 
   // the next thing to do, in words and with the hand
@@ -175,20 +212,31 @@ export default class ShopLesson extends Lesson {
   cue() {
     if (this.dead) return;
     this.prompt();
-    if (this.taught.has(this.phase)) return;
-    this.taught.add(this.phase);
+    const what = this.phase === 'shop' && this.showT > 0 ? 'list' : this.phase;      // (Level 3 looks first; the drag is shown once the list has turned)
+    if (this.taught.has(what)) return;
+    this.taught.add(what);
     this.wait(0.35).then(() => { if (!this.dead && !this.held) this.showHint(false); });
   }
-  showHint() {
+  // where the hand points at a picture on the list: on the picture itself, high enough that the whole hand is on screen
+  cardTip(t) {
+    const p = (y) => this.board.group.localToWorld(V(t.group.position.x, y, 0.12)), hand = Math.min(innerWidth, innerHeight) * HAND_H, y0 = project(p(0)).y, dy = y0 - project(p(0.1)).y;
+    return p(clamp(((y0 + hand + 6 - innerHeight) / dy) * 0.1, 0, 0.4));
+  }
+  // the thing to do, shown by the hand. o: what she just tapped, so that is what is shown
+  showHint(o = null) {
     fx.clearHands();
     if (this.held) return;
     if (this.phase === 'shop') {
-      if (this.level === 2 && this.stuck && this.showT <= 0) { fx.ghostPath([this.board.group.localToWorld(V(0, -0.1, 0.1))], { mode: 'tap' }); return; }
-      const g = this.next(); if (!g) return;
+      if (!(o && o.userData) && this.level === 2 && (this.stuck || this.showT > 0)) {
+        const l = this.board.tiles.filter((t) => !t.done), look = this.showT > 0;
+        if (l.length) fx.ghostPath((look ? l : l.slice(0, 1)).map((t) => this.cardTip(t)), { mode: look ? 'scan' : 'tap' });
+        return;
+      }
+      const g = o && o.userData && this.goods.includes(o) ? o : this.next(); if (!g) return;
       const a = g.position.clone();
       fx.ghostPath([a, V(0.35, GLASS + g.userData.hh, 0.3), V(-0.75, GLASS + g.userData.hh, 0.3)], { mode: 'drag', maxDur: 2.3 });
     } else if (this.phase === 'pay') {
-      const c = this.coins.find((q) => q.state === 'rail' || q.state === 'roll'); if (!c) return;
+      const c = this.coins.find((q) => q === o) || this.coins.find((q) => q.state === 'rail' || q.state === 'roll'); if (!c) return;
       fx.ghostPath([V(c.home.x, c.home.y, c.home.z), V(SLOT.x, SLOT.y + 0.35, SLOT.z)], { mode: 'drag', maxDur: 2.1 });
     } else if (this.phase === 'give' && this.bag) {
       fx.ghostPath([this.bag.position.clone().add(V(0, 0.65, 0.3)), this.friend.at(0.1, 1.05, 0.7)], { mode: 'drag', maxDur: 2.1 });
@@ -211,8 +259,7 @@ export default class ShopLesson extends Lesson {
     if (this.level === 2) { this.peek(); }
     // the other things step back into the shelf; what she wants stays at the front and glows
     for (const g of this.goods) {
-      if (g.want || g.state !== 'shelf' || g.back) continue;
-      g.back = true; const t = g.userData.turn; this.s.anim(0.5, (e) => { t.scale.setScalar(1 - 0.24 * e); t.position.set(0, -g.userData.hh * 0.24 * e, -0.16 * e); }, Ease.inOut);
+      if (!g.want && g.state === 'shelf') this.stepTo(g, true);
     }
     const n = this.next(); if (n) this.glow(n, 6);
   }
@@ -226,13 +273,13 @@ export default class ShopLesson extends Lesson {
   }
   awake() { return !this.dead && (this.phase === 'shop' || this.phase === 'pay' || this.phase === 'give'); }
   // the nearest thing she can take hold of, measured on the screen, with a generous edge
-  hit(x, y, tight = 1) {
+  hit(x, y, tight = 1, back = false) {
     if (!this.awake()) return null;
     const min = Math.min(innerWidth, innerHeight);
     let best = null, bd = 1;
     const test = (o, p, r) => { const c = project(p), d = Math.hypot(c.x - x, c.y - y) / (Math.max(screenRadius(p, r) * 1.2, min * 0.075) * tight); if (d < bd) { bd = d; best = o; } };
-    if (this.phase === 'shop') { for (const g of this.goods) if (g.state === 'shelf' ? !g.back : g.state === 'wait' || g.state === 'belt' || (g.state === 'home' && !g.no)) test(g, g.position, Math.max(g.userData.hh, g.userData.hw)); }
-    else if (this.phase === 'pay') { for (const c of this.coins) if (c.state === 'rail' || c.state === 'roll' || c.state === 'near') test(c, c.position, COIN_R * 1.15); }
+    if (this.phase === 'shop') { for (const g of this.goods) if (g.state === 'shelf' ? !!g.back === back : !back && (g.state === 'belt' || (g.state === 'home' && !g.no))) test(g, g.position, Math.max(g.userData.hh, g.userData.hw)); }
+    else if (this.phase === 'pay') { for (const c of this.coins) if (c.state === 'rail' || c.state === 'roll') test(c, c.position, COIN_R * 1.15); }
     else if (this.phase === 'give' && this.bag && this.bag.userData.free) test(this.bag, _v.copy(this.bag.position).setY(this.bag.position.y + 0.7), 0.85);
     return best;
   }
@@ -240,14 +287,17 @@ export default class ShopLesson extends Lesson {
     const b = this.board.group, a = project(b.localToWorld(_v.set(-1.75, 0.64, 0.05))), c = project(b.localToWorld(_v.set(1.75, -0.64, 0.05)));
     return x > a.x && x < c.x && y > a.y - 6 && y < c.y + 12;
   }
+  onFriend(x, y) { const p = this.friend.at(0, 0.95, 0.2), c = project(p); return Math.hypot(c.x - x, c.y - y) < screenRadius(p, 1.15); }
   claim(e) { e.stopImmediatePropagation(); e.preventDefault(); this.idle = 0; this.ladder = 0; this.stuck = 0; fx.clearHands(); this.clearHints(); this.demoing = false; }
   handDown(e) {
     if (this.held) { e.stopImmediatePropagation(); return; }                       // one thing at a time
     if ((e.width || 0) > 70 || (e.height || 0) > 70) return;                        // a palm
+    if (this.phase === 'enjoy' && this.onFriend(e.clientX, e.clientY)) { this.claim(e); this.friend.poke(); return; }   // he does it again for her
     if (!this.awake()) return;
     const o = this.hit(e.clientX, e.clientY);
     if (o) { this.claim(e); this.take(o, e.pointerId, e.clientX, e.clientY); try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* */ } return; }
     if (this.onBoard(e.clientX, e.clientY)) { this.claim(e); this.tapBoard(e.clientX); return; }
+    const no = this.phase === 'shop' && this.hit(e.clientX, e.clientY, 0.8, true); if (no) { this.claim(e); this.shiver(no.userData.turn, 0.12); sfx.tap(); return; }
     this.trail = { id: e.pointerId, y: e.clientY };                                 // she may slide onto something
   }
   handMove(e) {
@@ -280,7 +330,8 @@ export default class ShopLesson extends Lesson {
     const c = project(o.position), kind = o === this.bag ? 'bag' : o.userData.id ? 'good' : 'coin';
     if (kind === 'bag') { const q = project(_v.copy(o.position).setY(o.position.y + 0.62)); c.x = q.x; c.y = q.y; }
     const h = (this.held = { o, id, kind, px: x, py: y, sx: x, sy: y, ox: c.x - x, oy: c.y - y, k: 0, t: 0, moved: false, vx: 0, from: o.state, start: o.position.clone(), last: o.position.clone(), beam: false, no: false });
-    o.state = 'held'; o.move = null; o.no = false;
+    o.state = 'held'; o.move = null; o.no = false; o.backing = null;
+    if (o.userData.turn && kind === 'good') o.userData.turn.position.set(0, 0, 0);
     if (kind === 'good') { h.lift = o.position.z < -0.5 ? 1 : 0; }
     cursor.setGrab(true);
     this.idle = 0;
@@ -350,42 +401,50 @@ export default class ShopLesson extends Lesson {
     cursor.setGrab(false);
     const o = h.o, u = o.userData;
     if (h.kind === 'coin') {
-      if (tapped && h.from !== 'near') { o.state = 'near'; this.rollCoin(o, 2.02, 0.4); sfx.pup(); }
-      else if (tapped || project(o.position).x > project(_v.set(TILL_L + 0.05, 0, RAIL_Z)).x) this.coinIn(o);
+      if (tapped) { if (h.from === 'rail') this.hopUp(o, o.home, 'rail'); else this.dropCoin(o); this.showSoon(o); }
+      else if (project(o.position).x > project(_v.set(TILL_L + 0.05, 0, RAIL_Z)).x) this.coinIn(o);
       else this.dropCoin(o);
       return;
     }
-    if (h.kind === 'bag') { if (tapped || o.position.distanceTo(h.start) > 0.45 && o.position.x < h.start.x - 0.25) this.giveBag(); else this.bagBack(); return; }
+    if (h.kind === 'bag') { if (tapped) { snd.rustle(0.7); this.hopUp(o, o.userData.home, 'home'); this.friend.ask(); this.showSoon(o); } else if (o.position.distanceTo(h.start) > 0.45 && o.position.x < h.start.x - 0.25) this.giveBag(); else this.bagBack(); return; }
     const low = o.position.y - u.hh < S.SHELF_Y[0] - 0.12, far = h.start.distanceTo(o.position);
     if (o.beeped) { if (Math.abs(o.position.x - BAG.x) < 0.75 && o.position.y - u.hh > CT + BAG_H) this.intoBag(o); else this.onBelt(o); }
-    else if (h.no) this.goHome(o);
-    else if (tapped) { if (h.from === 'shelf' || h.from === 'home') this.hopDown(o); else this.onBelt(o); }
-    else if (h.from === 'wait' || h.from === 'belt') this.onBelt(o);
+    else if (h.no || this.phase !== 'shop') this.goHome(o);
+    else if (h.from === 'belt') this.onBelt(o);
+    else if (tapped) { if (h.from === 'shelf' && h.t < COMES) this.hopUp(o, o.home, 'shelf'); else this.goHome(o); this.showSoon(o); }
     else if (low || (far > 0.9 && o.position.y < h.start.y - 0.35)) this.onBelt(o);
     else this.goHome(o);
   }
+
+  // A tap says hello: the thing hops where it stands. The drag is hers to do, so the hand shows it on that very thing.
+  hopUp(o, home, state) {
+    const a = o.position.clone();
+    o.state = state === 'shelf' ? 'home' : state;
+    this.move(o, 0.36, (_, p) => { o.position.lerpVectors(a, home, Math.min(1, p * 2)); o.position.y += Math.sin(p * Math.PI) * 0.16; }).then((ok) => { if (!ok) return; o.position.copy(home); o.state = state; snd.set(); if (o.userData.hh) this.squash(o); });
+  }
+  showSoon(o) { const tok = (this.soon = {}), ph = this.phase; this.wait(0.45).then(() => { if (this.soon === tok && !this.held && this.phase === ph) this.showHint(o); }); }
 
   // ================================================================ goods
   // set down: straight down onto the belt (never into the bag or the till), then the belt does what belts do
   onBelt(g) {
     const u = g.userData, a = g.position.clone();
-    const x = clamp(a.x, g.beeped ? BAG_R + u.hw + 0.05 : 0.0, S.BELT_X[1] - Math.max(0.3, u.hw * 0.6)), b = V(x, BELT_Y + u.hh, BELT_Z);
+    const max = S.BELT_X[1] - Math.max(0.3, u.hw * 0.6);
+    let x = clamp(a.x, g.beeped ? BAG_R + u.hw + 0.05 : 0.0, max);
+    // never down onto something that is already there: beside it, or home if there is no room
+    for (const o of this.goods) if (o !== g && this.onBand(o) && Math.abs(o.position.x - x) < o.userData.hw + u.hw) x = o.position.x + o.userData.hw + u.hw + 0.04;
+    if (x > max + 0.01) { this.goHome(g); return; }
+    const b = V(x, BELT_Y + u.hh, BELT_Z);
     const d = a.distanceTo(b), side = Math.abs(a.x - x) > 0.3;
     g.state = 'fall';
     this.move(g, clamp(0.12 + d * 0.1, 0.14, 0.42), (e, p) => { g.position.set(a.x + (b.x - a.x) * Ease.out(p), a.y + (b.y - a.y) * (side ? Ease.inOut(p) : p * p) + (side ? Math.sin(p * Math.PI) * 0.35 : 0), a.z + (b.z - a.z) * p); }).then((ok) => { if (!ok) return; snd.set(); this.squash(g); g.state = 'belt'; });
   }
-  // a tap brings it halfway: it hops down off the shelf and waits on the belt, right by the scanner
-  hopDown(g) {
-    const other = this.goods.find((o) => o !== g && o.state === 'wait'); if (other) this.goHome(other);
-    const u = g.userData, a = g.position.clone(), b = V(WAIT_X, BELT_Y + u.hh, BELT_Z);
-    g.state = 'fall';
-    this.move(g, 0.5, (e, p) => { g.position.lerpVectors(a, b, Ease.inOut(p)); g.position.z = a.z + (b.z - a.z) * Ease.out(Math.min(1, p * 1.8)); g.position.y += Math.sin(p * Math.PI) * 0.3; }).then((ok) => { if (!ok) return; snd.set(); this.squash(g); g.state = 'wait'; });
-  }
+  // still taking up room on the band
+  onBand(o) { return (o.state === 'belt' || o.state === 'fall' || o.state === 'home') && o.position.z > -0.6 && o.position.y - o.userData.hh < BELT_Y + 0.35; }
   goHome(g) {
     const a = g.position.clone(), b = g.home;
     g.state = 'home';
     const d = a.distanceTo(b);
-    this.move(g, clamp(0.25 + d * 0.13, 0.28, 0.75), (e, p) => { g.position.x = a.x + (b.x - a.x) * Ease.inOut(Math.min(1, p / 0.75)); g.position.y = a.y + (b.y + 0.08 - a.y) * Ease.inOut(Math.min(1, p / 0.75)) - 0.08 * Ease.in(Math.max(0, (p - 0.75) / 0.25)); g.position.z = a.z + (b.z - a.z) * Ease.inOut(Math.max(0, (p - 0.5) / 0.5)); }).then((ok) => { if (!ok) return; g.position.copy(b); g.state = 'shelf'; g.no = false; });
+    return this.move(g, clamp(0.25 + d * 0.13, 0.28, 0.75), (e, p) => { g.position.x = a.x + (b.x - a.x) * Ease.inOut(Math.min(1, p / 0.75)); g.position.y = a.y + (b.y + 0.08 - a.y) * Ease.inOut(Math.min(1, p / 0.75)) - 0.08 * Ease.in(Math.max(0, (p - 0.75) / 0.25)); g.position.z = a.z + (b.z - a.z) * Ease.inOut(Math.max(0, (p - 0.5) / 0.5)); }).then((ok) => { if (!ok) return; g.position.copy(b); g.state = 'shelf'; g.no = false; });
   }
   // a tween on one thing that a new grab simply takes over
   move(o, dur, fn) { const tok = (o.move = {}); return this.s.anim(dur, (_, p) => { if (o.move === tok) fn(p, p); }).then(() => o.move === tok); }
@@ -393,6 +452,7 @@ export default class ShopLesson extends Lesson {
 
   // through the light: the right thing beeps, anything else gets a kind "not this one"
   scan(g, h = null) {
+    if (this.phase !== 'shop') { if (!h && !g.beeped) this.goHome(g); return; }
     if (g.beeped) { if (performance.now() - (g.beepT || 0) > 450) { g.beepT = performance.now(); this.shine('ok', 0.3); snd.beep(g.beepI); } return; }
     if (!g.want) {
       if (h) { if (h.no) return; h.no = true; }
@@ -472,7 +532,7 @@ export default class ShopLesson extends Lesson {
       if (!ok) return;
       g.visible = false; g.state = 'bag';
       this.s.anim(0.34, (_, p) => { const q = Math.sin(p * Math.PI * 1.5) * (1 - p) * 0.09; b.scale.set(1 + q, 1 - q, 1 + q); }).then(() => b.scale.setScalar(1));
-      if (this.phase === 'give') this.bagReady();
+      this.bagReady();
     });
     if (this.phase === 'shop' && !this.next() && !this.goods.some((q) => q.want && !['bagging', 'bag'].includes(q.state))) this.startPay();
   }
@@ -480,6 +540,7 @@ export default class ShopLesson extends Lesson {
   // ================================================================ paying
   async startPay() {
     this.phase = 'pay'; this.clearHints(); fx.clearHands();
+    for (const g of this.goods) if (!g.want && (g.state === 'belt' || g.state === 'fall')) this.goHome(g);      // nothing stays behind on the belt
     const R = this.R, lv = this.level;
     this.board.setPrice(R.pay, { number: lv > 0, ids: lv === 1 ? R.list : null });
     this.turnBoard(true);
@@ -541,7 +602,7 @@ export default class ShopLesson extends Lesson {
     for (const c of this.coins) if (c.state !== 'in') { if (this.held && this.held.o === c) { this.held = null; cursor.setGrab(false); } c.state = 'spare'; }
     await this.wait(0.3);
     snd.drawer();
-    const d = this.F.drawer, z = TILL.z;
+    const d = this.F.drawer, z = TILL.z, f = this.friend;
     this.s.anim(0.34, (_, p) => { d.position.z = z + 0.46 * (p < 0.7 ? Ease.out(p / 0.7) * 1.04 : 1.04 - 0.04 * ((p - 0.7) / 0.3)); });
     setFace(this.penguin.userData.face, 'joy');
     this.wait(1.6).then(() => setFace(this.penguin.userData.face, 'happy'));
@@ -549,7 +610,7 @@ export default class ShopLesson extends Lesson {
     if (this.phase === 'give') this.cue();
     this.wait(0.7).then(() => this.s.anim(0.4, (e) => { d.position.z = z + 0.46 * (1 - e); }, Ease.inOut));
     // coins that were not needed roll back to the friend
-    this.coins.filter((c) => c.state === 'spare').reverse().forEach((c, i) => this.wait(i * 0.17).then(() => this.rollCoin(c, -1.7, 0.45)).then(() => { const a = c.position.clone(), b = this.friend.at(0.55, 1.0, 0.95); return this.move(c, 0.3, (_, p) => { c.position.lerpVectors(a, b, p); c.position.y += Math.sin(p * Math.PI) * 0.5; c.scale.setScalar(Math.max(0.01, 1 - Math.max(0, p - 0.7) / 0.3)); }); }).then(() => { c.visible = false; }));
+    this.coins.filter((c) => c.state === 'spare').reverse().forEach((c, i) => this.wait(i * 0.17).then(() => this.rollCoin(c, -1.7, 0.45)).then(() => { const a = c.position.clone(), b = f.at(0.55, 1.0, 0.95); return this.move(c, 0.3, (_, p) => { c.position.lerpVectors(a, b, p); c.position.y += Math.sin(p * Math.PI) * 0.5; c.scale.setScalar(Math.max(0.01, 1 - Math.max(0, p - 0.7) / 0.3)); }); }).then(() => { c.visible = false; }));
   }
   bagReady() { const b = this.bag; if (b) b.userData.free = !this.goods.some((g) => g.state === 'bagging'); }
 
@@ -561,20 +622,15 @@ export default class ShopLesson extends Lesson {
     const b = this.bag, f = this.friend, R = this.R;
     b.state = 'given'; b.move = null;
     this.phase = 'enjoy'; this.clearHints(); fx.clearHands();
-    if (this.camAt !== 'give') this.look('give', 0.6);
+    this.say('', { voice: false });                       // the words have done their job; nothing covers the friend
     const goods = R.list.map((id) => this.goods.find((g) => g.userData.id === id));
+    this.gift = goods[0];                                 // what he will use, so the close-up leaves room for it
+    if (this.camAt !== 'give') this.look('give', 0.6);
     this.goods = this.goods.filter((g) => !goods.includes(g));
-    const joy = f.take(b, goods);
-    // while the friend enjoys it, the next list and the next goods are already going out
-    const last = this.round + 1 >= this.totalRounds;
-    this.wait(0.7).then(() => {
-      for (const c of this.coins) this.root.remove(c); this.coins = [];
-      if (last) return;
-      this.turnBoard(false);
-      this.wait(0.27).then(() => this.setOutKeepingTurn(this.cur_r + 1));
-    });
-    // (the friend goes on enjoying it while the camera comes back and the next round opens)
-    this.success(f.g.position, '', { payoff: last ? joy : Promise.race([joy, this.wait(1.45)]), still: 0 });
+    // His moment: he uses the thing right away, facing her, and nothing else moves. She can poke him from the start and
+    // he does it again (so there is always something to touch); then the camera draws back to a counter filling up again.
+    const joy = f.take(b, goods).then(() => f.settled());
+    this.success(f.g.position, '', { payoff: Promise.all([joy, this.wait(ENJOY)]), still: 0 });
   }
   setOutKeepingTurn(r) { const t = this.board.turn, x = t.rotation.x, side = this.board.side; this.setOut(r); t.rotation.x = x; this.board.side = side; }
 
@@ -598,7 +654,7 @@ export default class ShopLesson extends Lesson {
     const h = this.held;
     if (h) {
       this.idle = 0; h.t += dt; h.k = Ease.out(Math.min(1, h.t / 0.15));
-      const zt = h.kind === 'good' ? (h.behind ? -0.62 - Math.max(0.4, h.o.userData.hd) : HAND_Z) : h.kind === 'coin' ? RAIL_Z : 1.4, o = h.o;
+      const zt = !h.moved && h.t < COMES ? h.start.z : h.kind === 'good' ? (h.behind ? -0.62 - Math.max(0.4, h.o.userData.hd) : HAND_Z) : h.kind === 'coin' ? RAIL_Z : 1.4, o = h.o;
       o.position.z += (zt - o.position.z) * (1 - Math.exp(-dt * (h.kind === 'bag' ? 12 : 26)));
       if (h.moved || h.k < 1 || Math.abs(zt - o.position.z) > 0.004 || this.camAt) this.follow(h);
       // a little swing from the wrist, on top of the exact position
@@ -610,7 +666,10 @@ export default class ShopLesson extends Lesson {
     let run = 0;
     for (const g of this.goods) {
       if (g.state !== 'belt') continue;
-      const u = g.userData; run = 1;
+      const u = g.userData;
+      // it waits its turn behind whatever is in front of it
+      if (this.goods.some((o) => o !== g && o !== (h && h.o) && this.onBand(o) && o.position.x < g.position.x && g.position.x - o.position.x < u.hw + o.userData.hw + 0.03)) continue;
+      run = 1;
       g.position.x -= dt * 2.1;
       if (!g.beeped && g.position.x < 0.12) { this.scan(g); if (!g.beeped) continue; }
       if (g.beeped && g.position.x - u.hw < BAG_R + 0.04) this.intoBag(g);
@@ -625,24 +684,24 @@ export default class ShopLesson extends Lesson {
     // Level 3: the list turns over once she has had her look
     if (this.phase === 'shop' && this.showT > 0) {
       this.showT -= dt;
-      if (this.showT <= 0) { this.showT = 0; snd.card(); this.board.tiles.filter((q) => !q.done).forEach((q, i) => this.wait(i * 0.07).then(() => { if (!q.done && this.showT <= 0) this.flip(q, false); })); this.prompt(); }
+      if (this.showT <= 0) { this.showT = 0; const first = !this.taught.has('shop'); this.taught.add('shop'); if (first) this.wait(0.7).then(() => { if (this.phase === 'shop' && this.showT <= 0 && !this.held && !this.nBeep) this.showHint(this.next()); }); snd.card(); this.board.tiles.filter((q) => !q.done).forEach((q, i) => this.wait(i * 0.07).then(() => { if (!q.done && this.showT <= 0) this.flip(q, false); })); this.prompt(); }
     }
     for (const f of this.friends) f.update(dt);
     this.t0 = (this.t0 || 0) + dt;
     this.unseen();
     // how long there was nothing to touch (for the test log)
-    const can = this.awake() && (this.held || this.anyFree());
+    const can = this.phase === 'enjoy' || (this.awake() && (this.held || this.anyFree()));
     if (this.phase === 'open' || this.phase === 'end') this.gapT = 0;
     else if (can) { if (this.gapT > 0.25) { this.gapMax = Math.max(this.gapMax, this.gapT); console.log('GAP ' + Math.round(this.gapT * 1000) + 'ms before ' + this.phase + ' (max ' + Math.round(this.gapMax * 1000) + ')'); } this.gapT = 0; } else this.gapT += dt;
   }
-  anyFree() { return this.phase === 'shop' ? this.goods.some((g) => g.want ? ['shelf', 'wait', 'belt'].includes(g.state) : false) || this.goods.some((g) => g.state === 'belt') : this.phase === 'pay' ? this.coins.some((c) => c.state !== 'in') : !!(this.bag && this.bag.userData.free); }
+  anyFree() { return this.phase === 'shop' ? this.goods.some((g) => g.want ? ['shelf', 'belt'].includes(g.state) : false) || this.goods.some((g) => g.state === 'belt') : this.phase === 'pay' ? this.coins.some((c) => c.state !== 'in') : !!(this.bag && this.bag.userData.free); }
   // friends in the cosy corner are not drawn while the camera is at the counter
   unseen() {
     const w = innerWidth;
     for (const o of [this.pip, this.penguin, ...this.friends.map((f) => f.g)]) {
       const f = this.friends.find((q) => q.g === o);
       if (f && (f.path || this.t0 < 0.5)) { o.visible = true; continue; }        // (all are drawn once behind the curtain, so nobody's first step stutters)
-      if (f && f.state === 'away') { o.visible = false; continue; }
+      if (f && (f.state === 'away' || (f.state === 'seated' && this.phase !== 'end'))) { o.visible = false; continue; }
       _w.copy(o.position); _w.y += 1; const c = project(_w), r = screenRadius(_w, 2.2);
       o.visible = c.x > -r && c.x < w + r;
     }
@@ -655,6 +714,7 @@ export default class ShopLesson extends Lesson {
     console.log('SHOP longest wait ' + Math.round(this.gapMax * 1000) + 'ms');
   }
   creationView() { return { ...this.view.corner, dur: 1.5 }; }
+  get admireTime() { return 5.5; }                       // (the last friend walks over and unpacks in this time)
   creationObjects() { return this.friends.map((f) => f.g); }
   onAdmirePoke(o) { const f = this.friends.find((q) => q.g === o); if (f) f.again(); }
 
@@ -665,7 +725,7 @@ export default class ShopLesson extends Lesson {
     if (this.phase === 'shop') {
       const bad = wrongFirst && this.goods.find((g) => !g.want && g.state === 'shelf');
       const g = bad || this.next();
-      if (g && (g.state === 'shelf' || g.state === 'wait')) this.autoDrag(g, () => project(V(0, GLASS + g.userData.hh, HAND_Z)), !bad);
+      if (g && g.state === 'shelf') this.autoDrag(g, () => project(V(0, GLASS + g.userData.hh, HAND_Z)), !bad);
     } else if (this.phase === 'pay') {
       const c = this.coins.find((q) => q.state === 'rail'); if (c) this.autoDrag(c, () => project(V(SLOT.x, SLOT.y + 0.3, SLOT.z)));
     } else if (this.phase === 'give' && this.bag.userData.free) this.autoDrag(this.bag, () => project(this.friend.at(0, 0.95, 0.6)));

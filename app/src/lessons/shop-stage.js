@@ -22,7 +22,7 @@ export const BOARD = new T.Vector3(0, 0.8, 0.95);
 export const CUSTOMER = new T.Vector3(-4.12, 0, 0.2);
 export const PENGUIN = new T.Vector3(3.5, 2.12, -1.78);
 export const WALL_Z = -3.6;
-export const CORNER_X = -11.4;               // the cosy corner's middle
+export const CORNER_X = -15;                 // the cosy corner's middle: far enough that nobody there, nor the rug, shows at the counter
 // where happy customers settle, in the order they come (farthest first, so nobody has to squeeze past)
 export const SEATS = [[-2.7, -1.9], [0.4, -2.0], [3.95, -1.9], [-1.0, 0.5], [1.6, 0.5]].map(([x, z]) => [CORNER_X + x, z]);
 
@@ -121,7 +121,7 @@ function windowAt(g, L, x, y, k, drops) {
 
 export function makeRoom(level) {
   const L = LOOKS[level] || LOOKS[0], g = new T.Group(), drops = [];
-  const W = 40, X = -4;
+  const W = 44, X = -6;
   const up = new T.Mesh(new T.PlaneGeometry(W, 9), flat(wallpaper(L))); up.position.set(X, 2.2 + 4.5, WALL_Z - 0.02); g.add(up);
   // wood panelling to chest height: boards with seams, a rail on top, a skirting below
   const seam = canvas(64, 64, (c) => { c.fillStyle = '#e3ad72'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#eebd84'; c.fillRect(6, 0, 48, 64); c.fillStyle = '#b77d45'; c.fillRect(0, 0, 3, 64); }, [W / 0.62, 1]);
@@ -140,7 +140,7 @@ export function makeRoom(level) {
   const warm = glowDisc(0xffb35a, 3.4, 0.5); warm.position.set(CORNER_X - 4.1, 1.2, -1.35); g.add(warm);
   // bunting over the corner, and a lamp that hangs over the till
   const lamps = [];
-  for (const [x, y, z] of [[5.35, 5.35, -2.3], [-8.05, 5.6, -2.2]]) {
+  for (const [x, y, z] of [[5.35, 5.35, -2.3], [CORNER_X + 3.35, 5.6, -2.2]]) {
     const l = new T.Group(); l.position.set(x, y, z);
     const cord = new T.Mesh(geo.cyl(0.025, 0.025, 3.4, 8), toon(0x7a5a48)); cord.position.y = 1.95; l.add(cord);
     const sh = new T.Mesh(LAMP(), toon(0xff7465, { side: T.DoubleSide })); sh.castShadow = false; l.add(sh);
@@ -151,7 +151,16 @@ export function makeRoom(level) {
   // the wall by the till: a little shelf of jars
   const sh = scProp('prop_shelf', { toys: false }, { ink: 0.02 });
   const jars = bake('prop_k_jars', { ink: 0.018, scale: 0.95 });
-  if (sh) { sh.position.set(7.3, 3.55, WALL_Z + 0.25); g.add(sh); jars.position.set(7.0, 3.61, WALL_Z + 0.32); g.add(jars); }
+  const nook = new T.Group(); g.add(nook);
+  if (sh) { sh.position.set(0, 3.55, WALL_Z + 0.25); jars.position.set(-0.3, 3.61, WALL_Z + 0.32); nook.add(sh, jars); }
+  // the lamp and the jars are there only when they fit whole beside Penguin; right(z) is the picture's right edge at depth z.
+  // The corner's lamp hangs low enough to be seen whole: top(z) is that picture's upper edge
+  g.userData.trim = (right, top) => {
+    lamps[1].position.y = Math.min(5.6, top(-2.2) - 0.75);
+    const w = 1.45, x = Math.min(7.3, right(WALL_Z + 0.3) - w - 0.25);
+    nook.position.x = x; nook.visible = x - w > 5.35;
+    lamps[0].visible = right(-2.3) > 5.35 + 0.56 + 0.3;
+  };
   if (rug) { rug.scale.set(0.7, 0.5, 0.35); rug.position.set(CORNER_X + 0.3, 0.0, -0.7); g.add(rug); }
 
   const m4 = new T.Matrix4();
