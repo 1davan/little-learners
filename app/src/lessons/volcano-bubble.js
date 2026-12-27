@@ -6,7 +6,7 @@
 import * as T from '../three.js';
 import { glow } from '../engine/scenery.js';
 
-const REST = 0.5, FULL = 1.05, LIGHTS = 26;
+const REST = 0.62, FULL = 1.05, LIGHTS = 26, GULP = 0.3;      // (GULP: the little breath a quick tap gives)
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const HOME = new T.Vector3(1.95, 1.62, 1.5);
 
@@ -29,7 +29,7 @@ void main() {
   float a = atan(N.y, N.x) + nv * 2.2 + uT * 0.35;
   vec3 pink = vec3(1.0, 0.62, 0.76), peach = vec3(1.0, 0.83, 0.62), mint = vec3(0.62, 0.93, 0.9), lilac = vec3(0.78, 0.72, 1.0);
   vec3 c = mix(mix(pink, peach, 0.5 + 0.5 * sin(a)), mix(mint, lilac, 0.5 + 0.5 * cos(a * 0.7 + 1.0)), 0.5 + 0.5 * sin(a * 1.6 + 2.0));
-  float al = 0.20 + 0.10 * uAir + 0.62 * f;
+  float al = 0.34 + 0.08 * uAir + 0.55 * f;
   float edge = smoothstep(0.90, 0.985, 1.0 - nv);
   c = mix(c, vec3(0.80, 0.36, 0.55), edge * 0.55); al = max(al, edge * 0.85);
   float s1 = smoothstep(0.955, 0.975, dot(N, normalize(vec3(-0.42, 0.58, 0.70))));
@@ -47,7 +47,7 @@ export function makeBubble() {
   const mat = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uAir: { value: 0 }, uGlow: { value: 0 }, uWob: { value: 0.02 }, uDent: { value: new T.Vector3(0, 0, 1) }, uDentK: { value: 0 } } });
   const ball = new T.Mesh(new T.SphereGeometry(1, 48, 34), mat); ball.renderOrder = 60; ball.frustumCulled = false; g.add(ball);
   // the ring of little lights that shows how big a full breath is: they come on one after the other as it fills
-  const ring = new T.InstancedMesh(new T.SphereGeometry(0.045, 10, 8), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }), LIGHTS);
+  const ring = new T.InstancedMesh(new T.SphereGeometry(0.055, 10, 8), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }), LIGHTS);
   ring.renderOrder = 59; ring.frustumCulled = false; ring.position.copy(HOME);
   const halo = glow(0xffe2a0, 4.2, 0); halo.renderOrder = 58; halo.position.z = -0.4; g.add(halo);
   const M = new T.Matrix4(), OFF = new T.Color(0xffd9e4), ON = new T.Color(0xffb52e), C = new T.Color();
@@ -58,10 +58,11 @@ export function makeBubble() {
     g, ring, home: HOME, air: 0, flow: 0, peak: 0, held: false, given: 0,      // given = air let out so far (the game reads it)
     get radius() { return (REST + (FULL - REST) * Math.pow(b.air, 0.85)) * here; },
     get there() { return want > 0; },
+    tease: 99,                                    // set to 0: it swells once under the hand that shows the move (nothing is breathed)
     show(on = true) { if (on && !want) { aim.copy(HOME); if (here < 0.05) g.position.set(HOME.x, HOME.y - 0.5, HOME.z); leave = null; } want = on ? 1 : 0; if (!on) { b.release(); leave = 0; } },
     // her finger comes down: on the bubble it is held exactly where she took it; anywhere else it just breathes with her
     press(p) {
-      held = b.held = true; tDown = 0; b.peak = b.air; gulp = 0;
+      held = b.held = true; tDown = 0; b.tease = 99; b.peak = b.air; gulp = 0;
       own = p.distanceTo(g.position) < b.radius + 0.55;
       off.copy(g.position).sub(p); if (off.length() > b.radius) off.setLength(b.radius);
       sqv -= 2.4; b.air = Math.min(1, b.air + 0.03);
@@ -73,12 +74,12 @@ export function makeBubble() {
         aim.copy(p).add(off);
         // she may take it for a little walk; near the edges it grows heavy instead of leaving the screen or his face
         const lim = (q, lo, hi) => (q < lo ? lo - 0.35 * (1 - Math.exp((q - lo) / 0.6)) : q > hi ? hi + 0.35 * (1 - Math.exp((hi - q) / 0.6)) : q);
-        aim.x = lim(aim.x, 1.3, 2.5); aim.y = lim(aim.y, 1.25, 2.1); aim.z = HOME.z;
+        aim.x = lim(aim.x, 1.3, 2.35); aim.y = lim(aim.y, 1.25, 2.1); aim.z = HOME.z;
         g.position.copy(aim);
       }
       dent.copy(p).sub(g.position); dent.z = Math.max(0.35, b.radius * 0.9); dent.normalize();
     },
-    release() { if (!held) return; held = b.held = false; aim.copy(HOME); sqv += 1.2; if (b.air < 0.17 && tDown < 0.6) gulp = 0.17; b.peak = Math.max(b.peak, b.air, gulp); },
+    release() { if (!held) return; held = b.held = false; aim.copy(HOME); sqv += 1.2; if (b.air < GULP && tDown < 0.6) gulp = GULP; b.peak = Math.max(b.peak, b.air, gulp); },
     update(dt, t) {
       const h = Math.min(dt, 1 / 30); tDown += dt;
       here += ((want ? 1 : 0) - here) * Math.min(1, dt * (want ? 9 : 5));
@@ -102,7 +103,8 @@ export function makeBubble() {
       dentK += ((held && own ? 0.2 : 0) - dentK) * Math.min(1, dt * 16);
       // where it is: with her finger, else drifting home
       if (!held) { sway += dt; v.set(HOME.x + Math.sin(sway * 0.9) * 0.05, HOME.y + Math.sin(sway * 1.3) * 0.06, HOME.z); if (leave !== null) { leave += dt; v.y += leave * 1.4; } g.position.lerp(v, Math.min(1, dt * 4.5)); }
-      const r = b.radius * (1 + (b.air < 0.02 && !held ? 0.035 * Math.sin(t * 2.6) : 0) + full * 0.012 * Math.sin(t * 9));
+      b.tease += dt; const show = b.tease < 2.2 ? 0.3 * Math.sin(clamp((b.tease - 0.35) / 1.85) * Math.PI) * here : 0;
+      const r = show + b.radius * (1 + (b.air < 0.02 && !held ? 0.035 * Math.sin(t * 2.6) : 0) + full * 0.012 * Math.sin(t * 9));
       ball.scale.set(r * (1 - sq * 0.55), r * (1 + sq), r * (1 - sq * 0.55));
       const u = mat.uniforms; u.uT.value = t; u.uAir.value = b.air; u.uGlow.value = full; u.uWob.value = 0.018 + 0.012 * Math.abs(b.flow); u.uDentK.value = dentK; u.uDent.value.copy(dent);
       halo.material.opacity = 0.5 * full * here;

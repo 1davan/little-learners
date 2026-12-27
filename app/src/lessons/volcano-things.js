@@ -17,14 +17,14 @@ const M = new T.Matrix4(), Q = new T.Quaternion(), P = new T.Vector3(), S = new 
 export function makePuffs(n = 44) {
   const m = new T.InstancedMesh(new T.SphereGeometry(1, 12, 9), toonUnique(0xffffff, { transparent: true, opacity: 0.86 }), n);
   m.frustumCulled = false; m.castShadow = false; m.renderOrder = 40;
-  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), v: new T.Vector3(), t: 0, life: 1, r: 0.1, sq: 1 }));
+  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), v: new T.Vector3(), t: 0, life: 1, r: 0.1, sq: 1, open: 0.3 }));
   const C = new T.Color(); let next = 0;
   for (let i = 0; i < n; i++) { m.setMatrixAt(i, HIDE); m.setColorAt(i, C.set(0xffffff)); }
   return {
     g: m,
-    // from: where, vel: how it leaves, r: its full size, life in seconds
-    add(from, vx, vy, vz, r, life, color = 0xffffff) {
-      const i = next = (next + 1) % n, q = list[i]; q.on = true; q.p.copy(from); q.v.set(vx, vy, vz); q.r = r; q.life = life; q.t = 0; q.sq = rnd(0.85, 1);
+    // from: where, vel: how it leaves, r: its full size, life in seconds, open: how much of its life it goes on swelling
+    add(from, vx, vy, vz, r, life, color = 0xffffff, open = 0.3) {
+      const i = next = (next + 1) % n, q = list[i]; q.on = true; q.p.copy(from); q.v.set(vx, vy, vz); q.r = r; q.life = life; q.t = 0; q.sq = rnd(0.85, 1); q.open = open;
       m.setColorAt(i, C.set(color)); m.instanceColor.needsUpdate = true;
     },
     update(dt) {
@@ -33,7 +33,7 @@ export function makePuffs(n = 44) {
         q.t += dt; const k = q.t / q.life;
         if (k >= 1) { q.on = false; m.setMatrixAt(i, HIDE); continue; }
         q.v.multiplyScalar(Math.max(0, 1 - dt * 1.3)); q.v.y += dt * 0.35; q.p.addScaledVector(q.v, dt);
-        const s = q.r * smooth(0, 0.3, k) * (1 - smooth(0.55, 1, k));
+        const s = q.r * smooth(0, q.open, k) * (1 - smooth(Math.max(0.55, q.open), 1, k));
         m.setMatrixAt(i, M.compose(q.p, Q.identity(), S.set(s, s * q.sq, s)));
       }
       m.instanceMatrix.needsUpdate = true;
@@ -46,11 +46,12 @@ export const HEART = [0xffc2d1, 0xffd3bd, 0xf7c5ec, 0xffb3c0, 0xffe0c9];
 export function makeHearts(n = 9) {
   const g = scInstances('prop_volcano_heart', 'prop_volcano_heart', Array.from({ length: n }, (_, i) => ({ s: 0, col: HEART[i % HEART.length] })), { ink: 0.02 });
   g.traverse((o) => { o.frustumCulled = false; o.renderOrder = 41; });
-  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), t: 0, s: 0.4, x0: 0, ph: 0, pop: -1, top: 4 })), it = { x: 0, y: 0, z: 0, s: 1, rz: 0, ry: 0 };
+  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), t: 0, s: 0.4, x0: 0, ph: 0, pop: -1, top: 4, life: 10 })), it = { x: 0, y: 0, z: 0, s: 1, rz: 0, ry: 0 };
   let next = 0;
   const h = {
     g, list,
-    add(from, s = 0.42, { top = 4.3, dx = 0 } = {}) { const q = list[next = (next + 1) % n]; q.on = true; q.p.copy(from); q.x0 = from.x + dx; q.t = 0; q.s = s; q.ph = rnd(0, 6); q.pop = -1; q.top = top; return q; },
+    add(from, s = 0.42, { top = 4.3, dx = 0, life = 10 } = {}) { const q = list[next = (next + 1) % n]; q.on = true; q.p.copy(from); q.x0 = from.x + dx; q.t = 0; q.s = s; q.ph = rnd(0, 6); q.pop = -1; q.top = top; q.life = life; return q; },
+    thin() { for (const q of list) if (q.on) q.life = Math.min(q.life, q.t + 0.6); },      // (they fade, to clear the sky)
     count() { let c = 0; for (const q of list) if (q.on && q.pop < 0) c++; return c; },
     update(dt) {
       for (let i = 0; i < n; i++) {
@@ -61,7 +62,7 @@ export function makeHearts(n = 9) {
           else {
             // (rises, then hangs swaying where she can reach it before it thins away)
             q.p.y += dt * 0.75 * (1 - smooth(q.top - 0.8, q.top, q.p.y)) + dt * 0.03; q.p.x += (q.x0 + Math.sin(q.t * 1.1 + q.ph) * 0.24 - q.p.x) * Math.min(1, dt * 1.6);
-            s = q.s * smooth(0, 0.7, q.t) * (1 - smooth(9, 10.5, q.t)); if (q.t > 10.5) q.on = false;
+            s = q.s * smooth(0, 0.7, q.t) * (1 - smooth(q.life - 0.6, q.life + 0.4, q.t)); if (q.t > q.life + 0.4) q.on = false;
           }
         }
         it.x = q.p.x; it.z = q.p.z; it.s = s; it.y = q.p.y - 0.6 * s; it.rz = Math.sin(q.t * 1.4 + q.ph) * 0.16; it.ry = Math.sin(q.t * 0.9 + q.ph) * 0.35;
@@ -74,11 +75,12 @@ export function makeHearts(n = 9) {
 }
 
 // ---------- the flowers her breaths grow round him; they stay ----------
-// (all inside the picture on a 4:3 screen; the last two are where Levels 2 and 3 put his drink and his friend)
-const SPOTS = [[-0.15, 2.85], [-2.05, 2.95], [1.05, -1.0], [-1.1, 3.05], [2.0, -1.25], [-3.9, -1.1], [2.95, -1.05], [-0.6, 3.75], [1.5, -2.0], [-1.6, 3.75], [4.05, -1.3], [2.5, -2.2], [-4.45, -1.9], [3.5, -2.2], [-3.35, -1.75], [-3.0, 2.0], [-3.5, 1.05]];
+// (whole inside the picture from 4:3 to wide; in Levels 2 and 3 his cup and his friend have the left side)
+const RING = [[-0.15, 2.85], [-2.0, 2.95], [1.05, -1.0], [-1.08, 3.0], [2.0, -1.25], [-3.9, -1.1], [2.95, -1.05], [0.8, 2.25], [1.67, -2.2], [-2.85, 2.6], [4.05, -1.3], [2.73, -2.2], [-4.45, -1.9], [3.8, -2.2], [-3.65, 0.75]];
+const SHARED = [[-0.15, 2.85], [-1.08, 3.0], [4.05, -1.3], [1.05, -1.0], [2.95, -1.05], [2.0, -1.25], [3.8, -2.2], [1.67, -2.2], [2.73, -2.2]];
 const PETAL = [0xff9fb8, 0xffd66b, 0xffffff, 0xc9a5f2, 0xffb48a, 0x9fd8f5];
 export function makeBlooms(all = true) {
-  const n = SPOTS.length - (all ? 0 : 2), items = SPOTS.slice(0, n).map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
+  const SPOTS = all ? RING : SHARED, n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
   const plain = items.map(({ x, y, z, s, ry }) => ({ x, y, z, s, ry }));
   const g = new T.Group(), K = 'prop_volcano_bloom', parts = [scInstances(K, K, items, { ink: 0.014 }), scInstances(K, 'eye', plain, { ink: 0 }), scInstances(K, 'stem', plain, { ink: 0.012 })].filter(Boolean);
   for (const p of parts) { p.traverse((o) => { o.frustumCulled = false; }); g.add(p); }
