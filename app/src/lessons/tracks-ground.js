@@ -93,6 +93,21 @@ export function makeSheet(look) {
 export const PRINT_SIZE = { rex: 1.25, trike: 1.3, stego: 1.22, longneck: 1.0, dinobaby: 2.0, bear: 1.3, bunny: 1.3, duck: 1.35 };
 const _m = new T.Matrix4(), _q = new T.Quaternion(), _p = new T.Vector3(), _s = new T.Vector3(), _c = new T.Color(), UP = new T.Vector3(0, 1, 0);
 let printMat = null;
+// only the upper face of a print, without its bevelled edge: a third of the triangles, for the pale one that lies under it
+const ups = new Map();
+function faceUp(geo, local) {
+  if (ups.has(geo)) return ups.get(geo);
+  const P = geo.attributes.position, ix = geo.index.array, keep = [], a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
+  for (let i = 0; i < ix.length; i += 3) {
+    a.fromBufferAttribute(P, ix[i]).applyMatrix4(local); b.fromBufferAttribute(P, ix[i + 1]).applyMatrix4(local).sub(a); c.fromBufferAttribute(P, ix[i + 2]).applyMatrix4(local).sub(a);
+    if (b.cross(c).normalize().y > 0.9) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+  }
+  const g = new T.BufferGeometry();
+  for (const [k, v] of Object.entries(geo.attributes)) g.setAttribute(k, v);
+  g.setIndex(keep); g.userData.shared = true;
+  ups.set(geo, g);
+  return g;
+}
 export class Prints {
   // items: [{ x, z, ry, size }]
   constructor(kind, items, look, color) {
@@ -105,7 +120,7 @@ export class Prints {
     this.grow = 1;
     this.items = items.map((it) => ({ ...it, fill: 0, pop: 0, on: false, glow: 0 }));
     this.top = new T.InstancedMesh(geometry, printMat, n);
-    this.lip = new T.InstancedMesh(geometry, printMat, n);
+    this.lip = new T.InstancedMesh(mesh ? faceUp(geometry, this.local) : geometry, printMat, n);
     for (const m of [this.top, this.lip]) { m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false; }
     this.group = new T.Group(); this.group.add(this.lip, this.top);
     this.dark = new T.Color(look.print); this.rim = new T.Color(look.lip); this.color = new T.Color(color).multiplyScalar(0.86);
@@ -121,7 +136,7 @@ export class Prints {
     _c.copy(this.dark).lerp(this.bright, it.glow).lerp(this.color, it.fill);
     this.top.setColorAt(i, _c);
     // the mud pushed up round it: a paler, slightly bigger print just under it
-    _m.compose(_p.set(it.x + 0.012, 0.016, it.z + 0.035), _q, _s.set(k * 1.13, 0.55, k * 1.13)).multiply(this.local);
+    _m.compose(_p.set(it.x + 0.012, 0.016, it.z + 0.035), _q, _s.set(k * 1.18, 0.55, k * 1.18)).multiply(this.local);
     this.lip.setMatrixAt(i, _m);
     this.lip.setColorAt(i, this.rim);
     this.dirty = true;

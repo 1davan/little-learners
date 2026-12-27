@@ -39,11 +39,12 @@ const corners = (pts, r = 3) => {
 const curve = (pts) => new T.CatmullRomCurve3(pts.map(([x, y]) => new T.Vector3(x, y, 0)), false, 'centripetal').getPoints(90).map((v) => [v.x, v.y]);
 
 // say: the round's words. who: whose prints they are. bush: which way on from the last print its hiding place is (x, y as
-// seen); or among: she finds the owner of the big last print among these.
+// seen); or among: she finds the owner of the big last print among these. round: where a spiral lies (middle x, y, and how
+// far out on the ground): Pip walks round it, not over the prints.
 export const LEVELS = [
   [
     { say: 'Follow the feet!', who: 'bear', pts: line(-4.2, 0, 2.3, 0), bush: [1, 0] },
-    { say: 'Now go down!', who: 'duck', pts: line(-1.6, 2.5, -1.6, -2.0), bush: [1, 0] },
+    { say: 'Now go down!', who: 'duck', pts: line(-1.6, 2.6, -1.6, -2.3), bush: [1, 0.1] },
     { say: 'Go over the hill!', who: 'rex', pts: arch(-4.2, 2.3, -1.3, 2.7), bush: [1, 0] },
     { say: 'Go down and up!', who: 'bunny', pts: arch(-4.2, 2.3, 1.2, -2.7), bush: [1, 0] },
     { say: 'Slide down!', who: 'dinobaby', pts: line(-4.1, 1.9, 2.1, -1.1), bush: [1, -0.25] },
@@ -60,10 +61,10 @@ export const LEVELS = [
   [
     { say: 'Go round the loop!', who: 'rex', pts: loops(-4.9, -1.7, 1, 2.15, 3.5, 3.0, { tail: 1.7 }), among: ['longneck', 'bunny'], at: 1 },
     { say: 'Loop under!', who: 'stego', pts: loops(-4.4, 1.7, 1, 2.1, 3.4, 3.0, { under: -1, lead: 1.0, tail: 1.1 }), bush: [1, 0] },
-    { say: 'Round and round!', who: 'longneck', pts: spiral(-2.7, 0.2, 0.5, 2.2, 1.5, 1.0), among: ['duck', 'trike'], at: 2 },
+    { say: 'Round and round!', who: 'longneck', pts: spiral(-2.7, 0.2, 0.5, 2.2, 1.5, 1.0), round: [-2.7, 0, 3.1], among: ['duck', 'trike'], at: 2 },
     { say: 'Two big loops!', who: 'bear', pts: loops(-4.6, -1.6, 2, 1.8, 3.1, 2.75, { lead: 0.8, tail: 0.6 }), bush: [1, 0] },
     { say: 'Make a big eight!', who: 'trike', pts: curve([[-5.1, -2.1], [-3.9, -2.2], [-2.3, -2.25], [-1.2, -1.9], [-0.85, -1.15], [-1.3, -0.4], [-2.3, 0.15], [-3.25, 0.7], [-3.55, 1.4], [-3.15, 2.05], [-2.3, 2.3], [-1.45, 2.05], [-1.05, 1.4], [-1.35, 0.7], [-2.3, 0.15], [-3.3, -0.4], [-3.75, -1.15], [-3.4, -1.9], [-2.3, -2.25], [-0.9, -2.2], [1.0, -2.1]]), among: ['rex', 'bear'], at: 0 },
-    { say: 'Start in the middle!', who: 'dinobaby', pts: spiral(-1.5, 0.3, 0.45, 2.75, 2, 2.2), bush: [1, 0] },
+    { say: 'Start in the middle!', who: 'dinobaby', pts: spiral(-1.5, 0.3, 0.45, 2.75, 2, 2.2), round: [-1.5, 0.1, 3.8], bush: [1, 0] },
   ],
 ];
 

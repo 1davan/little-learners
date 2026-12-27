@@ -4,9 +4,31 @@ import * as T from '../three.js';
 import { scInstances, scMesh } from '../engine/scenery.js';
 import { project } from '../engine/stage.js';
 import { basic } from '../engine/toon.js';
+import { lightGeo } from './tracks-lod.js';
 
 const RING = 0.86, OPEN = 1.36;                 // where the leaves grow, how far one folds down (radians)
 const LAP = 0.27;                               // each leaf is turned a little, so its left edge lies over the next one's right edge
+// How far a leaf that folds down (this many radians) has to rise at its foot so that no part of it goes into the ground:
+// it grows leaning outward, so its foot turns under first. Measured on the model once.
+const STEPS = 32, FAR = 1.6;
+let rise = null;
+function riseOf(open) {
+  if (!rise) {
+    rise = new Float32Array(STEPS + 1);
+    const m = scMesh('prop_tracks', 'leaf', { ink: 0 });
+    if (m) {
+      m.updateMatrixWorld(true);
+      const P = m.geometry.attributes.position;
+      for (let i = 0; i < P.count; i++) {
+        _v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld);
+        for (let k = 0; k <= STEPS; k++) { const a = (k / STEPS) * FAR; rise[k] = Math.max(rise[k], 0.025 - (_v.y * Math.cos(a) - _v.z * Math.sin(a)) * 1.04); }
+      }
+      const at0 = rise[0]; for (let k = 0; k <= STEPS; k++) rise[k] = Math.max(0, rise[k] - at0);
+    }
+  }
+  const k = Math.max(0, Math.min(STEPS - 0.001, (open / FAR) * STEPS)), i = Math.floor(k);
+  return rise[i] + (rise[i + 1] - rise[i]) * (k - i);
+}
 const _v = new T.Vector3(), _q = new T.Quaternion(), _e = new T.Euler();
 
 export class Bush {
@@ -38,18 +60,20 @@ export class Bush {
     nest.rotation.x = -Math.PI / 2; nest.position.y = 0.021; nest.renderOrder = -2; g.add(nest);
     const blooms = [[1.3, 0.66], [1.36, -0.95]].map(([r, a], j) => ({ x: Math.sin(a) * r, y: 0.24, z: Math.cos(a) * r, rx: 0.35 * Math.cos(a), ry: j * 1.3, rz: -0.35 * Math.sin(a), s: 0.95, col: look.bloom[(i + j) % look.bloom.length] }));
     for (const f of [scInstances('prop_tracks', 'bloom', blooms, { ink: 0.012 }), scInstances('prop_tracks', 'bloomeye', blooms.map((b) => ({ ...b, col: undefined })), { ink: 0 })]) if (f) { f.traverse((o) => { o.castShadow = false; }); g.add(f); }
+    g.traverse((o) => { if (o.isMesh && o.geometry !== pit) o.geometry = lightGeo(o.geometry, o.geometry.index?.count > 2400 ? 420 : 300); });
     this.shake = 0;
   }
   pose(l) {
-    const it = l.item;
+    const it = l.item, flat = Math.max(0, Math.min(1, l.open / OPEN)), sway = l.sway * (1 - 0.8 * flat); // (one that lies down hardly rocks)
+    it.y = 0.02 + riseOf(l.open + l.tug);
     it.x = Math.sin(l.az) * RING; it.z = Math.cos(l.az) * RING;
-    it.ry = l.az + LAP * (1 - l.open / OPEN) + l.sway * 0.35; it.rx = l.open + l.tug; it.rz = -l.sway * 0.55; it.s = l.s;
+    it.ry = l.az + LAP * (1 - l.open / OPEN) + sway * 0.35; it.rx = l.open + l.tug; it.rz = -sway * 0.55; it.s = l.s;
   }
   // where her hold on a leaf is in the world when it is this far open
   grip(l, open, out, part = 0.72) {
     _e.set(open, l.az + LAP * (1 - open / OPEN), 0, 'YXZ'); _q.setFromEuler(_e);
     out.set(0, 1.55 * part + 0.45, 0.24 - 0.35 * part).multiplyScalar(l.s).applyQuaternion(_q);
-    out.x += Math.sin(l.az) * RING; out.z += Math.cos(l.az) * RING; out.y += 0.02;
+    out.x += Math.sin(l.az) * RING; out.z += Math.cos(l.az) * RING; out.y += 0.02 + riseOf(open);
     return out.multiplyScalar(this.k).add(this.pos);
   }
   get parted() { let n = 0; for (const l of this.leaves) if (l.mine && l.open > l.max * 0.55) n++; return n; }
