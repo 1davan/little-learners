@@ -457,7 +457,7 @@ export default class VolcanoLesson extends Lesson {
         const u = clamp((want - len[i]) / Math.max(1e-6, len[i + 1] - len[i])), A = way[i], B = way[i + 1], ahead = Math.atan2(B[0] - A[0], B[1] - A[1]);
         o.position.set(A[0] + (B[0] - A[0]) * u, y0 + (y1 - y0) * (fall ? 1 : clamp(p * 4)), A[1] + (B[1] - A[1]) * u);
         // (he looks where he walks, but never turns his back to her)
-        const side = clamp(turn(0, ahead), -1.45, 1.45), look = side + (0.4 - side) * clamp((p - 0.8) / 0.2); r0 += turn(r0, look) * 0.16; o.rotation.y = r0; o.scale.setScalar(k0 + (FRIEND - k0) * clamp(p * 1.6));
+        const side = clamp(turn(0, ahead), -1.25, 1.25), look = side + (0.4 - side) * clamp((p - 0.8) / 0.2); r0 += turn(r0, look) * 0.16; o.rotation.y = r0; o.scale.setScalar(k0 + (FRIEND - k0) * clamp(p * 1.6));
       }, (p) => p);
       this.snug = true; const r1 = o.rotation.y; this.s.anim(0.5, (e) => { o.rotation.y = r1 + turn(r1, 0.4) * e; o.rotation.z = -0.13 * e; }, Ease.out);
       if (face) setFace(face, 'joy'); g.lean = -0.09; g.pat(0.8); vsfx.purr(); this.heart(0.42, -0.9); this.heart(0.36, -0.3);
