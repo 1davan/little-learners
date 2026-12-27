@@ -20,6 +20,7 @@ const mix = (a, b, k) => a + (b - a) * k;
 // ---------- his own faces (same numbers as engine/faces.js, so its springs, blinks and gaze carry on working) ----------
 const GRUMPY = { w: 0.15, c: -0.075, up: 0, dn: 0, rot: 0.34, y: 0.0, bend: -0.2, on: 1, lid: 0.7, tilt: 0.34, arc: 0, cheeks: 1.5 };
 const CALM = { w: 0.17, c: 0.11, up: 0, dn: 0, rot: 0, y: 0.1, bend: 0.6, on: 0, lid: 0.86, tilt: -0.12, arc: 0, cheeks: 1.1 };
+const WORRIED = { w: 0.13, c: -0.07, up: 0, dn: 0, rot: -0.38, y: 0.07, bend: 0.6, on: 1, lid: 0.9, tilt: -0.3, arc: 0, cheeks: 1.4 };
 const KEYS = Object.keys(GRUMPY);
 
 let own = null;                                // his repaintable geometry, made once and reused (only one of him plays at a time)
@@ -61,7 +62,7 @@ export function makeVolcanoGuy() {
   for (const n of ['mouth', 'crater', 'top', 'handL', 'handR']) spots[n] = (/hand/.test(n) ? B.body : B.head).worldToLocal(new T.Vector3(u.anchors[n][0], u.anchors[n][1], u.anchors[n][2] ?? 1.24));
   const mats = u.skin.skeleton.bones.map(() => new T.Matrix4());
   const want = { ...GRUMPY, quiver: 0 };
-  let dirty = true, scrAt = -1, frame = 0, stain = STAIN.hot, tint = 1;
+  let worry = 0, dirty = true, scrAt = -1, frame = 0, stain = STAIN.hot, tint = 1;
   // little springs: [value, speed]
   const sp = { leanX: [0, 0], leanY: [0, 0], turn: [0, 0], sq: [0, 0], armL: [0, 0], armR: [0, 0], nod: [0, 0] };
   const spring = (s, to, w, z, h) => { s[1] += ((to - s[0]) * w * w - 2 * z * w * s[1]) * h; s[0] += s[1] * h; return s[0]; };
@@ -71,7 +72,7 @@ export function makeVolcanoGuy() {
     g, face, heat: 1, breath: 0, mood: 0, sleep: 0, blow: 0, shiver: 0, sip: 0,
     pull: { x: 0, y: 0, k: 0 },     // where her finger is on him (-1..1) and how firmly he leans into it
     arms: [0, 0], out: [0, 0],       // how far each paw lifts and spreads (radians); breathing and huffs add to it
-    nod: 0, special: null, tucked: false, lean: 0, no: 0,
+    nod: 0, special: null, tucked: false, lean: 0, no: 0, worry: 0, pant: false,
     feel(name) { guy.special = name; if (name) setFace(face, name); },
     stain(kind) { stain = STAIN[kind] || STAIN.hot; dirty = true; },
     huff(k = 1) { sp.sq[1] += 1.6 * k; u.kick(new T.Vector3((Math.random() - 0.5) * 2, 2.4 * k, 0), 1); },
@@ -166,7 +167,9 @@ export function makeVolcanoGuy() {
       // ---- face ----
       if (guy.special) { want.quiver = 0; return; }
       const m = smooth(0, 1, guy.mood), inn = smooth(0.02, 0.4, up) * (1 - guy.blow), out = guy.blow;
-      for (const k of KEYS) want[k] = mix(GRUMPY[k], CALM[k], m);
+      worry += (guy.worry - worry) * Math.min(1, dt * 6);
+      for (const k of KEYS) want[k] = mix(mix(GRUMPY[k], WORRIED[k], worry), CALM[k], m);
+      if (guy.pant) guy.sip = 0.55 + 0.45 * Math.sin(t * 6);
       want.lid = mix(want.lid, 0.55, Math.max(inn, out) * 0.7) - zz * 0.7;
       want.w = mix(mix(want.w, 0.07, inn), 0.085, out) - guy.sip * 0.08; want.c = mix(want.c, 0, Math.max(inn, out, guy.sip));
       want.up = 0.022 * inn + 0.055 * out + 0.03 * guy.sip; want.dn = 0.028 * inn + 0.085 * out + 0.035 * guy.sip;

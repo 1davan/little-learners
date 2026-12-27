@@ -6,9 +6,9 @@
 import * as T from '../three.js';
 import { glow } from '../engine/scenery.js';
 
-const REST = 0.5, FULL = 1.12, LIGHTS = 26;
+const REST = 0.5, FULL = 1.05, LIGHTS = 26;
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
-const HOME = new T.Vector3(2.05, 1.62, 1.5);
+const HOME = new T.Vector3(1.95, 1.62, 1.5);
 
 const VERT = `
 uniform float uT, uWob, uDentK; uniform vec3 uDent; varying vec3 vN, vP;
@@ -51,7 +51,7 @@ export function makeBubble() {
   ring.renderOrder = 59; ring.frustumCulled = false; ring.position.copy(HOME);
   const halo = glow(0xffe2a0, 4.2, 0); halo.renderOrder = 58; halo.position.z = -0.4; g.add(halo);
   const M = new T.Matrix4(), OFF = new T.Color(0xffd9e4), ON = new T.Color(0xffb52e), C = new T.Color();
-  const R = FULL + 0.13;
+  const R = FULL + 0.12;
   const pos = new T.Vector3(), aim = new T.Vector3(), off = new T.Vector3(), dent = new T.Vector3(0, 0, 1), v = new T.Vector3();
   let held = false, own = false, here = 0, want = 0, sq = 0, sqv = 0, dentK = 0, gulp = 0, rate = 0, tDown = 0, full = 0, sway = 0, leave = null;
   const b = {
@@ -73,7 +73,7 @@ export function makeBubble() {
         aim.copy(p).add(off);
         // she may take it for a little walk; near the edges it grows heavy instead of leaving the screen or his face
         const lim = (q, lo, hi) => (q < lo ? lo - 0.35 * (1 - Math.exp((q - lo) / 0.6)) : q > hi ? hi + 0.35 * (1 - Math.exp((hi - q) / 0.6)) : q);
-        aim.x = lim(aim.x, 1.35, 2.55); aim.y = lim(aim.y, 1.25, 2.1); aim.z = HOME.z;
+        aim.x = lim(aim.x, 1.3, 2.5); aim.y = lim(aim.y, 1.25, 2.1); aim.z = HOME.z;
         g.position.copy(aim);
       }
       dent.copy(p).sub(g.position); dent.z = Math.max(0.35, b.radius * 0.9); dent.normalize();

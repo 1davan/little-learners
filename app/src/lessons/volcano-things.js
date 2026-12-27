@@ -15,7 +15,7 @@ const M = new T.Matrix4(), Q = new T.Quaternion(), P = new T.Vector3(), S = new 
 
 // ---------- smoke: soft round puffs, all in one draw ----------
 export function makePuffs(n = 44) {
-  const m = new T.InstancedMesh(new T.SphereGeometry(1, 16, 12), toonUnique(0xffffff, { transparent: true, opacity: 0.86 }), n);
+  const m = new T.InstancedMesh(new T.SphereGeometry(1, 12, 9), toonUnique(0xffffff, { transparent: true, opacity: 0.86 }), n);
   m.frustumCulled = false; m.castShadow = false; m.renderOrder = 40;
   const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), v: new T.Vector3(), t: 0, life: 1, r: 0.1, sq: 1 }));
   const C = new T.Color(); let next = 0;
@@ -43,7 +43,7 @@ export function makePuffs(n = 44) {
 
 // ---------- smoke hearts: they float up out of his crater and she can pop them ----------
 export const HEART = [0xffc2d1, 0xffd3bd, 0xf7c5ec, 0xffb3c0, 0xffe0c9];
-export function makeHearts(n = 10) {
+export function makeHearts(n = 9) {
   const g = scInstances('prop_volcano_heart', 'prop_volcano_heart', Array.from({ length: n }, (_, i) => ({ s: 0, col: HEART[i % HEART.length] })), { ink: 0.02 });
   g.traverse((o) => { o.frustumCulled = false; o.renderOrder = 41; });
   const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), t: 0, s: 0.4, x0: 0, ph: 0, pop: -1, top: 4 })), it = { x: 0, y: 0, z: 0, s: 1, rz: 0, ry: 0 };
@@ -74,7 +74,7 @@ export function makeHearts(n = 10) {
 }
 
 // ---------- the flowers her breaths grow round him; they stay ----------
-const SPOTS = [[-3.35, 2.0], [0.35, 2.55], [-2.35, 2.75], [-3.95, 1.05], [-0.55, 3.0], [-1.5, 3.05], [1.05, -1.0], [-4.0, 2.55], [2.1, -1.25], [-4.35, -0.35], [-3.0, 2.95], [3.1, -1.1], [0.45, 3.3], [-4.75, 1.75], [1.6, -1.9], [-3.5, -1.3], [4.1, -0.9], [-2.0, 3.45], [2.7, -2.1], [-4.6, 3.1]];
+const SPOTS = [[-0.15, 2.85], [-2.1, 2.95], [1.05, -1.0], [-1.1, 3.1], [-3.95, 1.9], [2.1, -1.25], [-3.05, 3.1], [-4.35, -0.4], [3.1, -1.1], [-0.6, 3.8], [-4.7, 1.0], [-1.65, 3.8], [1.6, -2.0], [-3.75, -1.2], [-4.0, 2.75], [2.6, -2.2], [-2.65, 3.7], [3.75, -2.3]];
 const PETAL = [0xff9fb8, 0xffd66b, 0xffffff, 0xc9a5f2, 0xffb48a, 0x9fd8f5];
 export function makeBlooms() {
   const n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
@@ -82,10 +82,11 @@ export function makeBlooms() {
   const g = new T.Group(), K = 'prop_volcano_bloom', parts = [scInstances(K, K, items, { ink: 0.014 }), scInstances(K, 'eye', plain, { ink: 0 }), scInstances(K, 'stem', plain, { ink: 0.012 })].filter(Boolean);
   for (const p of parts) { p.traverse((o) => { o.frustumCulled = false; }); g.add(p); }
   const st = items.map(() => ({ big: 0, s: 0, v: 0, nod: 0 })); let count = 0;
+  const show = (c) => { for (const p of parts) { p.visible = c > 0; p.traverse((o) => { if (o.isInstancedMesh) o.count = Math.max(1, c); }); } }; show(0);
   return {
     g, get count() { return count; }, spots: SPOTS,
     // the next flower opens, its size is the size of her breath (0..1). Returns its number, or -1 when the ring is full
-    grow(k) { if (count >= n) { const i = Math.floor(rnd(0, n)); st[i].nod = 1; return -1; } st[count].big = 0.8 + 0.75 * k; st[count].v = 1.5; return count++; },
+    grow(k) { if (count >= n) { const i = Math.floor(rnd(0, n)); st[i].nod = 1; return -1; } st[count].big = 0.8 + 0.75 * k; st[count].v = 1.5; show(++count); return count - 1; },
     poke(x, y, project) { let hit = -1, bd = 46; for (let i = 0; i < count; i++) { const q = project(P.set(SPOTS[i][0], 0.36 * st[i].big, SPOTS[i][1])), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; hit = i; } } if (hit >= 0) st[hit].nod = 1; return hit; },
     update(dt, t) {
       const h = Math.min(dt, 1 / 30);
@@ -140,6 +141,7 @@ export function makeThing(kind, k = 1) {
   const b = new T.Box3(); m.traverse((o) => { if (o.isMesh && !o.userData.outline && o.visible) { if (o.isSkinnedMesh) o.computeBoundingBox?.(); b.expandByObject(o); } });
   const size = b.getSize(new T.Vector3()), mid = b.getCenter(new T.Vector3()), s = (WIDE[kind] / Math.max(size.x, 0.1)) * k;
   m.scale.setScalar(s); m.position.set(-mid.x * s, -mid.y * s, -mid.z * s);
+  if (kind === 'sun' || kind === 'rain' || kind === 'smog') m.traverse((o) => { o.castShadow = false; });     // (no dark patch on his face)
   g.userData.thing = kind; g.userData.model = m;
   const lift = size.y * s / 2, floats = kind === 'rain' || kind === 'sun';
   return { kind, g, m, s, lift, half: size.x * s / 2, floats, home: new T.Vector3(), scale: 1, bob: rnd(0, 6), busy: false, gone: false, offset: new T.Vector3(-mid.x * s, -mid.y * s, -mid.z * s) };
@@ -149,10 +151,10 @@ export function makeThing(kind, k = 1) {
 // How far out his body, paws and moss reach at height y in direction a: marched once from the same shapes Blender used.
 const ell = (cx, cy, cz, rx, ry, rz) => (x, y, z) => { const a = (x - cx) / rx, b = (y - cy) / ry, c = (z - cz) / rz, k0 = Math.hypot(a, b, c), k1 = Math.hypot(a / rx, b / ry, c / rz); return k0 < 1e-6 ? -Math.min(rx, ry, rz) : k0 * (k0 - 1) / k1; };
 const cap = (a, b, r) => (x, y, z) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz)); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - r; };
-const SHAPE = [ell(0, 0.55, 0, 1.55, 1.02, 1.4), ell(0, 1.32, 0, 1.3, 1.0, 1.18), cap([1.2, 1.02, 0.55], [1.3, 0.8, 0.98], 0.21), cap([1.3, 0.8, 0.98], [0.82, 0.73, 1.3], 0.21), cap([-1.2, 1.02, 0.55], [-1.3, 0.8, 0.98], 0.21), cap([-1.3, 0.8, 0.98], [-0.82, 0.73, 1.3], 0.21),
+const SHAPE = [ell(0, 0.55, 0, 1.55, 1.02, 1.4), ell(0, 1.32, 0, 1.3, 1.0, 1.18), cap([1.2, 1.02, 0.55], [1.3, 0.8, 0.98], 0.25), cap([1.3, 0.8, 0.98], [0.82, 0.73, 1.3], 0.25), cap([-1.2, 1.02, 0.55], [-1.3, 0.8, 0.98], 0.25), cap([-1.3, 0.8, 0.98], [-0.82, 0.73, 1.3], 0.25),
   (x, y, z) => { const r = Math.hypot(x / 1.5, z / 1.33), d = Math.hypot((r - 1) * 1.42, (y - 0.1) * 1.05); return d - 0.5; }];
 const union = (x, y, z, k = 0.2) => { let d = 9; for (const f of SHAPE) { const e = f(x, y, z), h = Math.max(k - Math.abs(d - e), 0) / k; d = Math.min(d, e) - h * h * k * 0.25; } return d; };
-const Y0 = 0.1, Y1 = 1.0, NU = 56, NV = 30, NR = 12, WIDTH = 1.95;
+const Y0 = 0.1, Y1 = 1.0, NU = 48, NV = 22, NR = 10, WIDTH = 1.95;
 let table = null;
 function reach(a, y) {
   const TA = 40, TY = 24;
@@ -190,9 +192,9 @@ export function makeBlanket(guy) {
       b.p = p; const yt = Y0 + 0.03 + (Y1 - Y0 - 0.03) * p, rho = (0.06 + 0.17 * Math.sqrt(1 - p)) * b.grow;
       for (let j = 0; j <= rows; j++) for (let i = 0; i <= NU; i++) {
         const u = i / NU * 2 - 1, a = u * WIDTH, k = (j * (NU + 1) + i), end = 1 - Math.pow(Math.abs(u), 10) * 0.5; let y, r, v;
-        const top = yt - 0.12 * Math.abs(u) ** 3 * p;     // (it hangs a little lower round his sides, like a real cover)
-        if (j <= NV) { y = Y0 + (top - Y0) * (j / NV); r = reach(a, y) + 0.055; v = ((y - Y0) / (Y1 - Y0)); }
-        else { const f = Math.PI * (1 - 2.05 * (j - NV) / (NR + 1)), R = rho * end; y = top + Math.sin(f) * R; r = reach(a, top) + 0.055 + R + Math.cos(f) * R; v = (top - Y0) / (Y1 - Y0) + (j - NV) * 0.02; }
+        const top = yt + 0.25 * smooth(0.45, 1.15, Math.abs(a)) * p;     // (tucked up over his shoulders)
+        if (j <= NV) { y = Y0 + (top - Y0) * (j / NV); r = reach(a, y) + 0.075; v = ((y - Y0) / (Y1 - Y0)); }
+        else { const f = Math.PI * (1 - 2.05 * (j - NV) / (NR + 1)), R = rho * end; y = top + Math.sin(f) * R; r = reach(a, top) + 0.075 + R + Math.cos(f) * R; v = (top - Y0) / (Y1 - Y0) + (j - NV) * 0.02; }
         pos[k * 3] = Math.sin(a) * r; pos[k * 3 + 1] = y; pos[k * 3 + 2] = Math.cos(a) * r; uv[k * 2] = i / NU; uv[k * 2 + 1] = v;
       }
       geo.attributes.position.needsUpdate = geo.attributes.uv.needsUpdate = true; geo.computeVertexNormals();
@@ -211,14 +213,14 @@ export function makeThought(kind) {
 }
 
 // ---------- the seven stars of the lullaby ----------
-const SKY = [[-4.0, 2.55], [-3.75, 3.65], [-2.75, 4.2], [0.35, 4.2], [1.45, 3.45], [2.75, 3.95], [3.55, 2.85]];
+const SKY = [[-4.4, 2.3], [-3.5, 3.15], [-2.45, 3.75], [0.05, 3.8], [1.2, 3.15], [2.4, 3.75], [3.6, 2.95]];
 export function makeStars() {
-  const g = new T.Group(), DIM = new T.Color(0x8f97c4), LIT = new T.Color(0xffd45c);
+  const g = new T.Group(), DIM = new T.Color(0x8f97c4), LIT = new T.Color(0xffc93c);
   const list = SKY.map(([x, y], i) => {
     const h = new T.Group(); h.position.set(x, y, -0.6);
     const m = scMesh('prop_volcano_star', 'prop_volcano_star', { ink: 0.024 }) || new T.Mesh(new T.SphereGeometry(0.4, 12, 8));
     m.material = toonUnique(DIM.getHex(), { vertexColors: true, emissive: 0xffb020, emissiveIntensity: 0 }); m.position.y -= 0.6; h.add(m);
-    const gl = glow(0xffdf90, 2.6, 0); gl.renderOrder = 62; gl.position.z = 0.25; h.add(gl);
+    const gl = glow(0xffd070, 2.2, 0); gl.renderOrder = 62; gl.position.z = 0.25; h.add(gl);
     g.add(h);
     return { h, m, gl, i, on: false, k: 0, ring: 0, in: 0, wait: i * 0.09, x, y };
   });
@@ -230,8 +232,8 @@ export function makeStars() {
         if (s.wait > 0) s.wait -= dt; else s.in += (1 - s.in) * Math.min(1, dt * 7);
         s.k += ((s.on ? 1 : 0) - s.k) * Math.min(1, dt * 12); s.ring = Math.max(0, s.ring - dt * 1.7);
         const tw = s.on ? 0.5 + 0.5 * Math.sin(t * 2.2 + s.i * 1.9) : 0;
-        s.m.material.color.copy(DIM).lerp(LIT, s.k); s.m.material.emissiveIntensity = s.k * (0.45 + 0.12 * tw + 0.5 * s.ring);
-        s.gl.material.opacity = s.k * (0.42 + 0.14 * tw + 0.4 * s.ring);
+        s.m.material.color.copy(DIM).lerp(LIT, s.k); s.m.material.emissiveIntensity = s.k * (0.26 + 0.1 * tw + 0.45 * s.ring);
+        s.gl.material.opacity = s.k * (0.26 + 0.1 * tw + 0.4 * s.ring);
         const z = 0.92 * s.in * (1 + 0.22 * Math.sin(s.ring * Math.PI)); s.h.scale.setScalar(Math.max(0.001, z));
         s.h.rotation.z = Math.sin(t * 0.8 + s.i) * 0.07 + Math.sin(s.ring * 12) * 0.22 * s.ring;
         s.h.position.y = s.y + (1 - s.in) * 0.8 + Math.sin(t * 0.7 + s.i * 1.3) * 0.05;
@@ -244,7 +246,7 @@ export function makeStars() {
 export function makeDusk() {
   const mat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, fog: false, blending: T.MultiplyBlending, premultipliedAlpha: true, toneMapped: false });
   const m = new T.Mesh(new T.PlaneGeometry(1, 1), mat); m.renderOrder = 55; m.frustumCulled = false;
-  const DAY = new T.Color(1, 1, 1), NIGHT = new T.Color(0.42, 0.42, 0.72), d = { m, k: 0, to: 0 };
+  const DAY = new T.Color(1, 1, 1), NIGHT = new T.Color(0.56, 0.47, 0.76), d = { m, k: 0, to: 0 };
   d.update = (dt) => {
     d.k += (d.to - d.k) * Math.min(1, dt * 0.9); mat.color.copy(DAY).lerp(NIGHT, d.k); m.visible = d.k > 0.004;
     const z = 0.6, h = 2 * z * Math.tan((camera.fov * Math.PI) / 360) * 1.05; m.scale.set(h * camera.aspect, h, 1);
