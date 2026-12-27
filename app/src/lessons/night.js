@@ -463,6 +463,6 @@ export default class NightLesson extends Lesson {
     const wrong = this.level && wrongFirst ? this.homes.find((h) => h !== right && (f.awake || this.want.includes(h.who))) : null;
     if (f.awake && !wrong) { const p = mid(); this.down(p.x, p.y); this.up(); return undefined; }
     const h = wrong || right;
-    return drag(mid(), () => project(h.door), 0.7);
+    return drag(mid(), () => project(h.door), 1.1);
   }
 }
