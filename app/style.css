@@ -1,3 +1,5 @@
+/* Baloo 2 (SIL Open Font License, assets/fonts/Baloo2-OFL.txt), shipped with the app so every computer shows the same letters */
+@font-face { font-family: "Baloo 2"; src: url("assets/fonts/Baloo2.ttf") format("truetype"); font-weight: 400 800; font-display: block; }
 :root {
   --ink: #3a2838;
   --cream: #fff8ec;

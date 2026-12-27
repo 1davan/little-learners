@@ -3,6 +3,7 @@ import { setCamera } from './engine/stage.js';
 import { input } from './engine/input.js';
 import { cursor } from './engine/cursor.js';
 cursor.init();
+document.fonts.load('800 40px "Baloo 2"').catch(() => {}); // ready before anything is drawn onto a sign
 import { speech, loadVoice } from './engine/speech.js';
 import { resumeAudio, setVolume, loadSamples, setMusicVolume } from './engine/audio.js';
 import { store } from './engine/store.js';
