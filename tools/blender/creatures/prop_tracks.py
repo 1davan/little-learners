@@ -5,6 +5,7 @@ painted white and grey (tinted in game).
   leaf       one big curtain leaf. It grows from the origin, leans out a little (+z) and curls over inward (-z) to a tip that
              flips up again, 1.9 tall: nine in a ring of radius 0.86 close into a green bud with a tuft on top. Turned about
              its own x axis it folds down outward.
+  tuft       arching leaves for the edge of the mud, about 1.6 wide and 0.8 tall (tinted)
   vein       that leaf's raised veins, both sides (tinted); same origin
   collar     a low ruff of small leaves round the foot of the bud, radius 0.8 to 1.5 (hides where the big ones grow)
   bloom      a five-petal flower, 0.5 wide, facing up (petals tinted); bloomeye: its yellow heart"""
@@ -160,6 +161,15 @@ for i in range(15):
     R = 0.94 if up else 0.86
     Curl(0.62 + 0.06 * math.sin(i * 2.3) - 0.06 * up, 0.24, [(0, 42 if up else 62), (1, 118 if up else 112)], 0.5, 0.16, at=(R * math.sin(a), 0.0, R * math.cos(a)), az=a + math.pi, thick=0.04).blade(5, 2)
 p.paint_fn(lambda q, n: math.hypot(q.x, q.z) < 1.02, G3)
+p.paint_fn(lambda q, n: n.y < 0, G3)
+
+# ---- a tuft of arching leaves for the edge of the mud (light: two dozen of them stand round the sheet) ----
+p.layer('tuft', base=G1).soft()
+for i in range(9):
+    a = TAU * i / 9 + 0.2 * math.sin(i * 7)
+    inner = i % 3 == 0
+    Curl(0.95 if inner else 1.15 + 0.12 * math.sin(i * 3.1), 0.17, [(0, -8 if inner else -28), (1, -48 if inner else -112)], 0.35, 0.3, at=(0.05 * math.sin(a), 0.0, 0.05 * math.cos(a)), az=a, thick=0.035).blade(5, 2)
+p.paint_fn(lambda q, n: math.hypot(q.x, q.z) < 0.3, G3)
 p.paint_fn(lambda q, n: n.y < 0, G3)
 
 # ---- a flower ----

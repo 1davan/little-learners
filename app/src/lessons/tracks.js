@@ -12,7 +12,7 @@
 // and taps on the next print all work, nothing is ever lost, and the answer is drawn in the same frame.
 import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
-import { camera, setCamera, project, screenRadius } from '../engine/stage.js';
+import { scene, camera, setCamera, project, screenRadius } from '../engine/stage.js';
 import { input } from '../engine/input.js';
 import { sfx } from '../engine/audio.js';
 import { fx, HAND_SVG } from '../engine/fx.js';
@@ -76,7 +76,6 @@ export default class TracksLesson extends Lesson {
     this.cell = this.cells[0];
     this.pipS = -0.95; this.pipV = 0; this.pipOn = true;
     this.cell.path.at(this.pipS, pip.position); pip.rotation.y = this.pipFace(this.cell.path.heading(0));
-    this.showCells(0);
     this.enter(0, true);
 
     const cv = document.getElementById('c');
@@ -115,7 +114,7 @@ export default class TracksLesson extends Lesson {
     } else {
       // the last footprint is a big one, and its owner waits behind it with the others, each beside its own small print
       const kinds = [...d.among]; kinds.splice(d.at, 0, d.who);
-      const cx = _a.x + (kinds.length === 3 ? 2.15 : 1.95), gap = kinds.length === 3 ? 2.15 : 2.5, row = o.z - 1.95;
+      const cx = _a.x + (kinds.length === 3 ? 2.15 : 1.95), gap = kinds.length === 3 ? 2.15 : 2.5, row = o.z - 1.7;
       c.spot = path.at(path.L + BIG, V(0, 0, 0));
       c.big = new Prints(d.who, [{ s: 0, x: c.spot.x, z: c.spot.z, ry: path.heading(path.L), size: PRINT_SIZE[d.who] * 1.75 }], L, color);
       this.root.add(c.big.group);
@@ -128,7 +127,7 @@ export default class TracksLesson extends Lesson {
         return f;
       });
       c.friend = c.cast.find((f) => f.right);
-      c.stand = V(_a.x - 1.1, 0, _a.z + 1.5);
+      c.stand = V(c.spot.x + 2.0, 0, c.spot.z + 0.25);
     }
     return c;
   }
@@ -147,17 +146,8 @@ export default class TracksLesson extends Lesson {
       fern.push({ x: x0 + x, y: 0, z: z0 + z, s: big ? 0.95 : 0.75, ry: i * 1.7 });
       if (i % 2) { rock.push({ x: x0 + x + 1.15, y: -0.03, z: z0 + z + 0.35, s: 0.34 + 0.12 * (i % 3), ry: i * 2.1 }); fern.push({ x: x0 + x - 0.95, y: 0, z: z0 + z + 0.5, s: 0.55, ry: i }); }
     });
-    for (const g of [scInstances('prop_dinoland', 'fern', fern, { tint: L.fern, ink: 0 }), scInstances('prop_dinoland', 'prop_dinoland', rock, { tint: L.stone2, ink: 0.018 }), scInstances('prop_dinoland', 'moss', rock, { tint: L.moss, ink: 0 })]) if (g) { g.userData.noPoke = true; this.root.add(g); }
+    for (const g of [scInstances('prop_tracks', 'tuft', fern, { tint: L.fern, ink: 0.016 }), scInstances('prop_dinoland', 'prop_dinoland', rock, { tint: L.stone2, ink: 0.018 }), scInstances('prop_dinoland', 'moss', rock, { tint: L.moss, ink: 0 })]) if (g) { g.userData.noPoke = true; this.root.add(g); }
   }
-  // only the stroke she is on and the one she has just left need their animals; the rest wait unseen
-  showCells(...on) {
-    for (const c of this.cells) {
-      const live = on.includes(c.i);
-      if (c.bush) c.friend.g.visible = live && c.friend.out === true;
-      else for (const f of c.cast) f.g.visible = live && !(this.over && !f.right && c.i < 5);
-    }
-  }
-
   // ================================================================ looking at it
   // The camera that holds all of `pts` in the clear part of the window, looking down at the given pitch.
   fit(pts, pitch, { top = 0.15, bottom = 0.05, side = 0.045 } = {}) {
@@ -188,9 +178,11 @@ export default class TracksLesson extends Lesson {
       const p = c.path;
       for (let s = 0; s <= p.L; s += 0.7) { p.at(s, _b); add(_b.x, 0, _b.z + 0.55); add(_b.x, 0, _b.z - 0.55); }
       p.at(-0.95, _b); add(_b.x - 0.6, 0, _b.z + 0.3); add(_b.x + 0.4, 1.5, _b.z);
-      if (c.bush) { const b = c.bush.pos; const w = this.phase === 'show' ? 2.4 : 1.45; add(b.x - w, 0, b.z); add(b.x + w, 0, b.z); add(b.x, 0, b.z + w * 1.05); add(b.x, 1.95, b.z); }
+      if (c.bush) { const b = c.bush.pos; const w = this.phase === 'show' ? 2.9 : 1.45; add(b.x - w, 0, b.z); add(b.x + w, 0, b.z); add(b.x, 0, b.z + w * 1.05); add(b.x, 1.95, b.z); }
       else { for (const f of c.cast) { const q = f.g.position; add(q.x - 0.95, 0, q.z); add(q.x + 0.95, f.h + 0.1, q.z); } add(c.spot.x + 0.9, 0, c.spot.z + 1.0); }
-      return this.fit(P, 50, { top: 0.13 });
+      // as close as the window allows; where there is height to spare, clear of the Go! badge
+      const a = this.fit(P, 50, { top: 0.13 }), b = this.fit(P, 50, { top: 0.245 });
+      return b.pos.distanceTo(b.look) < a.pos.distanceTo(a.look) * 1.05 ? b : a;
     }
     if (name === 'bush') {
       const b = c.bush.pos, q = c.stand;
@@ -200,8 +192,8 @@ export default class TracksLesson extends Lesson {
     }
     if (name === 'match') {
       for (const f of c.cast) { const q = f.g.position; add(q.x - 1.0, 0, q.z); add(q.x + 1.0, f.h + 0.1, q.z); }
-      add(c.spot.x - 0.9, 0, c.spot.z + 1.05); add(c.spot.x + 0.9, 0, c.spot.z + 1.05); add(c.stand.x - 0.5, 0, c.stand.z + 0.3); add(c.stand.x, 1.5, c.stand.z);
-      return this.fit(P, 42, { top: 0.14 });
+      add(c.spot.x - 0.9, 0, c.spot.z + 0.95); add(c.spot.x + 0.9, 0, c.spot.z + 0.95); add(c.stand.x + 0.5, 0, c.stand.z + 0.3); add(c.stand.x, 1.5, c.stand.z);
+      return this.fit(P, 44, { top: 0.13, side: 0.03 });
     }
     // everything she drew
     const w = SHEET.w / 2 - 0.3, h = SHEET.d / 2 - 0.4;
@@ -226,7 +218,6 @@ export default class TracksLesson extends Lesson {
   enter(r, first = false) {
     this.cell = this.cells[r];
     this.phase = 'trace'; this.reach = REACH; this.lost = 0;
-    this.showCells(r, r - 1);
     this.pipOn = first;
     if (first) {
       // one look at the island, then down to the footprints
@@ -520,15 +511,30 @@ export default class TracksLesson extends Lesson {
     this.movePip(dt);
     for (const q of this.cells) for (const f of q.cast.length ? q.cast : [q.friend]) if (f.walk) this.moveFriend(f, dt);
   }
-  // bushes and friends out of the picture cost nothing (their shadows reach 2 units at most)
+  // What is out of the picture costs nothing. Friends whose turn is over and who did not make a line slip away
+  // while nobody is looking.
   cull() {
     _m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frustum.setFromProjectionMatrix(_m4);
     for (const c of this.cells) {
-      if (!c.bush) continue;
-      _ball.center.copy(c.bush.pos).setY(0.8); _ball.radius = 3.4;
-      c.bush.group.visible = _frustum.intersectsSphere(_ball);
+      _ball.center.copy(c.o).setY(0); _ball.radius = 8.5;
+      const near = c.line.visible = _frustum.intersectsSphere(_ball);
+      if (c.bush) {
+        _ball.center.copy(c.bush.pos).setY(0.8); _ball.radius = 3.4;
+        c.bush.group.visible = near && _frustum.intersectsSphere(_ball);
+        c.friend.g.visible = !!c.friend.out && (!!c.friend.walk || this.seesFriend(c.friend));
+      } else {
+        c.big.group.visible = near;
+        const past = c.done && c !== this.cell;
+        for (const f of c.cast) {
+          const seen = this.seesFriend(f);
+          if (past && !seen) f.gone = true;
+          f.g.visible = !!f.walk || (seen && !(f.gone && !f.right));
+          f.sample.group.visible = near && !f.gone;
+        }
+      }
     }
   }
+  seesFriend(f) { _ball.center.copy(f.g.position); _ball.center.y += f.h * 0.5; _ball.radius = f.h * 0.5 + 1.4; return _frustum.intersectsSphere(_ball); }
   tickRing(dt) {
     const c = this.cell, r = this.ring, on = this.phase === 'trace' && !this.ptr;
     this.ringT = ((this.ringT ?? 0) + dt) % 1.5;
@@ -629,12 +635,12 @@ export default class TracksLesson extends Lesson {
   creationObjects() { return this.cells.map((c) => c.line); }
   onFinale() {
     this.phase = 'end'; this.over = true; this.viewName = 'all';
-    this.showCells(0, 1, 2, 3, 4, 5);
     this.admireTime = 6;
     // everyone takes one more turn along the line she drew for them
     for (const c of this.cells) {
       const f = c.friend;
-      for (const g of [f.g, c.bush?.group]) g?.traverse((o) => { if (o.isMesh) o.castShadow = false; }); // (six at once: the tablet's budget)
+      f.g.traverse((o) => { if (o.isMesh) o.castShadow = false; }); // (six at once: the tablet's budget)
+      c.bush?.light(); c.prints.lip.visible = false;
       this.s.wait(0.5 + c.i * 0.25).then(() => {
         if (f.walk) { f.walk.again = true; return; }
         f.walk = { c, s: -0.75, dir: 1, t: 0, last: -1, end: c.path.L + 0.1, v: 0, again: true, slow: 0.8 };
@@ -642,6 +648,10 @@ export default class TracksLesson extends Lesson {
     }
     this.pipTo(V(SHEET.x + 1.2, 0, SHEET.z + SHEET.d / 2 - 0.9));
     this.finaleRain = false;
+    // up there her lines are drawn bolder, and no mist lies over them
+    const fog = scene.fog, near = fog.near, far = fog.far;
+    this.s.anim(1.4, (e) => { fog.near = near + 60 * e; fog.far = far + 90 * e; for (const c of this.cells) { c.ribbon.bold(e); c.prints.bold(e); } });
+    this.offs.push(() => { if (scene.fog === fog) { fog.near = near; fog.far = far; } });
   }
   // poke a line: a light runs along it, its prints hop one after another, and its friend jumps
   onAdmirePoke(obj, i) {

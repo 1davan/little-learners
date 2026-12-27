@@ -3,9 +3,10 @@
 import * as T from '../three.js';
 import { scInstances, scMesh } from '../engine/scenery.js';
 import { project } from '../engine/stage.js';
+import { basic } from '../engine/toon.js';
 
 const RING = 0.86, OPEN = 1.36;                 // where the leaves grow, how far one folds down (radians)
-const TIP = [1.05, 1.62, -0.05];                // a point on a leaf's back that she takes hold of (up its length: y, y, z)
+const LAP = 0.27;                               // each leaf is turned a little, so its left edge lies over the next one's right edge
 const _v = new T.Vector3(), _q = new T.Quaternion(), _e = new T.Euler();
 
 export class Bush {
@@ -16,16 +17,22 @@ export class Bush {
     // 0, ±40: hers. ±80 lean away when the friend comes out; the rest stay up behind it.
     this.leaves = [0, 40, -40, 80, -80, 120, -120, 160, -160].map((d, j) => ({
       az: (d * Math.PI) / 180 + Math.sin(j * 4.1 + i) * 0.03, mine: j < 3, max: j < 3 ? OPEN + (j ? 0.04 : -0.05) : j < 5 ? 0.62 : 0.3,
-      open: 0, v: 0, want: 0, sway: 0, sv: 0, held: false, s: (j < 3 ? 1 : 1.04) + 0.03 * Math.sin(j * 2.7 + i), col: look.leaves[(j * 2 + i) % look.leaves.length],
+      open: 0, v: 0, tug: 0, want: 0, sway: 0, sv: 0, held: false, s: (j < 3 ? 1 : 1.04) + 0.03 * Math.sin(j * 2.7 + i), col: look.leaves[(j * 2 + i) % look.leaves.length],
       item: { x: 0, y: 0.02, z: 0, ry: 0, rx: 0, rz: 0, s: 1 },
     }));
+    // (the ring in order of angle; +ry turns a leaf's +x edge back and its -x edge out, over the next one on that side)
+    const ring = [...this.leaves].sort((a, b) => a.az - b.az);
+    ring.forEach((l, j) => { l.over = ring[(j + 8) % 9]; });
     for (const l of this.leaves) this.pose(l);
     this.im = scInstances('prop_tracks', 'leaf', this.leaves.map((l) => ({ ...l.item, col: l.col })), { ink: 0.024 });
     this.veins = scInstances('prop_tracks', 'vein', this.leaves.map((l) => l.item), { tint: look.vein, ink: 0 });
-    for (const m of [this.im, this.veins]) if (m) { m.traverse((o) => { if (o.isInstancedMesh) { o.frustumCulled = false; if (m === this.veins) o.castShadow = false; } }); g.add(m); }
+    for (const m of [this.im, this.veins]) if (m) { m.traverse((o) => { if (o.isInstancedMesh) { o.frustumCulled = false; o.receiveShadow = false; if (m === this.veins) o.castShadow = false; } }); g.add(m); }
     const collar = scMesh('prop_tracks', 'collar', { tint: look.collar, ink: 0.016 });
     if (collar) { collar.castShadow = false; g.add(collar); }
-    [[1.28, 0.62], [1.34, -0.95], [1.24, 2.3]].forEach(([r, a], j) => {
+    // the snug hollow the friend sits in
+    const nest = new T.Mesh(new T.CircleGeometry(0.98, 28), basic(new T.Color(look.leaves[2]).multiplyScalar(0.5).getHex()));
+    nest.rotation.x = -Math.PI / 2; nest.position.y = 0.021; nest.renderOrder = -2; g.add(nest);
+    [[1.3, 0.66], [1.36, -0.95]].forEach(([r, a], j) => {
       const f = new T.Group(), b = scMesh('prop_tracks', 'bloom', { tint: look.bloom[(i + j) % look.bloom.length], ink: 0.012 }), y = scMesh('prop_tracks', 'bloomeye', { ink: 0 });
       if (!b) return;
       f.add(b, y); f.traverse((o) => { o.castShadow = false; });
@@ -37,11 +44,11 @@ export class Bush {
   pose(l) {
     const it = l.item;
     it.x = Math.sin(l.az) * RING; it.z = Math.cos(l.az) * RING;
-    it.ry = l.az + l.sway * 0.35; it.rx = l.open; it.rz = -l.sway * 0.55; it.s = l.s;
+    it.ry = l.az + LAP * (1 - l.open / OPEN) + l.sway * 0.35; it.rx = l.open + l.tug; it.rz = -l.sway * 0.55; it.s = l.s;
   }
   // where her hold on a leaf is in the world when it is this far open
   grip(l, open, out, part = 0.72) {
-    _e.set(open, l.az, 0, 'YXZ'); _q.setFromEuler(_e);
+    _e.set(open, l.az + LAP * (1 - open / OPEN), 0, 'YXZ'); _q.setFromEuler(_e);
     out.set(0, 1.55 * part + 0.45, 0.24 - 0.35 * part).multiplyScalar(l.s).applyQuaternion(_q);
     out.x += Math.sin(l.az) * RING; out.z += Math.cos(l.az) * RING; out.y += 0.02;
     return out.multiplyScalar(this.k).add(this.pos);
@@ -66,12 +73,12 @@ export class Bush {
       const a = (l.max * k) / 26, p = project(this.grip(l, a, _v)), d = Math.hypot(p.x + h.dx - x, p.y + h.dy - y);
       if (d < bd) { bd = d; best = a; }
     }
-    const pulled = h.open0 + (h.travel / px) * 0.62;
+    const pulled = h.open0 + (h.travel / px) * 1.0;
     l.open = Math.max(l.open, Math.min(l.max, Math.max(best > l.open + 0.02 ? best : 0, pulled)));
     l.want = l.open; l.v = 0;
     l.sway = Math.max(-0.5, Math.min(0.5, l.sway + ((x - h.x) / px) * 0.5));
   }
-  let_go(l, more = 0) { l.held = false; l.want = Math.min(l.max, l.open > l.max * 0.5 || more > l.max * 0.9 ? l.max : l.open + more); }
+  let_go(l, more = 0) { l.held = false; l.want = Math.min(l.max, l.open > l.max * 0.4 || more > l.max * 0.9 ? l.max : l.open + more); }
   burst() { for (const l of this.leaves) { l.want = l.max; l.held = false; } }
   rustle(amt = 1) { this.shake = amt; }
   update(dt, t) {
@@ -86,6 +93,8 @@ export class Bush {
       }
       if (!l.held && (Math.abs(l.sway) > 0.002 || Math.abs(l.sv) > 0.01)) { l.sv += (-l.sway * 70 - l.sv * 7) * dt; l.sway += l.sv * dt; ch = true; }
       if (l.held) ch = true;
+      // a leaf whose edge lies over one that is being pulled is lifted by it
+      if (l.over) { const o = l.over.open, k = Math.max(0, Math.min(0.3, o * 0.55, (OPEN - o) * 0.4) - l.open); if (Math.abs(k - l.tug) > 0.001) { l.tug = k; ch = true; } }
       const breeze = Math.sin(t * 1.3 + j * 1.7) * 0.012 + this.shake * Math.sin(t * 26 + j * 2.1) * 0.055;
       if (ch || this.shake > 0 || (j + this.tick) % 3 === 0) {
         this.pose(l); l.item.rx += breeze; l.item.rz += breeze * 0.8;
@@ -96,4 +105,6 @@ export class Bush {
     this.im?.userData.commit(); this.veins?.userData.commit();
   }
   tick = 0;
+  // from high up: no ink, no shadow (six bushes at once)
+  light() { this.group.traverse((o) => { if (!o.isMesh) return; o.castShadow = false; if (o.material.side === T.BackSide) o.visible = false; }); }
 }

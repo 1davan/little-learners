@@ -50,20 +50,20 @@ export const LEVELS = [
     { say: 'Climb up high!', who: 'trike', pts: line(-4.1, -1.7, 2.1, 1.1), bush: [1, 0.2] },
   ],
   [
-    { say: 'Go up and down!', who: 'longneck', pts: arch(-4.4, 2.4, 0, 1.45, 3), bush: [1, 0] },
     { say: 'Zig, zag, zig!', who: 'rex', pts: corners([[-5.0, -2.0], [-3.5, 0.5], [-2.0, -2.0], [-0.5, 0.5], [1.1, -1.7]]), among: ['longneck'], at: 1 },
-    { say: 'Go round and over!', who: 'bunny', pts: fn(60, (t) => [-1.1 - 3.0 * Math.cos(t * Math.PI), -1.6 + 3.1 * Math.sin(t * Math.PI)]), bush: [1, 0] },
+    { say: 'Go up and down!', who: 'longneck', pts: arch(-4.4, 2.4, 0, 1.45, 3), bush: [1, 0] },
     { say: 'Over two hills!', who: 'duck', pts: curve([[-5.1, -2.1], [-4.5, -0.6], [-3.5, 0.2], [-2.5, -0.6], [-2.0, -1.9], [-1.5, -0.6], [-0.5, 0.2], [0.5, -0.6], [1.0, -1.9]]), among: ['bear'], at: 0 },
-    { say: 'Round, then round!', who: 'dinobaby', pts: curve([[3.0, 1.5], [1.9, 2.2], [0.4, 2.0], [-0.1, 1.0], [0.9, 0.2], [2.1, -0.3], [2.6, -1.3], [1.7, -2.2], [0.2, -2.2], [-1.2, -1.9]]), bush: [-1, 0] },
+    { say: 'Go round and over!', who: 'bunny', pts: fn(60, (t) => [-1.1 - 3.0 * Math.cos(t * Math.PI), -1.6 + 3.1 * Math.sin(t * Math.PI)]), bush: [1, 0] },
     { say: 'Down, up, down!', who: 'trike', pts: corners([[-5.1, 0.5], [-4.0, -2.2], [-2.7, 0.5], [-1.4, -2.2], [-0.2, 0.5], [1.1, -2.0]]), among: ['duck'], at: 1 },
+    { say: 'Round, then round!', who: 'dinobaby', pts: curve([[3.0, 1.5], [1.9, 2.2], [0.4, 2.0], [-0.1, 1.0], [0.9, 0.2], [2.1, -0.3], [2.6, -1.3], [1.7, -2.2], [0.2, -2.2], [-1.2, -1.9]]), bush: [-1, 0] },
   ],
   [
-    { say: 'Go round the loop!', who: 'stego', pts: loops(-4.4, -1.6, 1, 1.75, 4.7), bush: [1, 0] },
     { say: 'Loop under!', who: 'rex', pts: loops(-5.2, 0.35, 1, 1.4, 3.9, { under: -1, lead: 0.8, tail: 0.9 }), among: ['longneck', 'bunny'], at: 1 },
-    { say: 'Two big loops!', who: 'bear', pts: loops(-4.5, -1.4, 2, 1.45, 2.75, { lead: 0.6, tail: 0.6 }), bush: [1, 0] },
+    { say: 'Go round the loop!', who: 'stego', pts: loops(-4.4, -1.6, 1, 1.75, 4.7), bush: [1, 0] },
     { say: 'Round and round!', who: 'longneck', pts: spiral(-2.6, -0.45, 0.35, 2.25, 2, 1.2), among: ['duck', 'trike'], at: 2, middle: true },
-    { say: 'Start in the middle!', who: 'dinobaby', pts: spiral(-1.6, 0.35, 0.35, 2.7, 2.5, 2.3), bush: [1, 0], middle: true },
+    { say: 'Two big loops!', who: 'bear', pts: loops(-4.5, -1.4, 2, 1.45, 2.75, { lead: 0.6, tail: 0.6 }), bush: [1, 0] },
     { say: 'Loop, loop, loop!', who: 'trike', pts: loops(-5.2, -2.0, 3, 1.12, 1.72, { lead: 0.5, tail: 0.6 }), among: ['rex', 'bear'], at: 0 },
+    { say: 'Start in the middle!', who: 'dinobaby', pts: spiral(-1.6, 0.35, 0.35, 2.7, 2.5, 2.3), bush: [1, 0], middle: true },
   ],
 ];
 

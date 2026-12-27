@@ -15,7 +15,7 @@ export function icon(_world, level = 0) {
   // the bush, its front leaves folded down
   const bush = new T.Group(), items = [0, 40, -40, 80, -80, 120, -120, 160, -160].map((d, j) => {
     const a = (d * Math.PI) / 180;
-    return { x: Math.sin(a) * 0.86, y: 0.02, z: Math.cos(a) * 0.86, ry: a, rx: j < 3 ? 1.3 - 0.08 * j : j < 5 ? 0.75 : 0.3, s: j < 3 ? 0.72 : 1, col: L[j % 3] };
+    return { x: Math.sin(a) * 0.86, y: 0.02, z: Math.cos(a) * 0.86, ry: a + (j < 3 ? 0 : 0.27), rx: j < 3 ? 1.3 - 0.08 * j : j < 5 ? 0.75 : 0.3, s: j < 3 ? 0.72 : 1, col: L[j % 3] };
   });
   bush.add(scInstances('prop_tracks', 'leaf', items, { ink: 0.03 }), scInstances('prop_tracks', 'vein', items.map((i) => ({ ...i, col: undefined })), { tint: VEIN[level] ?? VEIN[0], ink: 0 }), scMesh('prop_tracks', 'collar', { tint: L[2], ink: 0.02 }));
   bush.position.set(0.24, 0.29, -0.22); bush.scale.setScalar(0.5);

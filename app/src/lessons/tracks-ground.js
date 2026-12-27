@@ -103,6 +103,7 @@ export class Prints {
     const geometry = mesh ? mesh.geometry : new T.CircleGeometry(0.3, 16);
     if (!printMat) { printMat = toonUnique(0xffffff, { vertexColors: true }); printMat.userData.shared = true; }
     const n = items.length;
+    this.grow = 1;
     this.items = items.map((it) => ({ ...it, fill: 0, pop: 0, on: false, glow: 0 }));
     this.top = new T.InstancedMesh(geometry, printMat, n);
     this.lip = new T.InstancedMesh(geometry, printMat, n);
@@ -114,7 +115,7 @@ export class Prints {
     this.dirty = false;
   }
   draw(i) {
-    const it = this.items[i], k = it.size * (1 + 0.2 * it.pop);
+    const it = this.items[i], k = it.size * this.grow * (1 + 0.2 * it.pop);
     _q.setFromAxisAngle(UP, it.ry);
     _m.compose(_p.set(it.x, 0.026 + 0.05 * Math.max(0, it.pop), it.z), _q, _s.set(k, 1, k)).multiply(this.local);
     this.top.setMatrixAt(i, _m);
@@ -149,11 +150,12 @@ export class Prints {
     this.dirty = false;
     for (const m of [this.top, this.lip]) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
   }
+  bold(k) { this.grow = 1 + 0.3 * k; for (let i = 0; i < this.items.length; i++) this.draw(i); }
   dispose() { this.top.dispose(); this.lip.dispose(); }
 }
 
 // ---------- her line ----------
-const HALF = 0.5, OFF = 0.55;     // its half width; how far it can follow her off the middle of the prints
+const HALF = 0.5, WIDE = 0.82, OFF = 0.55; // its half width (and in the last picture); how far it can follow her off the middle of the prints
 export class Ribbon {
   constructor(path, color, look) {
     this.path = path;
@@ -170,15 +172,15 @@ export class Ribbon {
     g.setAttribute('normal', new T.BufferAttribute(N, 3));
     g.setIndex(idx);
     const c = new T.Color(color);
-    this.u = { uColor: { value: c.clone().lerp(new T.Color(look.light), look.pale) }, uDeep: { value: c.clone().lerp(new T.Color(look.mud), 0.12) }, uHead: { value: -1 }, uShine: { value: -9 }, uShadow: col(look.shadow) };
+    this.u = { uColor: { value: c.clone().lerp(new T.Color(look.light), look.pale) }, uDeep: { value: c.clone().lerp(new T.Color(look.mud), 0.12) }, uHalf: { value: HALF }, uHead: { value: -1 }, uShine: { value: -9 }, uShadow: col(look.shadow) };
     // soft paint: a round end at her finger, an edge that is a little uneven, a deeper line along it
     const m = painted('ribbon', this.u, `
   float s = vP.y, v = abs(vP.x);
   float back = uHead - s, front = 0.0;
-  float half_ = ${HALF.toFixed(2)};
-  float d = v * half_;
-  if (back < half_) d = length(vec2(v * half_, half_ - back));
-  if (s < half_) d = max(d, length(vec2(v * half_, half_ - s)));
+  float half_ = uHalf;
+  float d = v * ${WIDE.toFixed(2)};
+  if (back < half_) d = length(vec2(d, half_ - back));
+  if (s < half_) d = max(d, length(vec2(v * ${WIDE.toFixed(2)}, half_ - s)));
   d += (wNoise(vW.xz * 4.5) - 0.5) * 0.075;
   a = 1.0 - smoothstep(half_ - 0.07, half_ - 0.035, d);
   c = mix(uColor, uDeep, smoothstep(half_ - 0.17, half_ - 0.06, d) * 0.6);
@@ -192,7 +194,7 @@ export class Ribbon {
   place(i) {
     const p = this.path, nx = -p.tz[i], nz = p.tx[i], o = this.off[i], V = this.pos, k = i * 6;
     const cx = p.x[i] + nx * o, cz = p.z[i] + nz * o;
-    V[k] = cx - nx * HALF; V[k + 2] = cz - nz * HALF; V[k + 3] = cx + nx * HALF; V[k + 5] = cz + nz * HALF;
+    V[k] = cx - nx * WIDE; V[k + 2] = cz - nz * WIDE; V[k + 3] = cx + nx * WIDE; V[k + 5] = cz + nz * WIDE;
   }
   // her finger is at (x, z), which is s along the path: everything between the last place and here bends to pass under it
   drawTo(s, x, z) {
@@ -210,6 +212,8 @@ export class Ribbon {
     this.set = i1;
     this.attr.needsUpdate = true;
   }
+  // seen from high up: a bold stroke
+  bold(k) { this.u.uHalf.value = HALF + (WIDE - HALF) * k; }
   head(s) { this.mesh.visible = s > 0.02; this.u.uHead.value = s; }
   offsetAt(s) { return this.off[Math.max(0, Math.min(this.n - 1, Math.round(s / STEP)))]; }
   dispose() { this.geo.dispose(); }
