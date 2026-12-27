@@ -1802,3 +1802,32 @@ Pour the juice!
 Make it snow!
 Melt the gate!
 Match the colours!
+Beep the apple!
+Beep the cake!
+Beep the hat!
+Beep the ball!
+Beep the banana!
+Beep the milk!
+Beep the book!
+Beep the teddy!
+Beep the bread!
+Find the apple!
+Find the bread!
+Find the milk!
+Find the banana!
+Find the cake!
+Find the ball!
+Find the teddy!
+Find the fish!
+Find the book!
+Find the hat!
+Find the car!
+Look at the list!
+Now find them!
+Tap the list!
+Put the coin in!
+Put in two coins!
+Put in three coins!
+Put in four coins!
+Put in five coins!
+Give the bag!
