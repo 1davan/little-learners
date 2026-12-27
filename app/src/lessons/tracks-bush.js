@@ -10,13 +10,14 @@ const LAP = 0.27;                               // each leaf is turned a little,
 const _v = new T.Vector3(), _q = new T.Quaternion(), _e = new T.Euler();
 
 export class Bush {
-  constructor(x, z, look, i, scale = 1) {
+  constructor(x, z, look, i, out = -1, scale = 1) { // out: the side (-1 left, 1 right) her line ends on
     this.pos = new T.Vector3(x, 0, z); this.k = scale;
     const g = this.group = new T.Group();
     g.position.copy(this.pos); g.scale.setScalar(scale);
-    // 0, ±40: hers. ±80 lean away when the friend comes out; the rest stay up behind it.
+    // 0, ±40: hers. When the friend comes out, by the front, one of ±80 leans away; the one beside her line and the
+    // rest stay up, clear of it.
     this.leaves = [0, 40, -40, 80, -80, 120, -120, 160, -160].map((d, j) => ({
-      az: (d * Math.PI) / 180 + Math.sin(j * 4.1 + i) * 0.03, mine: j < 3, max: j < 3 ? OPEN + (j ? 0.04 : -0.05) : j < 5 ? 0.62 : 0.3,
+      az: (d * Math.PI) / 180 + Math.sin(j * 4.1 + i) * 0.03, mine: j < 3, max: j < 3 ? OPEN + (j ? 0.04 : -0.05) : j < 5 && Math.sign(d) !== out ? 0.62 : 0.26,
       open: 0, v: 0, tug: 0, want: 0, sway: 0, sv: 0, held: false, s: (j < 3 ? 1 : 1.04) + 0.03 * Math.sin(j * 2.7 + i), col: look.leaves[(j * 2 + i) % look.leaves.length],
       item: { x: 0, y: 0.02, z: 0, ry: 0, rx: 0, rz: 0, s: 1 },
     }));
@@ -35,14 +36,9 @@ export class Bush {
     pit.setAttribute('color', new T.BufferAttribute(shade, 3));
     const nest = new T.Mesh(pit, basic(new T.Color(look.leaves[2]).multiplyScalar(0.62).getHex(), { vertexColors: true }));
     nest.rotation.x = -Math.PI / 2; nest.position.y = 0.021; nest.renderOrder = -2; g.add(nest);
-    [[1.3, 0.66], [1.36, -0.95]].forEach(([r, a], j) => {
-      const f = new T.Group(), b = scMesh('prop_tracks', 'bloom', { tint: look.bloom[(i + j) % look.bloom.length], ink: 0.012 }), y = scMesh('prop_tracks', 'bloomeye', { ink: 0 });
-      if (!b) return;
-      f.add(b, y); f.traverse((o) => { o.castShadow = false; });
-      f.position.set(Math.sin(a) * r, 0.24, Math.cos(a) * r); f.rotation.set(0.35 * Math.cos(a), j * 1.3, -0.35 * Math.sin(a), 'YXZ'); f.scale.setScalar(0.95);
-      g.add(f);
-    });
-    this.rustleT = -1; this.shake = 0;
+    const blooms = [[1.3, 0.66], [1.36, -0.95]].map(([r, a], j) => ({ x: Math.sin(a) * r, y: 0.24, z: Math.cos(a) * r, rx: 0.35 * Math.cos(a), ry: j * 1.3, rz: -0.35 * Math.sin(a), s: 0.95, col: look.bloom[(i + j) % look.bloom.length] }));
+    for (const f of [scInstances('prop_tracks', 'bloom', blooms, { ink: 0.012 }), scInstances('prop_tracks', 'bloomeye', blooms.map((b) => ({ ...b, col: undefined })), { ink: 0 })]) if (f) { f.traverse((o) => { o.castShadow = false; }); g.add(f); }
+    this.shake = 0;
   }
   pose(l) {
     const it = l.item;

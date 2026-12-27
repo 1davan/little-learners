@@ -43,7 +43,7 @@ const curve = (pts) => new T.CatmullRomCurve3(pts.map(([x, y]) => new T.Vector3(
 export const LEVELS = [
   [
     { say: 'Follow the feet!', who: 'bear', pts: line(-4.2, 0, 2.3, 0), bush: [1, 0] },
-    { say: 'Now go down!', who: 'duck', pts: line(-0.4, 2.9, -0.4, -1.0), bush: [0, -1] },
+    { say: 'Now go down!', who: 'duck', pts: line(-1.6, 2.5, -1.6, -2.0), bush: [1, 0] },
     { say: 'Go over the hill!', who: 'rex', pts: arch(-4.2, 2.3, -1.3, 2.7), bush: [1, 0] },
     { say: 'Go down and up!', who: 'bunny', pts: arch(-4.2, 2.3, 1.2, -2.7), bush: [1, 0] },
     { say: 'Slide down!', who: 'dinobaby', pts: line(-4.1, 1.9, 2.1, -1.1), bush: [1, -0.25] },

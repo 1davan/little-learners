@@ -22,7 +22,7 @@ import { makeDuck } from '../engine/beach.js';
 import { talk } from '../engine/faces.js';
 import { basic } from '../engine/toon.js';
 import { scInstances } from '../engine/scenery.js';
-import { LEVELS, Path, cellAt, SHEET } from './tracks-paths.js';
+import { LEVELS, Path, cellAt, SHEET, CELL } from './tracks-paths.js';
 import { makeSheet, Prints, PRINT_SIZE, Ribbon, MudMarks, HALF } from './tracks-ground.js';
 import { Bush } from './tracks-bush.js';
 import { WHO, KEYS } from './tracks-walks.js';
@@ -31,17 +31,18 @@ import { tsfx } from './tracks-sound.js';
 const TOL = 1.25, REACH = 2.3;      // how far off the line still counts, how far ahead she may touch
 const PIP = 0.5, BEHIND = 1.35;     // Pip's size, and how far behind the head of the line Pip trots
 const GAP = 0.94, BIG = 1.3;         // from print to print; from the end of the line to the middle of the big print
+const OUT = 0.25;                   // how far before the end of the line a friend from the bush lands
 const COLORS = [
   [0xf0604e, 0xffb02e, 0x4fb457, 0x3f9be2, 0x9a6adb, 0xf27bb0],
   [0xe9524a, 0x3c97d6, 0x54ab4a, 0xffc12e, 0x8f63d0, 0xef7fae],
   [0xff7a68, 0xffc64a, 0x7fd676, 0x5fc4f2, 0xb491f2, 0xff9cc6],
 ];
 const LOOKS = [
-  { mud: 0xdcb083, light: 0xebc79c, shade: 0xc99b70, wet: 0xb98a62, stone: 0xe9dcc8, shadow: 0xb9a3bd, print: 0x9a6c4c, printLit: 0xc98f5e, lip: 0xf0d2ab, groove: 0xb98a62, pale: 0.2,
+  { mud: 0xdcb083, light: 0xebc79c, shade: 0xc99b70, wet: 0xb98a62, stone: 0xe9dcc8, shadow: 0xb9a3bd, print: 0x9a6c4c, printLit: 0xc98f5e, lip: 0xf0d2ab, groove: 0xb98a62, pale: 0.26,
     leaves: [0x62b85a, 0x7ccb62, 0x4fa55a], vein: 0xb5dd86, collar: 0x86c663, bloom: [0xff9db4, 0xfff2df, 0xffc46b], fern: 0x6cb557, stone2: 0xffffff, moss: 0x93c55e },
-  { mud: 0xdfae72, light: 0xf2ca88, shade: 0xc8935f, wet: 0xb57f54, stone: 0xf3dfbd, shadow: 0xb99bae, print: 0x94603f, printLit: 0xc98a52, lip: 0xf7d7a0, groove: 0xb57f54, pale: 0.2,
+  { mud: 0xdfae72, light: 0xf2ca88, shade: 0xc8935f, wet: 0xb57f54, stone: 0xf3dfbd, shadow: 0xb99bae, print: 0x94603f, printLit: 0xc98a52, lip: 0xf7d7a0, groove: 0xb57f54, pale: 0.26,
     leaves: [0x8cb24e, 0xabc258, 0x739f50], vein: 0xdfe08c, collar: 0xb3bf58, bloom: [0xf08a5a, 0xffe6ae, 0xf3a2b4], fern: 0x9cb84e, stone2: 0xfff0dc, moss: 0xb4bf58 },
-  { mud: 0x8d8bb0, light: 0xa19fc2, shade: 0x7a7aa3, wet: 0x686a95, stone: 0xb8b9d8, shadow: 0x9ba0cc, print: 0x54527f, printLit: 0x8482bd, lip: 0xb3b1d3, groove: 0x6d6e99, pale: 0.12,
+  { mud: 0x8d8bb0, light: 0xa19fc2, shade: 0x7a7aa3, wet: 0x686a95, stone: 0xb8b9d8, shadow: 0x9ba0cc, print: 0x54527f, printLit: 0x8482bd, lip: 0xb3b1d3, groove: 0x6d6e99, pale: 0.3,
     leaves: [0x4f9f8c, 0x68b496, 0x438c86], vein: 0x9ad6bd, collar: 0x62a894, bloom: [0xd6a6e6, 0xe6e6fb, 0x9fc4f5], fern: 0x529c86, stone2: 0xa9b4d8, moss: 0x5ea08c },
 ];
 const V = (x, y, z) => new T.Vector3(x, y, z);
@@ -106,17 +107,16 @@ export default class TracksLesson extends Lesson {
     path.at(path.L, _a);
     if (d.bush) {
       const l = Math.hypot(d.bush[0], d.bush[1]), dx = d.bush[0] / l, dz = -d.bush[1] / l;
-      c.bush = new Bush(_a.x + dx * 1.95, _a.z + dz * 1.95, L, i);
+      c.bush = new Bush(_a.x + dx * 1.95, _a.z + dz * 1.95, L, i, -Math.sign(dx));
       this.root.add(c.bush.group);
       c.friend = this.makeFriend(d.who);
       c.friend.g.visible = false;
       // Pip stands to the side, clear of the leaves that fold down, and watches
-      const side = d.bush[1] < -0.5 ? -1 : -Math.sign(d.bush[0]);
-      c.stand = d.bush[1] < -0.5 ? V(c.bush.pos.x + side * 3.0, 0, c.bush.pos.z - 0.2) : V(c.bush.pos.x + side * 2.7, 0, c.bush.pos.z + 2.5);
+      c.stand = V(c.bush.pos.x - Math.sign(dx) * 2.7, 0, c.bush.pos.z + 2.5);
     } else {
       // the last footprint is a big one, and its owner waits behind it with the others, each beside its own small print
       const kinds = [...d.among]; kinds.splice(d.at, 0, d.who);
-      const cx = _a.x + (kinds.length === 3 ? 2.15 : 1.95), gap = kinds.length === 3 ? 2.15 : 2.5;
+      const cx = _a.x + (kinds.length === 3 ? 2.2 : 2.5), gap = kinds.length === 3 ? 2.15 : 2.5;
       c.spot = path.at(path.L + BIG, V(0, 0, 0));
       const row = c.spot.z - 2.45; // close behind it, clear of its toes
       c.big = new Prints(d.who, [{ s: 0, x: c.spot.x, z: c.spot.z, ry: path.heading(path.L), size: PRINT_SIZE[d.who] * 1.75 }], L, color);
@@ -130,7 +130,7 @@ export default class TracksLesson extends Lesson {
         return f;
       });
       c.friend = c.cast.find((f) => f.right);
-      c.stand = V(c.spot.x + 2.2, 0, Math.max(c.spot.z + 0.4, o.z + 1.3)); // clear of every foot she may tap
+      c.stand = V(_a.x - 1.3, 0, _a.z + 1.5); // on the near side of her line, clear of every foot she may tap
     }
     return c;
   }
@@ -149,7 +149,13 @@ export default class TracksLesson extends Lesson {
       fern.push({ x: x0 + x, y: 0, z: z0 + z, s: big ? 0.95 : 0.75, ry: i * 1.7 });
       if (i % 2) { rock.push({ x: x0 + x + 1.15, y: -0.03, z: z0 + z + 0.35, s: 0.34 + 0.12 * (i % 3), ry: i * 2.1 }); fern.push({ x: x0 + x - 0.95, y: 0, z: z0 + z + 0.5, s: 0.55, ry: i }); }
     });
-    for (const g of [scInstances('prop_tracks', 'tuft', fern, { tint: L.fern, ink: 0.016 }), scInstances('prop_dinoland', 'prop_dinoland', rock, { tint: L.stone2, ink: 0.018 }), scInstances('prop_dinoland', 'moss', rock, { tint: L.moss, ink: 0 })]) if (g) { g.userData.noPoke = true; this.root.add(g); }
+    // (in quarters: only what is in the picture is drawn)
+    this.tufts = [];
+    for (let q = 0; q < 4; q++) {
+      const mine = (it) => (it.x > SHEET.x) + 2 * (it.z > SHEET.z) === q, f = fern.filter(mine), r = rock.filter(mine), t = scInstances('prop_tracks', 'tuft', f, { tint: L.fern, ink: 0.016 });
+      this.tufts.push(t);
+      for (const g of [t, scInstances('prop_dinoland', 'prop_dinoland', r, { tint: L.stone2, ink: 0.018 }), scInstances('prop_dinoland', 'moss', r, { tint: L.moss, ink: 0 })]) if (g) { g.userData.noPoke = true; this.root.add(g); }
+    }
   }
   // ================================================================ looking at it
   // The camera that holds all of `pts` in the clear part of the window, looking down at the given pitch.
@@ -182,7 +188,7 @@ export default class TracksLesson extends Lesson {
       for (let s = 0; s <= p.L; s += 0.7) { p.at(s, _b); add(_b.x, 0, _b.z + 0.55); add(_b.x, 0, _b.z - 0.55); }
       p.at(-0.95, _b); add(_b.x - 0.6, 0, _b.z + 0.3); add(_b.x + 0.4, 1.5, _b.z);
       if (c.bush) { const b = c.bush.pos; const w = this.phase === 'show' ? 2.9 : 1.45; add(b.x - w, 0, b.z); add(b.x + w, 0, b.z); add(b.x, 0, b.z + w * 1.05); add(b.x, 1.95, b.z); }
-      else { for (const f of c.cast) { const q = f.g.position; add(q.x - 0.95, 0, q.z); add(q.x + 0.95, f.h + 0.1, q.z); } add(c.spot.x + 0.9, 0, c.spot.z + 1.0); }
+      else { for (const f of c.cast) { const q = f.g.position; add(q.x - 0.95, 0, q.z); add(q.x + 0.95, f.h + 0.1, q.z); } add(c.spot.x + 0.9, 0, c.spot.z + 1.0); if (this.phase === 'show') add(c.stand.x, 0, c.stand.z + 0.35); }
       // as close as the window allows; where there is height to spare, clear of the Go! badge
       const a = this.fit(P, 50, { top: 0.13 }), b = this.fit(P, 50, { top: 0.245 });
       return b.pos.distanceTo(b.look) < a.pos.distanceTo(a.look) * 1.05 ? b : a;
@@ -195,7 +201,7 @@ export default class TracksLesson extends Lesson {
     }
     if (name === 'match') {
       for (const f of c.cast) { const q = f.g.position; add(q.x - 1.0, 0, q.z); add(q.x + 1.0, f.h + 0.1, q.z); }
-      add(c.spot.x - 0.9, 0, c.spot.z + 0.95); add(c.spot.x + 0.9, 0, c.spot.z + 0.95); add(c.stand.x + 0.5, 0, c.stand.z + 0.3); add(c.stand.x, 1.5, c.stand.z);
+      add(c.spot.x - 0.9, 0, c.spot.z + 0.95); add(c.spot.x + 0.9, 0, c.spot.z + 0.95); add(c.stand.x - 0.55, 0, c.stand.z + 0.3); add(c.stand.x, 1.5, c.stand.z);
       return this.fit(P, 44, { top: 0.13, side: 0.03 });
     }
     // everything she drew
@@ -427,11 +433,12 @@ export default class TracksLesson extends Lesson {
     this.phase = 'show';
     c.bush.burst();
     if (window.__tk) window.__tk.log.push(['found', c.i, performance.now()]);
-    c.path.at(c.path.L - 0.1, _b);
-    this.comeOut(f, _b.clone(), 0.72, 1.15);
+    c.path.at(c.path.L - OUT, _b);
+    // by the front, over the leaves she has pulled down, and round to her line
+    this.comeOut(f, _b.clone(), 0.78, 1.15, V(c.bush.pos.x + Math.sign(_b.x - c.bush.pos.x) * 0.3, 0, c.bush.pos.z + 2.4));
   }
   // friend f jumps to `to` and sets off along the line; the next stroke opens while it is still walking
-  comeOut(f, to, dur, high) {
+  comeOut(f, to, dur, high, via = null) {
     const c = this.cell, g = f.g, from = g.position.clone(), yaw0 = g.rotation.y, yaw1 = yaw0 + angle(c.path.heading(c.path.L) + Math.PI - yaw0) * 0.35;
     setFace(g.userData.face, 'joy');
     f.busy = true;
@@ -439,17 +446,18 @@ export default class TracksLesson extends Lesson {
     this.s.wait(0.12).then(() => { sfx[f.w.call] ? sfx[f.w.call]() : sfx.hello(); talk(g.userData.face, 0.5); });
     const go = this.s.anim(dur, (_, p) => {
       const q = Math.max(0, (p - 0.1) / 0.9), e = q * q * (3 - 2 * q);
-      g.position.x = from.x + (to.x - from.x) * e; g.position.z = from.z + (to.z - from.z) * e;
+      const a = via ? (1 - e) * (1 - e) : 1 - e, b = via ? 2 * e * (1 - e) : 0, d = via ? e * e : e;
+      g.position.x = from.x * a + to.x * d + (via ? via.x * b : 0); g.position.z = from.z * a + to.z * d + (via ? via.z * b : 0);
       g.position.y = from.y * (1 - q) + high * 4 * q * (1 - q) * (1 - 0.15 * q);
       g.rotation.y = yaw0 + (yaw1 - yaw0) * e;
     }).then(() => { g.position.y = 0; g.userData.noWalk = false; f.busy = false; tsfx.stamp(); this.walkBack(c, f, c.bush ? 0 : BIG); });
     this.show('trace', 1.0);
-    this.payoffP = go.then(() => this.wait(0.6));
+    this.payoffP = go.then(() => this.wait(0.45));
     this.success(null, `It was ${f.w.name}!`, { still: 0, watch: false });
     this.pipJoy(1.6);
   }
   walkBack(c, f, beyond) {
-    f.walk = { c, s: c.path.L - (beyond ? -beyond : 0.1), dir: -1, t: 0, last: -1, end: -0.75, stop: false, v: 0 };
+    f.walk = { c, s: c.path.L + (beyond || -OUT), dir: -1, t: 0, last: -1, end: -0.75, stop: false, v: 0 };
   }
 
   // ---------------------------------------------------------------- whose feet?
@@ -477,8 +485,8 @@ export default class TracksLesson extends Lesson {
     this.phase = 'show';
     f.sample.fill(0);
     if (window.__tk) window.__tk.log.push(['found', c.i, performance.now()]);
-    this.comeOut(f, c.spot.clone(), 0.62, 0.9);
-    this.s.wait(0.62).then(() => c.big.bounce(0));
+    this.comeOut(f, c.spot.clone(), 0.85, 0.9, V(f.g.position.x, 0, c.spot.z - 0.2)); // forward first, then across: past its neighbours
+    this.s.wait(0.85).then(() => c.big.bounce(0));
   }
 
   // ================================================================ every frame
@@ -644,15 +652,16 @@ export default class TracksLesson extends Lesson {
     // everyone takes one more turn along the line she drew for them
     for (const c of this.cells) {
       const f = c.friend;
-      f.g.traverse((o) => { if (o.isMesh) o.castShadow = false; }); // (six at once: the tablet's budget)
+      f.g.traverse((o) => { if (o.isMesh) { o.castShadow = false; if (o.userData.outline || o.material.side === T.BackSide) o.visible = false; } }); // (six at once, and small: the tablet's budget)
       c.bush?.light(); c.prints.lip.visible = false;
       this.s.wait(0.5 + c.i * 0.25).then(() => {
         if (f.walk) { f.walk.again = true; return; }
         f.walk = { c, s: -0.75, dir: 1, t: 0, last: -1, end: c.path.L - 0.7, v: 0, again: true, slow: 0.8 };
       });
     }
-    this.pipTo(V(SHEET.x + 1.2, 0, SHEET.z + SHEET.d / 2 - 0.9));
+    this.pipTo(V(SHEET.x - CELL[0] / 2, 0, SHEET.z + SHEET.d / 2 - 1.1)); // (between two of her lines)
     this.finaleRain = false;
+    for (const t of this.tufts) if (t?.userData.ink) t.userData.ink.visible = false;
     // up there her lines are drawn bolder, everyone is a little bigger, and no mist lies over them
     const size = (g, k) => { g.scale.setScalar(k); g.userData.baseScale = k; };
     const fog = scene.fog, near = fog.near, far = fog.far;

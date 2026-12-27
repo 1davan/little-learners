@@ -90,7 +90,7 @@ export function makeSheet(look) {
 }
 
 // ---------- footprints ----------
-export const PRINT_SIZE = { rex: 1.12, trike: 1.3, stego: 1.22, longneck: 1.0, dinobaby: 2.0, bear: 1.3, bunny: 1.3, duck: 1.35 };
+export const PRINT_SIZE = { rex: 1.25, trike: 1.3, stego: 1.22, longneck: 1.0, dinobaby: 2.0, bear: 1.3, bunny: 1.3, duck: 1.35 };
 const _m = new T.Matrix4(), _q = new T.Quaternion(), _p = new T.Vector3(), _s = new T.Vector3(), _c = new T.Color(), UP = new T.Vector3(0, 1, 0);
 let printMat = null;
 export class Prints {
