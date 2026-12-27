@@ -3,7 +3,7 @@
 //
 //   music-synth.js        the sounds          music-instruments.js  touch and motion of each instrument
 //   music-sound.js        the mixer           music-stage.js        bandstand, loop button, records, layout
-//   music-loop.js         the looper (audio clock)
+//   music-loop.js         the looper (audio clock)    music-paths.js    who goes where when instruments change places
 //
 // There are no rounds here: nothing times out, and it ends only with the star or the home button. This game listens to
 // the screen itself (any number of fingers); the engine's one-finger input has no targets in this game.
@@ -20,7 +20,8 @@ import { store } from '../engine/store.js';
 import { Band, loadSounds, fit, MIX, GUITAR, PIANO, DRUMS, XYLO } from './music-sound.js';
 import { Looper, LAP, BEAT } from './music-loop.js';
 import { Guitar, Piano, Drums, Xylo } from './music-instruments.js';
-import { makeStage, place, aimCamera, LoopButton, makeRecord, rackSpot, RACK_BOX, STAR_BOX, STEP_Y } from './music-stage.js';
+import { makeStage, place, aimCamera, LoopButton, makeRecord, rackSpot, solidBox, RACK_BOX, STAR_BOX, STAR_BODY } from './music-stage.js';
+import { planning, along, shift, still, ease, STEP_Y } from './music-paths.js';
 
 const NAMES = ['guitar', 'piano', 'drums', 'xylophone'];
 const PLAY = ['Play the guitar!', 'Play the piano!', 'Bang the drums!', 'Play the xylophone!'];
@@ -31,7 +32,7 @@ const BEATS = [{ bpm: 84, who: 'pip' }, { bpm: 106, who: 'duck' }, { bpm: 64, wh
 const L1_FREE = 60; // seconds of simply playing before Level 1 gets its loop button
 const MAX_FINGERS = 10;
 const _v = new T.Vector3(), _w = new T.Vector3();
-const ease = (p) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, p));
+const _o = { x: 0, y: 0, z: 0, s: 1 };
 
 export default class MusicLesson extends Lesson {
   get totalRounds() { return 1; }
@@ -55,7 +56,7 @@ export default class MusicLesson extends Lesson {
     this.inst = [new Guitar(sing(GUITAR)), new Piano(sing(PIANO)), new Drums(sing(DRUMS)), new Xylo(sing(XYLO))];
     this.friends = FRIENDS.map((list) => {
       const k = list.find(hasCreature), f = k ? makeCreature(k) : makeAnimal(list[list.length - 1]);
-      f.userData.arm = 0; f.userData.side = 1;
+      f.userData.arm = 0; f.userData.side = 1; f.userData.solid = solidBox(f);
       return f;
     });
     this.front = GUITAR;
@@ -127,13 +128,17 @@ export default class MusicLesson extends Lesson {
     const pipBox = [-0.95, 0.95, 0, 2.3, -0.6, 0.6];
     if (l3) this.beatPals.forEach((p, i) => { const q = place(pipBox, { cx: 0.048 + i * 0.066, w: 0.06, h: 0.125, y: STEP_Y, z: -3.4 }); p.position.copy(q.pos); p.scale.setScalar(q.s); p.userData.baseScale = q.s; p.rotation.y = 0; });
     else { const q = place(pipBox, { cx: 0.085, w: 0.1, h: 0.19, y: STEP_Y, z: -3.6 }); this.pip.position.copy(q.pos); this.pip.scale.setScalar(q.s); this.pip.userData.baseScale = q.s; this.pip.rotation.y = 0.25; }
+    this.soon = {};
+    // what stands in the way when instruments and friends change places
+    const at = (box, q) => still({ box, x: q.pos.x, y: q.pos.y, z: q.pos.z, s: q.s });
+    this.stands = [at(this.button.box, this.btnSpot), at(RACK_BOX, this.rackSpot), at(STAR_BODY, this.starSpot),
+      ...(l3 ? this.beatPals : [this.pip]).map((p) => still({ box: (p.userData.solid = p.userData.solid || solidBox(p)), x: p.position.x, y: p.position.y, z: p.position.z, s: p.scale.x * 1.05 }))];
     this.discs.forEach((d, k) => this.seatRecord(d, k));
     this.size = innerWidth * 10000 + innerHeight;
     if (jump) for (let i = 0; i < 4; i++) { this.stand(this.inst[i].g, this.spotOf(i)); this.stand(this.friends[i], this.palSpot(i)); }
-    else for (let i = 0; i < 4; i++) this.glide(i, 0.3, 0);
+    else this.moves = [...this.inst.map((q, i) => ({ i, o: q.g, to: this.spotOf(i) })), ...this.friends.map((f, i) => ({ i, o: f, to: this.palSpot(i) }))].map((m) => ({ ...m, t: 0, way: shift(this.body(m), this.goal(m.to), 0.3) }));
     this.root.updateMatrixWorld(true);
   }
-  get wide() { return 2.4; } // how far round the friend coming forward goes: more than two friends' width
   spotOf(i) { const s = this.spots[i]; return this.slot[i] < 0 ? s.front : s.row[this.slot[i]]; }
   palSpot(i) { const s = this.pals[i]; return this.slot[i] < 0 ? s.front : s.row[this.slot[i]]; }
   stand(o, q) { o.position.copy(q.pos); o.scale.setScalar(q.s); o.userData.baseScale = q.s; }
@@ -143,57 +148,51 @@ export default class MusicLesson extends Lesson {
     if (i === this.front || this.phase === 'gone') return;
     const was = this.front;
     for (const p of this.fingers) if (p.id >= 0 && p.mode === 'play') { this.inst[was].up(p); p.mode = 'idle'; }
+    this.changePlaces(i, was);
     this.slot[was] = this.slot[i]; this.slot[i] = -1; this.front = i;
     if (this.loop.armed === was) this.loop.armed = i; // the waiting button waits for whichever instrument is in front
     this.loop.finish(); // what she recorded so far is that part; the button is free for this instrument at once
-    this.glide(i, 0.7, -1); this.glide(was, 0.7, 1);
     this.quiet = 0; this.hintAt = this.seen[i] ? 9 : 1.1;
     fx.clearHands();
   }
-  // The one coming forward swings round one side and the one going back round the other, so they never touch. Their friends
-  // change places too: the one going back walks straight, the one coming forward takes the wide way round, nearer to her
-  // (and roomForAll keeps them apart when she changes her mind half way).
-  glide(i, dur, side) {
-    this.moves = this.moves.filter((m) => m.i !== i);
-    const f = this.friends[i], g = this.inst[i].g, a = this.palSpot(i), b = this.spotOf(i);
-    this.moves.push({ i, o: g, t: 0, dur, p0: g.position.clone(), s0: g.scale.x, to: b, bx: side * 3.4, bz: 0, lift: side ? 0.5 : 0 });
-    const dx = a.pos.x - f.position.x, dz = a.pos.z - f.position.z, l = Math.hypot(dx, dz) || 1, bow = side < 0 ? this.wide * (dx < 0 ? -1 : 1) : 0;
-    f.userData.offX = f.userData.offZ = 0; // (where it is now is where this walk starts)
-    this.moves.push({ i, o: f, walks: true, t: 0, dur: dur * (side < 0 ? 1.9 : 1.5), p0: f.position.clone(), s0: f.scale.x, to: a, bx: (-dz / l) * bow, bz: (dx / l) * bow, lift: side ? 1.3 : 0 });
+  // The two instruments change places, and so do their friends. Every way is worked out at once (music-paths.js) so that
+  // nobody passes through anybody; anyone still walking from the last time gets a new way too.
+  changePlaces(i, was) {
+    const p = this.moves.length || !this.soon[i] ? this.think(i, was) : this.soon[i];
+    const late = performance.now() + 45; // (half way through another change there was no time to think ahead: the best found in a moment)
+    while (!p.done && !(p.movers.ready && performance.now() > late)) p.done = p.next().done;
+    this.moves = p.movers.map((q) => { q.way.off0 += q.o.position.y - q.body.y; return { i: q.i, o: q.o, t: 0, way: q.way }; }); // (it may be in the middle of a small hop)
+    this.soon = {};
   }
+  think(i, was) {
+    const on = (o) => o === this.inst[i].g || o === this.inst[was].g || o === this.friends[i] || o === this.friends[was] || this.moves.some((m) => m.o === o);
+    const movers = [], stands = this.stands.slice(), order = [i, was, ...[0, 1, 2, 3].filter((k) => k !== i && k !== was)];
+    const slot = (k) => (k === i ? -1 : k === was ? this.slot[i] : this.slot[k]); // where each one will be
+    for (const walks of [false, true]) for (const k of order) {
+      const q = { i: k, o: walks ? this.friends[k] : this.inst[k].g, walks, come: !walks && k === i };
+      q.body = this.body(q);
+      if (!on(q.o)) { stands.push(still(q.body)); continue; }
+      const s = (walks ? this.pals : this.spots)[k]; q.to = this.goal(slot(k) < 0 ? s.front : s.row[slot(k)]); movers.push(q);
+    }
+    return Object.assign(planning(movers, stands), { movers, done: false });
+  }
+  // While everyone stands still, the three ways the next tap could go are worked out, a few milliseconds a frame.
+  thinkAhead() {
+    for (let i = 0; i < 4; i++) {
+      if (i === this.front || (this.soon[i] && this.soon[i].done)) continue;
+      const p = this.soon[i] = this.soon[i] || this.think(i, this.front); p.done = p.next().done; return;
+    }
+  }
+  body({ i, o }) { const p = o.position; return { box: o === this.friends[i] ? o.userData.solid : this.inst[i].box, x: p.x, y: p.y, z: p.z, s: o.scale.x }; }
+  goal(q) { return { x: q.pos.x, y: q.pos.y, z: q.pos.z, s: q.s }; }
   stepMoves(dt) {
+    let n = 0;
     for (const m of this.moves) {
-      m.t += dt; const e = ease(m.t / m.dur), arc = Math.sin(Math.PI * Math.min(1, m.t / m.dur));
-      m.o.position.lerpVectors(m.p0, m.to.pos, e);
-      m.o.position.x += m.bx * arc; m.o.position.z += m.bz * arc; m.o.position.y += arc * m.lift;
-      m.o.scale.setScalar(m.s0 + (m.to.s - m.s0) * e); m.o.userData.baseScale = m.o.scale.x;
+      m.t += dt; const there = along(m.way, m.t, _o);
+      m.o.position.set(_o.x, _o.y, _o.z); m.o.scale.setScalar(_o.s); m.o.userData.baseScale = _o.s;
+      if (!there) this.moves[n++] = m;
     }
-    if (this.roomForAll(dt)) this.moves.length = 0;
-  }
-  // Friends who meet step round each other, always the same way round, then drift back to their own path. One who is
-  // standing still is walked around. Returns true when everyone has arrived.
-  roomForAll(dt) {
-    const back = Math.exp(-dt * 7), f = this.friends;
-    let done = true, late = true;
-    for (const m of this.moves) {
-      if (m.t < m.dur) done = false;
-      if (m.t < m.dur + 1) late = false;
-      if (!m.walks) continue;
-      const u = m.o.userData; u.offX *= back; u.offZ *= back;
-      m.o.position.x += u.offX; m.o.position.z += u.offZ; m.o.userData.walk = true;
-    }
-    if (!late) for (let n = 0; n < 8; n++) for (let i = 1; i < 4; i++) for (let j = 0; j < i; j++) {
-      const a = f[i], b = f[j], ua = a.userData, ub = b.userData; if (!ua.walk && !ub.walk) continue;
-      let dx = a.position.x - b.position.x, dz = a.position.z - b.position.z;
-      const d = Math.hypot(dx, dz), want = (ua.big.x * a.scale.x + ub.big.x * b.scale.x) * 0.54;
-      if (d >= want) continue;
-      if (d < 1e-3) { dx = 1; dz = 0; } else { dx /= d; dz /= d; }
-      const k = (want - d) / (ua.walk && ub.walk ? 2 : 1), px = (dx - 0.7 * dz) * k, pz = (dz + 0.7 * dx) * k;
-      if (ua.walk) { a.position.x += px; a.position.z += pz; ua.offX += px; ua.offZ += pz; }
-      if (ub.walk) { b.position.x -= px; b.position.z -= pz; ub.offX -= px; ub.offZ -= pz; }
-    }
-    for (const q of f) { const u = q.userData; if (u.walk && Math.abs(u.offX) + Math.abs(u.offZ) > 0.004) done = false; u.walk = false; }
-    return done;
+    this.moves.length = n;
   }
 
   // ---------------------------------------------------------------- fingers
@@ -356,8 +355,9 @@ export default class MusicLesson extends Lesson {
     this.loop.finish();
     const song = this.loop.save(this.beat); if (!song || !this.dirty) return null;
     const all = store.songs(this.meta.id);
-    if (all.length >= 6) { // the shelf is full: a little one-loop song makes room before a bigger one does
-      const k = all.findIndex((q) => Object.keys(q.p).length < 2);
+    if (all.length >= 6) { // the shelf is full: a little one-loop song makes room before a bigger one does, and never pushes a bigger one off
+      const small = (q) => Object.keys(q.p).length < 2, k = all.findIndex(small);
+      if (k < 0 && small(song)) return null;
       if (k > 0) all.forEach((q, j) => { if (j !== k) store.addSong(this.meta.id, q); });
     }
     song.id = all.length ? all[all.length - 1].id + 1 : 1;
@@ -443,14 +443,14 @@ export default class MusicLesson extends Lesson {
       if (e.i === GUITAR) q.strike(e.n.pad, e.n.v, t, 0.72); else if (e.i === PIANO) q.strike(e.n.pad, e.n.v, t, e.n.h || 0.16); else q.strike(e.n.pad, e.n.v, t);
       this.cheerOn(e.i, e.n.pad);
     }
-    if (this.moves.length) this.stepMoves(dt);
+    if (this.moves.length) this.stepMoves(dt); else this.thinkAhead();
     for (const q of this.inst) q.update(dt, t);
     this.guide(dt);
 
     // the song makes a little room when someone is speaking; the soft beat rests when nobody is playing
     const quietMix = voiceBusy() ? 0.55 : 1;
     if (quietMix !== this.wasMix) { this.wasMix = quietMix; this.band.fade(this.band.mix, MIX * quietMix, 0.12); }
-    const wantBeat = this.phase !== 'play' ? 0.5 : this.loop.count === 0 && this.quiet > 22 ? 0 : this.loop.count > 1 ? 0.6 : 1;
+    const wantBeat = !this.loop.running ? 0 : this.phase !== 'play' ? 0.5 : this.loop.count === 0 && this.quiet > 22 ? 0 : this.loop.count > 1 ? 0.6 : 1;
     if (wantBeat && this.beatVol < 0.05) { this.beatVol = wantBeat * 0.6; this.loop.again(BEAT); } // she is back: so is the beat, at once
     this.beatVol += (wantBeat - this.beatVol) * Math.min(1, dt * 2);
 
@@ -463,7 +463,7 @@ export default class MusicLesson extends Lesson {
       this.button.set(mine ? 'rec' : this.loop.armed === this.front ? 'armed' : part && part.notes.length ? 'loop' : 'off', this.front);
       const pos = this.loop.pos(heard);
       const lap = mine ? Math.max(0, Math.min(7.999, (pos - r.start) / 2)) : ((((pos - (part ? part.start || 0 : 0)) / 2) % 8) + 8) % 8;
-      this.button.update(dt, t, lap, !part || part.on);
+      this.button.update(dt, t, lap, this.loop.running && (!part || part.on));
     }
     // the star comes down on its cords and settles
     if (this.star.visible) {
@@ -474,16 +474,17 @@ export default class MusicLesson extends Lesson {
     }
     if (this.beckon) { // the instrument that could come next gives a small hop
       const b = this.beckon, g = this.inst[b.i].g; b.t += dt;
-      if (this.slot[b.i] < 0 || b.t > 1.6) { if (this.slot[b.i] >= 0) g.position.y = STEP_Y; this.beckon = null; } else if (!this.moves.length) g.position.y = STEP_Y + Math.abs(Math.sin(b.t * Math.PI / 0.8)) * 0.32 * (1 - b.t / 2);
+      let off = this.slot[b.i] < 0; for (const m of this.moves) if (m.o === g) off = true; // (it is on its way somewhere: that comes first)
+      if (off || b.t > 1.6) { if (!off) g.position.y = STEP_Y; this.beckon = null; } else g.position.y = STEP_Y + Math.abs(Math.sin(b.t * Math.PI / 0.8)) * 0.32 * (1 - b.t / 2);
     }
-    for (const d of this.discs) if (d === this.playing || d.userData.fly) d.rotation.z -= dt * 2.6; else d.rotation.z += (Math.round(d.rotation.z / (Math.PI * 2)) * Math.PI * 2 - d.rotation.z) * Math.min(1, dt * 5);
+    for (const d of this.discs) if ((d === this.playing && this.loop.running) || d.userData.fly) d.rotation.z -= dt * 2.6; else d.rotation.z += (Math.round(d.rotation.z / (Math.PI * 2)) * Math.PI * 2 - d.rotation.z) * Math.min(1, dt * 5);
     this.dance(dt, heard);
   }
-  // Friends move with the music: arms on the notes they play, a sway on the beat. A hushed one naps.
+  // Friends move with the music, and stop when it stops: arms on the notes they play, a sway on the beat. A hushed one naps.
   dance(dt, heard) {
     const beat = this.loop.pos(heard) / 2, up = Math.abs(Math.sin(beat * Math.PI)), sway = Math.sin(beat * Math.PI);
     for (let i = 0; i < 4; i++) {
-      const u = this.friends[i].userData, o = u.pose, p = this.loop.parts[i], on = p && p.on && p.notes.length ? 1 : 0; if (!o) continue;
+      const u = this.friends[i].userData, o = u.pose, p = this.loop.parts[i], on = this.loop.running && p && p.on && p.notes.length ? 1 : 0; if (!o) continue;
       u.arm = Math.max(0, u.arm - dt * 5); u.nudge = Math.max(0, (u.nudge || 0) - dt * 2.6);
       u.go = (u.go || 0) + (on - (u.go || 0)) * Math.min(1, dt * 5);
       const n = Math.sin(u.nudge * Math.PI);
@@ -491,7 +492,7 @@ export default class MusicLesson extends Lesson {
       o.by = 0.07 * up * u.go; o.bz = 0.06 * sway * u.go; o.hz = 0.1 * sway * u.go + 0.16 * n; o.hx = p && !p.on ? 0.22 : 0.06 * up * u.go; o.k = 0.07 * n;
     }
     this.beatPals.forEach((p, i) => {
-      const o = p.userData.pose, on = i === this.beat ? 1 : 0; if (!o) return;
+      const o = p.userData.pose, on = i === this.beat && this.loop.running ? 1 : 0; if (!o) return;
       p.userData.nudge = Math.max(0, (p.userData.nudge || 0) - dt * 2.6);
       const go = (p.userData.go = (p.userData.go || 0) + (on - (p.userData.go || 0)) * Math.min(1, dt * 5));
       o.y = go * (i === 1 ? 0.34 : i === 0 ? 0.12 : 0) * up; o.bz = go * sway * (i === 2 ? 0.12 : 0.06); o.up = i === 1 ? go * 0.7 * up : 0; o.k = 0.1 * Math.sin(p.userData.nudge * Math.PI);
@@ -526,7 +527,9 @@ export default class MusicLesson extends Lesson {
   async showOff() {}
   get admireTime() { return (LAP * this.loop.eighth) * 2 + 0.4; } // twice through
   async takePhoto() {
+    // The song ends here: no more notes, the last ones ring out, and everyone comes to rest for the picture.
     this.phase = 'gone'; this.loop.running = false;
+    for (let i = BEAT; i < 4; i++) this.takeBack(i, this.ctx.currentTime);
     for (let i = 0; i < 4; i++) this.band.fade(this.band.loop[i], 0, 0.35);
     this.band.fade(this.band.beat, 0, 0.35);
     return super.takePhoto();

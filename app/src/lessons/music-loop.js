@@ -16,9 +16,9 @@
 export const LAP = 16;
 const RUN_GAP = 0.13, RUN_MAX = 0.6; // s: notes closer than this belong to one run; a run is snapped again after RUN_MAX
 const MAX_NOTES = 120;
-// A good loop is never lost to a stray touch. It steps aside for a new take once she has touched 3 times over 2 beats, and
-// comes back at the end of the lap unless the new take filled half of it.
-const REAL_RUNS = 3, REAL_SPAN = 4, FULL = LAP / 2;
+// A good loop is never lost to a stray touch: it plays on until she has touched 3 times over 2 beats. From then on the new
+// take is the loop, however short it turns out: what she hears take over is never taken away again.
+const REAL_RUNS = 3, REAL_SPAN = 4;
 const LATE = 0.05;                   // s: after a freeze, notes older than this are skipped, never played in a burst
 export const BEAT = -1;              // drop(BEAT): the soft beat
 
@@ -29,7 +29,7 @@ export class Looper {
     Object.assign(this, { now, play, tick, drop, onLooped, bpm, ahead });
     this.parts = [null, null, null, null]; // { notes, on, start, upTo }: start = the eighth her lap began on, so its ring turns the way she played it; upTo = handed out up to this time
     this.armed = -1;
-    this.rec = null;                       // the take: { part, start, end, notes, kept, old, runs, run... }. kept = it is the part now; old = the loop it took the place of
+    this.rec = null;                       // the take: { part, start, end, notes, kept, runs, run... }. kept = it is the part now
     this.t0 = now(); this.next = 0;        // next eighth of the soft beat to hand out
     this.running = true;
     this.due = [];
@@ -66,7 +66,7 @@ export class Looper {
       let start;
       if (!this.parts.some((p) => p && p.notes.length)) { this.t0 = t; this.first = 1; start = 0; this.again(BEAT); } // hers is the first loop: the lap begins now
       else start = Math.round(this.pos(t));
-      this.rec = { part: i, start, end: start + LAP, notes: [], kept: false, old: null, runs: 0, run0: -9, runLast: -9, runSlot: 0 };
+      this.rec = { part: i, start, end: start + LAP, notes: [], kept: false, runs: 0, run0: -9, runLast: -9, runSlot: 0 };
     }
     const r = this.rec;
     if (!r || r.part !== i) return null;
@@ -90,7 +90,7 @@ export class Looper {
   // The take becomes the part. Until then the old loop goes on, so a stray touch never costs her a good one.
   keep() {
     const r = this.rec;
-    r.kept = true; r.old = this.parts[r.part];
+    r.kept = true;
     this.drop(r.part, this.now(), true);
     this.parts[r.part] = { notes: r.notes, on: true, start: ((r.start % LAP) + LAP) % LAP, upTo: this.now() };
   }
@@ -98,8 +98,7 @@ export class Looper {
   finish() {
     const r = this.rec; if (!r) return;
     this.rec = null;
-    if (!r.kept) return;
-    if (r.old && r.runSlot - r.start < FULL) { this.parts[r.part] = r.old; this.again(r.part, true); } else this.onLooped(r.part);
+    if (r.kept) this.onLooped(r.part);
   }
 
   // Call often (every 25 ms or so). Hands out everything due in the next `ahead` seconds on the audio clock.

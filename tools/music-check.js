@@ -7,13 +7,15 @@
 //           must be clearly louder than the soft beat alone, and about as loud as when she played it.
 // buttons   armswap   tap the button, change instrument, play: the first instrument's loop still sounds
 //           midswap   change instrument while recording: the button works at once and both parts are kept
-//           stray     mash the button, touch one drum, or fiddle for a moment: the good loop is still there and still sounds
-//           again     play a whole new lap: it replaces the old one
+//           stray     mash the button, touch one drum, or touch it twice: the good loop is still there and still sounds
+//           again     play a new one, a whole lap or only four hits: it replaces the old one and stays
 //           hush      tap the friend: its loop is silent; tap again: it sounds
 // other     onesong   one loop, then home: the song is on the shelf
+//           fullshelf one strum, then home: it never pushes a bigger song off a full shelf
+//           photo     when the song stops for the photo, everyone stops dancing with it
 //           strum     a slow strum from beside the strings sounds each string once
 //           stall     the game freezes for 300 ms again and again: every beat of a loop is there and on time
-//           swaps     friends never meet when any two instruments change places
+//           swaps     nobody passes through anybody when any two instruments change places, or when she changes her mind half way
 //           strings   the six strings cover a quarter of the screen height, guitar whole, at four screen sizes
 const { app, BrowserWindow, protocol, net } = require('electron');
 const { pathToFileURL } = require('url');
@@ -168,16 +170,20 @@ app.whenReady().then(async () => {
     for (let k = 0; k < 12; k++) { await tap(await button(), 40); await sleep(60); }
     await note(DRUMS, 0); await sleep(6200);
     const h = await heard(DRUMS, beat);
-    await tap(await button()); await sleep(300); await play(DRUMS, 5, 420); await until('!__ll.current.loop.rec', 9000); // a short fiddle, then she wanders off
+    await tap(await button()); await sleep(300); await play(DRUMS, 2, 300); await until('!__ll.current.loop.rec', 9000); // two touches, then she wanders off
     const f = await heard(DRUMS, beat);
-    return [h.n === was && clear(h) && f.n === was && clear(f), `${was} moments before; after one touch: ${say(h)}; after a short fiddle: ${say(f)}`];
+    return [h.n === was && clear(h) && f.n === was && clear(f), `${was} moments before; after one touch: ${say(h)}; after two touches: ${say(f)}`];
   };
   checks.again = async () => {
     await open(); await focus(DRUMS); await sleep(1200); const beat = await beatAlone();
     await record(DRUMS, 7); const was = await js('JSON.stringify(__ll.current.loop.parts[2].notes.map((n) => n.pad))');
     await tap(await button()); await sleep(500); for (let k = 0; k < 5; k++) { await tap(await at(DRUMS, 2.42, 1.62, 0.95)); await sleep(850); } await until('!__ll.current.loop.rec');
     const is = await js('JSON.stringify(__ll.current.loop.parts[2].notes.map((n) => n.pad))'), h = await heard(DRUMS, beat);
-    return [is !== was && new Set(JSON.parse(is)).size === 1 && clear(h), `pads ${was} became ${is}; ${say(h)}`];
+    // four hits in two seconds are a loop as well: what she heard take over stays after the lap
+    await tap(await button()); await sleep(300); for (let k = 0; k < 4; k++) { await tap(await at(DRUMS, 0, 1.36, 0.78)); await sleep(430); }
+    const during = await js('__ll.current.loop.rec && __ll.current.loop.rec.kept'); await until('!__ll.current.loop.rec');
+    const short = await js('JSON.stringify(__ll.current.loop.parts[2].notes.map((n) => n.pad))'), h2 = await heard(DRUMS, beat);
+    return [is !== was && new Set(JSON.parse(is)).size === 1 && clear(h) && during && short === '[0,0,0,0]' && clear(h2), `pads ${was} became ${is}; ${say(h)}; then four hits: ${short}; ${say(h2)}`];
   };
   checks.hush = async () => {
     await open(); await focus(DRUMS); await sleep(1200); const beat = await beatAlone();
@@ -221,19 +227,47 @@ app.whenReady().then(async () => {
     }
     return [n > 12 && !lost && worst < 0.012, `${n} beats, ${lost} missing, worst ${(worst * 1000).toFixed(1)} ms off`];
   };
+  checks.fullshelf = async () => {
+    await open(); const ids = () => js(`import('/src/engine/store.js').then(({ store }) => store.songs('music').map((q) => q.id).join())`);
+    await js(`import('/src/engine/store.js').then(({ store }) => { for (let k = 1; k < 7; k++) store.addSong('music', { v: 1, b: 0, id: k, p: { 1: [[0, 60, 80, 0, 0, 0, 200]], 2: [[0, 'kick', 80, 4, 0, 0, 0]] } }); })`);
+    const was = await ids(); await tap(await button()); await sleep(300); await note(GUITAR, 0); await sleep(500);
+    await js(`__ll.router.go('home'); 1`); await until(`__ll.current.constructor.name !== 'MusicLesson' && !__ll.switching`); const is = await ids();
+    return [was === '1,2,3,4,5,6' && is === was, `songs ${was} before, ${is} after`];
+  };
+  checks.photo = async () => {
+    await open(); await record(DRUMS); await record(GUITAR); await sleep(800); await tap(await js('(() => { const p = __mc.project(__ll.current.star.position); return { x: p.x, y: p.y }; })()')); await sleep(2500);
+    const go = () => js('Math.max(...__ll.current.friends.map((f) => f.userData.go || 0))'), show = await go();
+    await until(`__ll.current.phase === 'gone'`, 40000); await sleep(1000); const after = await go();
+    return [show > 0.9 && after < 0.05, `dancing ${show.toFixed(2)} during the song, ${after.toFixed(2)} one second after it stopped`];
+  };
   checks.swaps = async () => {
-    await open(2); let worst = 9, bad = [];
-    for (const i of [1, 2, 3, 1, 3, 2, 1, 0, 2, 0, 3, 0]) {
-      const was = await js('__ll.current.front');
-      // step the glide itself, so a slow computer can't miss the moment they are closest
-      const k = await js(`(() => { const c = __ll.current, f = c.friends, half = (o) => o.userData.big.x * 0.5 * o.scale.x; c.focus(${i}); let m = 9; for (let k = 0; k < 400 && c.moves.length; k++) { c.stepMoves(0.005); const a = f[${i}], b = f[${was}]; for (const o of f) for (const q of f) if (o !== q && (o === a || o === b)) m = Math.min(m, Math.hypot(o.position.x - q.position.x, o.position.z - q.position.z) / (half(o) + half(q))); } return m; })()`);
-      if (k < 1) bad.push(`${NAME[was]}-${NAME[i]}`); worst = Math.min(worst, k); await sleep(80);
+    // Friends and Pip: 36 short rays inside each body must not meet an instrument's surface, nor another body. Instruments:
+    // points spread over their surfaces must not come within a finger's width of another's. The game's own movement is
+    // stepped, so a slow computer can't miss a moment.
+    const LOOK = `(() => { const c = __ll.current, T = __mc.T, R = new T.Raycaster(), o = new T.Vector3(), d = new T.Vector3(), bx = new T.Box3(), v = new T.Vector3();
+      const solid = (g) => { const l = []; g.traverse((m) => { if (m.isMesh && m.visible && !m.isInstancedMesh && !m.userData.outline && m.material.side !== T.BackSide) l.push(m); }); return l; };
+      const inst = c.inst.map((q, i) => ({ n: ['guitar', 'piano', 'drums', 'xylophone'][i], g: q.g, l: solid(q.g) }));
+      c.root.updateMatrixWorld(true);
+      for (const q of inst) { const inv = q.g.matrixWorld.clone().invert(), a = new T.Vector3(), b = new T.Vector3(), e = new T.Vector3(), out = [], box = new T.Box3(); for (const m of q.l) { const p = m.geometry.attributes.position, ix = m.geometry.index; if (!ix) continue; const M = inv.clone().multiply(m.matrixWorld);
+          for (let k = 0; k < ix.count; k += 3) { a.fromBufferAttribute(p, ix.getX(k)).applyMatrix4(M); b.fromBufferAttribute(p, ix.getX(k + 1)).applyMatrix4(M); e.fromBufferAttribute(p, ix.getX(k + 2)).applyMatrix4(M); const n = 1 + Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(e), e.distanceTo(a)) / 0.2); for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const w = [i / n, j / n]; v.copy(a).multiplyScalar(1 - w[0] - w[1]).addScaledVector(b, w[0]).addScaledVector(e, w[1]); out.push(v.x, v.y, v.z); box.expandByPoint(v); } } } q.p = out; q.box = box; }
+      const who = c.friends.map((f, i) => ({ n: 'friend of the ' + inst[i].n, f })); for (const p of c.beatPals.length ? c.beatPals : [c.pip]) who.push({ n: 'pal ' + (who.length - 3), f: p });
+      for (const q of who) { q.f.updateWorldMatrix(true, true); bx.setFromObject(q.f); q.h = (bx.max.y - bx.min.y) / q.f.scale.x; }
+      return __mc.look = () => { const bad = {}; c.root.updateMatrixWorld(true); const boxes = inst.map((q) => q.box.clone().applyMatrix4(q.g.matrixWorld));
+        for (const q of who) { const s = q.f.scale.x, h = q.h * s, r = h * 0.2, p = q.f.position; for (let i = 0; i < 4; i++) { bx.set(v.set(p.x - r, p.y, p.z - r), o.set(p.x + r, p.y + h, p.z + r)); if (!bx.intersectsBox(boxes[i])) continue; let k = 0; for (const y of [0.2, 0.35, 0.5]) for (let a = 0; a < 12; a++) { o.set(p.x, p.y + h * y, p.z); d.set(Math.cos((a * Math.PI) / 6), 0, Math.sin((a * Math.PI) / 6)); R.set(o, d); R.far = r; if (R.intersectObjects(inst[i].l, false).length) k++; } if (k) bad[q.n + ' in the ' + inst[i].n] = k; }
+          for (const z of who) { if (z === q) break; const u = z.f.position, t = z.f.scale.x; if (Math.abs(p.y - u.y) < 0.8 * Math.min(h, z.h * t) && Math.hypot(p.x - u.x, p.z - u.z) < 0.2 * (h + z.h * t)) bad[q.n + ' in ' + z.n] = 1; } }
+        for (let i = 1; i < 4; i++) for (let j = 0; j < i; j++) { if (!boxes[i].intersectsBox(boxes[j])) continue; const cells = new Set(), key = () => Math.round(v.x / 0.1) + ',' + Math.round(v.y / 0.1) + ',' + Math.round(v.z / 0.1), over = boxes[i].clone().intersect(boxes[j]).expandByScalar(0.1);
+          for (let k = 0; k < inst[i].p.length; k += 3) { v.fromArray(inst[i].p, k).applyMatrix4(inst[i].g.matrixWorld); if (over.containsPoint(v)) cells.add(key()); } let n = 0; for (let k = 0; k < inst[j].p.length; k += 3) { v.fromArray(inst[j].p, k).applyMatrix4(inst[j].g.matrixWorld); if (over.containsPoint(v) && cells.has(key())) n++; } if (n) bad[inst[i].n + ' in the ' + inst[j].n] = n; }
+        return bad; }; })(); 1`;
+    const run = (i, steps) => js(`(() => { const c = __ll.current, all = {}; c.focus(${i}); let k = 0; for (; k < ${steps} && c.moves.length; k++) { c.stepMoves(1 / 60); const b = __mc.look(); for (const n in b) all[n] = Math.max(all[n] || 0, b[n]); } return { all, k }; })()`);
+    let ok = true; const out = [];
+    for (const [level, w, h] of [[1, 1366, 768], [2, 1024, 768], [2, 1366, 768]]) {
+      win.setContentSize(w, h); await open(level); await js(LOOK); const bad = [], quick = {}; let n = 0, long = 0;
+      for (const i of [1, 2, 3, 1, 3, 2, 1, 0, 2, 0, 3, 0, 1, 3, 0, 2, 3, 0]) { const was = await js('__ll.current.front'), r = await run(i, 400); n++; long = Math.max(long, r.k / 60); if (Object.keys(r.all).length) bad.push(`${NAME[was]} to ${NAME[i]}: ${JSON.stringify(r.all)}`); }
+      for (let q = 0; q < 40; q++) { const r = await run(((await js('__ll.current.front')) + 1 + (q * 7) % 3) % 4, 6 + (q * 37) % 60); for (const k in r.all) quick[k] = Math.max(quick[k] || 0, r.all[k]); }
+      if (bad.length || Object.keys(quick).length) ok = false;
+      out.push(`L${level + 1} ${w}x${h}: ${n - bad.length} of ${n} swaps clear, longest ${long.toFixed(1)} s${bad.length ? ' (' + bad.join('; ') + ')' : ''}, 40 changes of mind ${Object.keys(quick).length ? JSON.stringify(quick) : 'clear'}`);
     }
-    // and when she changes her mind again and again, half way through
-    let quick = 9;
-    for (let n = 0; n < 60; n++) quick = Math.min(quick, await js(`(() => { const c = __ll.current, f = c.friends, half = (o) => o.userData.big.x * 0.5 * o.scale.x; c.focus((c.front + 1 + ${(n * 7) % 3}) % 4); let m = 9; for (let k = 0; k < ${20 + (n * 37) % 170} && c.moves.length; k++) { c.stepMoves(0.005); for (let a = 0; a < 4; a++) for (let b = 0; b < a; b++) m = Math.min(m, Math.hypot(f[a].position.x - f[b].position.x, f[a].position.z - f[b].position.z) / (half(f[a]) + half(f[b]))); } return m; })()`));
-    if (quick < 0.8) bad.push(`quick swaps ${quick.toFixed(2)}`);
-    return [!bad.length, `closest ${worst.toFixed(2)}, changing her mind ${quick.toFixed(2)} (1 = touching)${bad.length ? '; through each other: ' + bad.join(' ') : ''}`];
+    return [ok, out.join('\n      ')];
   };
   checks.strings = async () => {
     await open(); const out = []; let ok = true;
