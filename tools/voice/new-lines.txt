@@ -1897,12 +1897,12 @@ Zig, zag, zig!
 Go round and over!
 Over two hills!
 Round, then round!
-Down, up, down!
+Go down, up, down!
 Go round the loop!
 Loop under!
 Two big loops!
 Round and round!
-Start in the middle!
+Start in the middle, Pip!
 Make a big eight!
 Who made these footprints?
 Pull the leaves!
@@ -1931,3 +1931,4 @@ Put it in the bucket!
 Try another place!
 Stroke the dinosaur!
 Rub the bones!
+Goodnight, everyone!

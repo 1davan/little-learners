@@ -55,7 +55,7 @@ export const LEVELS = [
     { say: 'Go up and down!', who: 'longneck', pts: arch(-4.4, 2.4, 0, 1.45, 3), bush: [1, 0] },
     { say: 'Over two hills!', who: 'duck', pts: curve([[-5.1, -2.1], [-4.5, -0.6], [-3.5, 0.2], [-2.5, -0.6], [-2.0, -1.9], [-1.5, -0.6], [-0.5, 0.2], [0.5, -0.6], [1.0, -1.9]]), among: ['bear'], at: 0 },
     { say: 'Go round and over!', who: 'bunny', pts: fn(60, (t) => [-1.1 - 3.0 * Math.cos(t * Math.PI), -1.6 + 3.1 * Math.sin(t * Math.PI)]), bush: [1, 0] },
-    { say: 'Down, up, down!', who: 'trike', pts: corners([[-5.1, 0.5], [-4.0, -2.2], [-2.7, 0.5], [-1.4, -2.2], [-0.2, 0.5], [1.1, -2.0]]), among: ['duck'], at: 1 },
+    { say: 'Go down, up, down!', who: 'trike', pts: corners([[-5.1, 0.5], [-4.0, -2.2], [-2.7, 0.5], [-1.4, -2.2], [-0.2, 0.5], [1.1, -2.0]]), among: ['duck'], at: 1 },
     { say: 'Round, then round!', who: 'dinobaby', pts: curve([[3.0, 1.5], [1.9, 2.2], [0.4, 2.0], [-0.1, 1.0], [0.9, 0.2], [2.1, -0.3], [2.6, -1.3], [1.7, -2.2], [0.2, -2.2], [-1.2, -1.9]]), bush: [-1, 0] },
   ],
   [
@@ -64,7 +64,7 @@ export const LEVELS = [
     { say: 'Round and round!', who: 'longneck', pts: spiral(-2.7, 0.2, 0.5, 2.2, 1.5, 1.0), round: [-2.7, 0, 3.1], among: ['duck', 'trike'], at: 2 },
     { say: 'Two big loops!', who: 'bear', pts: loops(-4.6, -1.6, 2, 1.8, 3.1, 2.75, { lead: 0.8, tail: 0.6 }), bush: [1, 0] },
     { say: 'Make a big eight!', who: 'trike', pts: curve([[-5.1, -2.1], [-3.9, -2.2], [-2.3, -2.25], [-1.2, -1.9], [-0.85, -1.15], [-1.3, -0.4], [-2.3, 0.15], [-3.25, 0.7], [-3.55, 1.4], [-3.15, 2.05], [-2.3, 2.3], [-1.45, 2.05], [-1.05, 1.4], [-1.35, 0.7], [-2.3, 0.15], [-3.3, -0.4], [-3.75, -1.15], [-3.4, -1.9], [-2.3, -2.25], [-0.9, -2.2], [1.0, -2.1]]), among: ['rex', 'bear'], at: 0 },
-    { say: 'Start in the middle!', who: 'dinobaby', pts: spiral(-1.5, 0.3, 0.45, 2.75, 2, 2.2), round: [-1.5, 0.1, 3.8], bush: [1, 0] },
+    { say: 'Start in the middle, Pip!', who: 'dinobaby', pts: spiral(-1.5, 0.3, 0.45, 2.75, 2, 2.2), round: [-1.5, 0.1, 3.8], bush: [1, 0] },
   ],
 ];
 
