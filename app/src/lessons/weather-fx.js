@@ -23,8 +23,8 @@ function beads() {
 export class Rain {
   constructor(root, top, n = 260) {
     this.top = top; this.n = n;
-    const pts = []; for (let i = 0; i <= 9; i++) { const a = (i / 9) * Math.PI; pts.push(new T.Vector2(Math.max(0, Math.sin(a) * Math.sin(a / 2) ** 1.0) * 0.082, -0.13 + (1 - Math.cos(Math.PI - a)) * 0.22)); }
-    const g = new T.LatheGeometry(pts.reverse(), 7);
+    const pts = []; for (let i = 0; i <= 7; i++) { const a = (i / 7) * Math.PI; pts.push(new T.Vector2(Math.max(0, Math.sin(a) * Math.sin(a / 2) ** 1.0) * 0.082, -0.13 + (1 - Math.cos(Math.PI - a)) * 0.22)); }
+    const g = new T.LatheGeometry(pts.reverse(), 6);
     this.im = pool(paintGeo(g, (x, y) => { const k = Math.max(0, Math.min(1, (y + 0.1) / 0.3)); return new T.Color(0x86c6f6).lerp(new T.Color(0xd4eeff), k).getHex(); }), new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide }), n);
     this.d = Array.from({ length: n }, () => ({ on: false, x: 0, y: 0, z: 0, v: 0, k: 1, age: 0 }));
     // the burst: a crown of round beads jumping up and out, over a thin ring on the ground
@@ -48,29 +48,28 @@ export class Rain {
   }
   update(dt, land) {
     const wind = U.uWind.value, slant = wind * 2.6;
-    let live = 0; // (idle pools are not drawn at all)
+    let live = 0; // (only the drops in the air are drawn)
     _e.set(0, 0, Math.atan2(slant, 9)); _q.setFromEuler(_e);
     for (let i = 0; i < this.n; i++) {
       const d = this.d[i];
       if (!d.on) continue;
       d.age += dt; d.x += slant * dt; d.y -= d.v * dt;
       const floor = this.top(d.x, d.z);
-      live++;
-      if (d.y <= floor) { d.on = false; this.im.setMatrixAt(i, ZERO); this.splash(d.x, floor + 0.01, d.z, d.k); if (land) land(d.x, d.z); continue; }
+      if (d.y <= floor) { d.on = false; this.splash(d.x, floor + 0.01, d.z, d.k); if (land) land(d.x, d.z); continue; }
       const k = d.k * Math.min(1, d.age * 9);
-      this.im.setMatrixAt(i, _m.compose(_p.set(d.x, d.y, d.z), _q, _s.set(k, k, k)));
+      this.im.setMatrixAt(live++, _m.compose(_p.set(d.x, d.y, d.z), _q, _s.set(k, k, k)));
     }
-    this.im.visible = live > 0; if (live) this.im.instanceMatrix.needsUpdate = true;
+    this.im.count = live; this.im.visible = live > 0; if (live) this.im.instanceMatrix.needsUpdate = true;
     _q.identity(); live = 0;
     for (let i = 0; i < this.sn; i++) {
       const s = this.sp[i];
       if (s.t >= 1) continue;
-      live++; s.t = Math.min(1, s.t + dt / 0.26);
-      if (s.t >= 1) { this.sm.setMatrixAt(i, ZERO); continue; }
+      s.t = Math.min(1, s.t + dt / 0.26);
+      if (s.t >= 1) continue;
       const up = Math.sin(s.t * Math.PI), wide = 0.5 + s.t * 0.9;
-      this.sm.setMatrixAt(i, _m.compose(_p.set(s.x, s.y, s.z), _q, _s.set(wide * s.k, up * s.k, wide * s.k)));
+      this.sm.setMatrixAt(live++, _m.compose(_p.set(s.x, s.y, s.z), _q, _s.set(wide * s.k, up * s.k, wide * s.k)));
     }
-    this.sm.visible = live > 0; if (live) this.sm.instanceMatrix.needsUpdate = true;
+    this.sm.count = live; this.sm.visible = live > 0; if (live) this.sm.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -108,15 +107,15 @@ export class Snow {
     for (let i = 0; i < this.n; i++) {
       const d = this.d[i];
       if (!d.on) continue;
-      live++; d.age += dt; d.ph += dt * 2.2; d.r += d.w * dt;
+      d.age += dt; d.ph += dt * 2.2; d.r += d.w * dt;
       d.x += (Math.sin(d.ph) * 0.55 + wind * 3.4) * dt; d.y -= d.v * dt;
       const floor = this.top(d.x, d.z);
-      if (d.y <= floor) { d.on = false; this.im.setMatrixAt(i, ZERO); land(d.x, d.z); continue; }
+      if (d.y <= floor) { d.on = false; land(d.x, d.z); continue; }
       const k = d.k * Math.min(1, d.age * 7);
       _q.setFromEuler(_e.set(Math.sin(d.ph * 0.7) * 0.5, Math.cos(d.ph * 0.5) * 0.6, d.r));
-      this.im.setMatrixAt(i, _m.compose(_p.set(d.x, d.y, d.z), _q, _s.set(k, k, k)));
+      this.im.setMatrixAt(live++, _m.compose(_p.set(d.x, d.y, d.z), _q, _s.set(k, k, k)));
     }
-    this.im.visible = live > 0; if (live) this.im.instanceMatrix.needsUpdate = true;
+    this.im.count = live; this.im.visible = live > 0; if (live) this.im.instanceMatrix.needsUpdate = true;
   }
 }
 

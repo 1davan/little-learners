@@ -18,6 +18,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const ZPLANE = { cloud: 1.3, snow: 1.3, wind: 1.3, sun: -6.5 };
 const SIZE = { cloud: 1.22, snow: 1.2, wind: 1.05, sun: 1.5 };
 const HALF = { cloud: [2.05, 1.0], snow: [1.6, 1.15], wind: [1.95, 0.95], sun: [1.45, 1.45] }; // the solid part, unscaled
+export const EXT = { cloud: [2.12, -1.29, 1.24], snow: [1.6, -1.35, 1.76], wind: [2.21, -1.21, 1.29], sun: [1.8, -1.56, 1.57] }; // how far it really reaches: sideways, down, up (hat, curl and all), unscaled
 
 const GENTLE = 0.6, REST = 0.26;
 
@@ -61,9 +62,13 @@ export class Friend {
     this.sm = new T.Vector2(); this.smV = new T.Vector2(); this.fv = new T.Vector2();
     this.size = SIZE[kind]; this.k = 1; this.kv = 0; this.kWant = 1; this.pk = 0; this.sq = 0; this.sqV = 0; this.tilt = 0;
     this.flow = 0; this.work = 0; this.held = 0; this.slip = 0; this.power = 1; this.dir = 1; this.turn = 0; this.reach = 0;
-    this.on = false; this.stay = false; this.said = ''; this.bounds = { x0: -5, x1: 5, y0: 2.5, y1: 6 };
+    this.on = false; this.stay = false; this.said = ''; this.bounds = { l: -7, r: 7, x0: -5, x1: 5, y0: 2.5, y1: 6 };
     g.visible = false;
   }
+  // how far it reaches to one side (the wind's curl trails behind it, so its front is short)
+  side(d) { const s = this.size * this.k; if (this.kind !== 'wind') return EXT[this.kind][0] * s; return Math.max(1.12, 2.21 * Math.cos(this.turn) * d) * s; }
+  // keep all of it between the edges of its sky
+  hem() { const B = this.bounds, a = B.l + this.side(-1), b = B.r - this.side(1); this.pos.x = clamp(this.pos.x, a, Math.max(a, b)); this.pos.y = clamp(this.pos.y, B.y0, B.y1); }
   get half() { const h = HALF[this.kind], s = this.size * this.k; return [h[0] * s, h[1] * s]; }
   // appear at `from` and drift to its place; it can be grabbed on the way
   enter(home, from, k = 1) { this.on = true; this.g.visible = true; this.home.copy(home); if (from) this.pos.copy(from); this.kWant = k; if (from) this.k = k * 0.8; this.vel.set(0, 0); this.gone = false; this.bye = null; this.settled = false; this.stay = false; this.power = 1; this.flow = 0; this.work = 0; this.mood('happy'); }
@@ -99,7 +104,7 @@ export class Friend {
   }
   // put the body where the finger says, now (called from the pointer event and again each frame)
   touch() {
-    const f = this.fing, B = this.bounds, [a, b] = this.half;
+    const f = this.fing, [a, b] = this.half;
     if (this.kind === 'cloud') {
       // the finger moves over the puff; at the rim it takes the cloud along
       const ox = this.pos.x - f.x, oy = this.pos.y - f.y, q = Math.hypot(ox / (a * 0.62), oy / (b * 0.55)), lim = Math.max(1, this.reach);
@@ -110,7 +115,7 @@ export class Friend {
       this.pos.set(f.x + this.off.x * s, f.y + this.off.y * s);
       this.u.uP.value.set(clamp((-this.off.x * s) / (this.size * this.k), -1.4, 1.4), clamp((-this.off.y * s) / (this.size * this.k), -0.8, 0.8), 0.7);
     }
-    this.pos.x = clamp(this.pos.x, B.x0, B.x1); this.pos.y = clamp(this.pos.y, B.y0, B.y1);
+    this.hem();
   }
 
   update(dt, t) {
@@ -128,7 +133,7 @@ export class Friend {
       const bob = this.gone ? 0 : Math.sin(t * 1.25 + this.z + this.kind.length) * 0.07, w = this.gone ? 2.6 : this.kind === 'sun' && this.stay ? 7 : 3.6;
       const ax = (this.home.x - this.pos.x) * w * w - this.vel.x * 2 * w * 0.86, ay = (this.home.y + bob - this.pos.y) * w * w - this.vel.y * 2 * w * 0.86;
       this.vel.x += ax * dt; this.vel.y += ay * dt; this.pos.x += this.vel.x * dt; this.pos.y += this.vel.y * dt;
-      if (!this.gone && this.settled) { if (this.pos.x < B.x0 || this.pos.x > B.x1) { this.pos.x = clamp(this.pos.x, B.x0, B.x1); this.vel.x = 0; } if (this.pos.y > B.y1) { this.pos.y = B.y1; this.vel.y = 0; } } else this.settled = !this.gone && this.pos.x > B.x0 && this.pos.x < B.x1 && this.pos.y < B.y1;
+      if (!this.gone && this.settled) { if (this.pos.x < B.x0 || this.pos.x > B.x1) { this.pos.x = clamp(this.pos.x, B.x0, B.x1); this.vel.x = 0; } if (this.pos.y > B.y1) { this.pos.y = B.y1; this.vel.y = 0; } } else this.settled = !this.gone && this.pos.x > B.x0 && this.pos.x < B.x1 && this.pos.y < B.y1 + 0.1;
       if (this.gone && Math.hypot(this.home.x - this.pos.x, this.home.y - this.pos.y) < 0.25) { this.g.visible = false; this.flow = 0; return; }
     }
     const vx = (this.pos.x - this.last.x) / Math.max(dt, 0.004), vy = (this.pos.y - this.last.y) / Math.max(dt, 0.004);
@@ -155,10 +160,10 @@ export class Friend {
     const lean = this.kind === 'cloud' ? 0.006 : this.kind === 'sun' ? 0 : 0.016;
     this.tilt += (clamp(-this.fv.x * lean, -0.3, 0.3) - this.tilt) * Math.min(1, dt * 10);
     this.g.rotation.z = this.tilt;
-    this.g.position.set(this.pos.x, this.pos.y, this.z);
+    this.g.position.set(this.pos.x, this.pos.y, this.z - (this.back || 0));
     if (this.kind === 'wind') { // the curl streams out behind it
       this.turn += ((this.dir > 0 ? Math.PI : 0) - this.turn) * Math.min(1, dt * 6);
-      this.m.userData.bones.swirl.rotation.y = this.turn;
+      this.m.userData.bones.swirl.rotation.y = this.turn; if (this.held) this.hem();
       this.m.userData.bones.swirl.rotation.z = Math.sin(t * 2.4) * 0.04 * (1 + this.flow * 2);
     }
     if (this.kind === 'sun') {

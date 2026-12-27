@@ -7,9 +7,25 @@ import { setFace } from '../engine/faces.js';
 import { U, cover, wmat, part, whole, hill, BEDS, SLIDE } from './weather-mat.js';
 import { Rain, Snow, Trail, Gusts, Leaves, Rope } from './weather-fx.js';
 
+// the house has a short chimney: a tall one reaches the clouds and looks like the pole they stand on
+let roofG = null;
+function shortChimney(h) {
+  h.userData.parts.roof.traverse((o) => {
+    if (!o.isMesh) return;
+    if (!roofG) { roofG = o.geometry.clone(); const P = roofG.attributes.position; for (let i = 0; i < P.count; i++) if (P.getX(i) > 0.5 && P.getY(i) > 3.45) P.setY(i, P.getY(i) - 0.62); roofG.computeBoundingSphere(); }
+    o.geometry = roofG;
+  });
+}
+// the kite, hung from the middle of its sail, its tail free to swing: { g, tail }
+export function makeKite() {
+  const g = new T.Group(), tail = new T.Group(), body = whole('prop_word_kite', { skin: { ink: 0.02 }, spars: { ink: 0.014 } }, { thick: 0, snow: 0 }), t = whole('prop_word_kite', { tail: { ink: 0.012 }, bows: { ink: 0.014 } }, { thick: 0, snow: 0 });
+  body.position.y = -2.15; tail.position.y = -0.9; t.position.y = -1.25; tail.add(t); g.add(body, tail); return { g, tail };
+}
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const V = (x, y, z) => new T.Vector3(x, y, z);
+export const KITE_K = 0.6, KITE_UP = -0.3; // the kite she chooses: its size, and how far it leans back in her hand
 
 // looks per level: the season of the hill (the sky belongs to the weather)
 const LOOKS = [
@@ -117,6 +133,7 @@ void main() {
       for (const b of Object.values(BEDS)) if (Math.hypot((x - b.x) / b.rx, (z - b.z) / b.rz) < 1.18) ok = false;
       if (Math.abs(x + 3.4) < 0.9 && z > -2 && z < 1.2) ok = false;
       if (Math.hypot(x + 2.6, z - 1.5) < 0.5) ok = false;
+      if (this.L.level === 2 && x < 0.1 && x > -5 && z > 2.8 && z < 4.3) ok = false; // (her things lie here)
       if (!ok) { if (r() < 0.02) i++; continue; }
       const s = 0.75 + r() * 0.6; im.setMatrixAt(i, M.compose(V(x, hill(x, z) - 0.02, z), q.setFromEuler(e.set(0, (r() - 0.5) * 0.9, 0)), V(s, s, s))); i++;
     }
@@ -125,7 +142,7 @@ void main() {
 
   // ---------- house, washing, tree ----------
   buildings(look) {
-    const h = this.house = whole('prop_house', { skin: {}, roof: { thick: 0.16 }, trim: {}, glass: { thick: 0, snow: 0 }, flowers: {} }, { ink: 0.022, thick: 0.07 });
+    const h = this.house = whole('prop_house', { skin: {}, roof: { thick: 0.16 }, trim: {}, glass: { thick: 0, snow: 0 }, flowers: {} }, { ink: 0.022, thick: 0.07 }); shortChimney(h);
     const hb = BEDS.house; h.scale.setScalar(0.82); h.position.set(hb.x, hb.y - 0.02, hb.z); h.rotation.y = 0.16; this.root.add(h);
     const tr = this.tree = new T.Group();
     tr.add(part('prop_scene_tree', 'prop_scene_tree', { sway: 'plant', amp: 0.012, ink: 0.025 }), part('prop_scene_tree', 'leaves', { tint: look.tree, sway: 'plant', amp: 0.02, thick: 0.15, ink: 0.03 }));
@@ -226,11 +243,10 @@ void main() {
 
   // ---------- kite and rainbow ----------
   kites() {
-    const k = this.kite = new T.Group(), body = whole('prop_word_kite', { skin: { ink: 0.02 }, spars: { ink: 0.014 } }, { thick: 0, snow: 0 }), tail = whole('prop_word_kite', { tail: { ink: 0.012 }, bows: { ink: 0.014 } }, { thick: 0, snow: 0 });
-    // the model stands on its tail: hang everything from the middle of the sail
-    body.position.y = -2.15; this.kTail = new T.Group(); this.kTail.position.y = -0.9; tail.position.y = -1.25; this.kTail.add(tail); k.add(body, this.kTail); k.scale.setScalar(0.86); this.root.add(k);
-    // kFly: the clear patch of sky it flies in (set each round)
-    this.kRest = V(2.95, hill(2.95, 0.1) + 0.42, 0.1); this.kX = this.kFly = 3.0; this.kUp = 0; this.kUpV = 0; this.kHold = 0; this.kP = this.kRest.clone(); this.kV = V(0, 0, 0); this.kDir = 1;
+    const { g: k, tail } = makeKite(); this.kite = k; this.kTail = tail; k.scale.setScalar(0.86); this.root.add(k); this.kNew = 0;
+    // kFly, kTop: its own patch of sky, kept clear of the weather friends (set each round by the lesson)
+    const rx = this.L.level === 2 ? 5.75 : 2.95, rz = this.L.level === 2 ? -0.5 : 0.1; this.kRest = V(rx, hill(rx, rz) + 0.42, rz); // (Level 3: it lies by the tree, well away from the things to choose from)
+    this.kTop = 3.7; this.kX = this.kFly = 3.0; this.kUp = 0; this.kUpV = 0; this.kHold = 0; this.kP = this.kRest.clone(); this.kV = V(0, 0, 0); this.kDir = 1;
     this.string = new Rope(this.root, 0.013, 0xfffaf0, 20); this.string.m.visible = false; this.holder = null; this._h = V(0, 0, 0); this._k = V(0, 0, 0);
     this.kite.position.copy(this.kRest);
   }
@@ -261,7 +277,7 @@ void main() {
   mean(k) { return cover.mean(k); }
   // the sun is up: things dry and snow melts, faster the higher it is
   shine(h, dt) {
-    const k = Math.max(0, h - 0.36) / 0.64; // (resting low, it warms nothing)
+    dt *= this.dryK ?? 1; const k = Math.max(0, h - 0.36) / 0.64; // (resting low, it warms nothing)
     if (k <= 0) return;
     for (const p of this.pools) p.want = Math.max(p.name === 'pond' && !this.pondDries ? 0.45 : 0, p.want - dt * k * 0.32);
     const S = cover.snow, W = cover.wet; for (let i = 0; i < S.length; i++) { S[i] = Math.max(0, S[i] - dt * k * 0.36 * (0.8 + 0.4 * Math.sin(i * 1.3) ** 2)); W[i] = Math.max(0, W[i] - dt * k * 0.45); }
@@ -301,11 +317,13 @@ void main() {
     const u = this.kUp, e = smooth(0, 1, u), S = this.kSky || (this.kSky = V(0, 0, 0)), b = this.kBase || this.kRest;
     if (this.kHome && this.kBase) { this.kBase.lerp(this.kRest, Math.min(1, dt * 1.5)); } // (it came from the row of things; from now on it lives by the tree)
     this.kX += (this.kFly - this.kX) * Math.min(1, dt * 1.6);
-    S.set(this.kX + this.kDir * 0.45 + Math.sin(t * 0.9) * 0.22 * u, (this.kTop || 3.7) + Math.sin(t * 1.35) * 0.16 * u, -0.9);
+    this.kY = (this.kY ?? this.kTop) + (this.kTop - (this.kY ?? this.kTop)) * Math.min(1, dt * 1.6);
+    S.set(this.kX + this.kDir * 0.24 + Math.sin(t * 0.9) * 0.18 * u, this.kY + Math.sin(t * 1.35) * 0.13 * u, -0.9);
     const p = this.kite.position; p.lerpVectors(b, S, e); p.y += Math.sin(e * Math.PI) * 0.35;
     // lying back against the grass at rest, face to the wind when up
     const w = U.uWind.value; this.kite.rotation.set(lerp(-1.18, -0.10, e), 0, lerp(0.10, -this.kDir * 0.30 + Math.sin(t * 2.2) * 0.07 * (1 + this.flut) - w * 0.16, e));
-    this.kTail.rotation.z += (lerp(0.06, this.kDir * 0.35 + w * 0.55 + Math.sin(t * 3.1) * 0.18, e) - this.kTail.rotation.z) * Math.min(1, dt * 5); this.kTail.rotation.x = lerp(0.30, 0, e);
+    this.kTail.rotation.z += (lerp(0.06, this.kDir * 0.35 + w * 0.55 + Math.sin(t * 3.1) * 0.18, e) - this.kTail.rotation.z) * Math.min(1, dt * 5); this.kTail.rotation.x = lerp(this.L.level === 2 ? 0.10 : 0.30, 0, e);
+    if (this.kNew > 0) { this.kNew = Math.max(0, this.kNew - dt / 0.45); const n = this.kNew * this.kNew * (3 - 2 * this.kNew); this.kite.scale.setScalar(lerp(0.86, KITE_K, n)); this.kite.rotation.x = lerp(this.kite.rotation.x, KITE_UP, n); this.kite.rotation.z *= 1 - n; } // straight out of her hand
   }
   weatherSky(dt) {
     const M = this.mix, h = this.heat, W = { rain: Math.min(1, this.rain * 1.3), snow: Math.min(1, this.snowing * 1.3 + this.mean('snow') * 0.35), wind: Math.min(1, Math.abs(this.wind) * 0.9), low: this.sunOut ? (1 - smooth(0.12, 0.62, h)) * (this.calm ?? 1) * (1 - 0.9 * Math.min(1, this.rain * 1.3)) * (1 - 0.7 * U.uMean.value) : 0, high: this.sunOut ? smooth(0.35, 0.95, h) : 0 };

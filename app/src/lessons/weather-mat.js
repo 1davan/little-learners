@@ -123,6 +123,8 @@ export const BEDS = {
   pond: { x: 4.05, z: 1.75, rx: 1.55, rz: 0.95, deep: 0.36 },
 };
 for (const b of Object.values(BEDS)) b.y = dome(b.x, b.z);
+// (Level 3 keeps its row of things on dry grass, so the small puddle lies on the other side there)
+export function layBeds(level) { const b = BEDS.puddle2; b.x = level === 2 ? 3.55 : -2.35; b.y = dome(b.x, b.z); }
 export function hill(x, z) {
   let h = dome(x, z) + 0.05 * Math.sin(x * 0.9 + 1) * Math.cos(z * 0.8);
   for (const b of Object.values(BEDS)) {

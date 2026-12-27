@@ -14,14 +14,14 @@ import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
 import { input } from '../engine/input.js';
 import { camera, setCamera, renderer, scene, project } from '../engine/stage.js';
-import { disposeTree } from '../engine/toon.js';
+import { disposeTree, mesh } from '../engine/toon.js';
 import { garmentProp } from '../engine/creature.js';
 import { fx } from '../engine/fx.js';
 import { sfx } from '../engine/audio.js';
-import { World } from './weather-world.js';
-import { Friend } from './weather-friends.js';
+import { World, makeKite, KITE_K, KITE_UP } from './weather-world.js';
+import { Friend, EXT } from './weather-friends.js';
 import { Pals, propModel, scarfProp } from './weather-pals.js';
-import { cover, hill } from './weather-mat.js';
+import { cover, hill, layBeds } from './weather-mat.js';
 import { wsound } from './weather-sound.js';
 
 const CAM = [0, 3.9, 12.6], LOOK = [0, 2.12, 0];
@@ -42,8 +42,9 @@ const L3 = [
   { sky: 'sun', need: 'sunhat', things: ['sunhat', 'scarf', 'boots'], ask: "It's hot! Help Monkey!", tell: 'Give Monkey the sun hat!', act: 'hot', then: 'sunny' },
   { sky: 'wind', need: 'kite', things: ['boots', 'scarf', 'kite'], ask: "It's windy! What can fly?", tell: 'Give Monkey the kite!', act: 'blown', then: 'kite' },
   { sky: 'cloud', need: 'boots', things: ['boots', 'sunhat', 'scarf'], ask: 'Puddle time! Find the boots!', tell: 'Give Monkey the boots!', act: 'wet', then: 'puddle' },
-  { sky: 'snow', need: 'scarf', things: ['umbrella', 'scarf', 'sunhat'], ask: "It's snowing! Help Monkey!", tell: 'Give Monkey the scarf!', act: 'cold', then: 'sledge' }, // (last: the sledge stops where the things stand)
+  { sky: 'snow', need: 'scarf', things: ['umbrella', 'scarf', 'sunhat'], ask: "It's snowing! Help Monkey!", tell: 'Give Monkey the scarf!', act: 'cold', then: 'sledge' },
 ];
+const ROW = { x: [-4.15, -2.5, -0.85], z: 3.6 }; // Level 3's three things: in front of the house, so Monkey's games stay clear of them
 const PACE = { cloud: 0.105, wind: 0.026 }; // how much of a round one second (or one unit of swipe) is worth
 const _d = new T.Vector3(), _w = new T.Vector2(), _w2 = new T.Vector2(), _p3 = new T.Vector3();
 
@@ -55,7 +56,7 @@ export default class WeatherLesson extends Lesson {
     this.frame();
     const resize = () => this.frame(); addEventListener('resize', resize); this.offs.push(() => removeEventListener('resize', resize));
     this.plan = [L1, L2, L3][this.level];
-    this.W = new World(this); this.P = new Pals(this, this.W);
+    layBeds(this.level); this.W = new World(this); this.P = new Pals(this, this.W);
     this.fr = {}; for (const k of KINDS) this.fr[k] = new Friend(k, this.root);
     this.list = Object.values(this.fr);
     if (this.level === 2) this.W.kite.visible = false; // there is one kite, and it is among the things to choose from
@@ -76,38 +77,45 @@ export default class WeatherLesson extends Lesson {
     const k = (z - camera.position.z) / _d.z; return out.set(camera.position.x + _d.x * k, camera.position.y + _d.y * k);
   }
   ndc(nx, ny, z, out = new T.Vector2()) { return this.onPlane(((nx + 1) / 2) * innerWidth, ((1 - ny) / 2) * innerHeight, z, out); }
-  // where each friend may go: all of it on screen, under the caption, above the grass
+  // how big each friend is with n of them out
+  kOf(kind, n) { return (n === 1 ? (kind === 'snow' ? 0.82 : 1) : n === 2 ? { snow: 0.78 }[kind] || 0.86 : 0.62) * Math.min(1, camera.aspect / 1.55); }
+  // where each friend may go: all of it on screen, under the caption, above the grass, and the wind never over the kite
   bounds() {
-    camera.updateMatrixWorld(); const small = Math.min(1, camera.aspect / 1.55); this.small = small;
+    camera.updateMatrixWorld(); const n = this.active.length, W = this.W, kz = -0.9;
+    // the kite has its own patch of sky: high on the right, or (with all four out) below their row
+    const p = n > 2 ? this.ndc(0.47, 0.10, kz) : this.ndc(Math.max(0.74, Math.min(0.80, 0.80 - (camera.aspect - 1.333) * 0.22)), 0.42, kz); W.kFly = p.x; W.kTop = p.y;
+    const kl = (p.x - 1.0) / this.ndc(1, 0.42, kz).x; // its left side, as a share of the screen
     for (const f of this.list) {
-      const h = [f.size * 1.75 * small * 0.98, f.size * (f.kind === 'sun' ? 1.5 : f.kind === 'snow' ? 1.0 : 0.9) * small], a = this.ndc(-1, 0.76, f.z), b = this.ndc(1, -0.1, f.z), br = this.ndc(1, 0.6, f.z), k = (f.kWant || 1) / small;
-      f.bounds.x0 = a.x + h[0] * k * 0.96; f.bounds.x1 = br.x - h[0] * k * 0.96; f.bounds.y1 = a.y - h[1] * k * (f.kind === 'snow' ? 1.35 : 1); f.bounds.y0 = f.kind === 'sun' ? this.ndc(0, -0.05, f.z).y : b.y + h[1] * k + 0.55;
+      const s = f.size * (f.kWant || 1), [side, dn, up] = EXT[f.kind], x = f.kind === 'wind' ? 1.12 : side, a = this.ndc(-1, 0.745, f.z), b = this.ndc(1, 0.745, f.z), B = f.bounds;
+      B.l = a.x + 0.06; B.r = f.kind === 'wind' && n <= 2 ? this.ndc(kl, 0.42, f.z).x : b.x - 0.06;
+      B.x0 = B.l + x * s; B.x1 = B.r - x * s; B.y1 = a.y - up * s - 0.08;
+      B.y0 = f.kind === 'sun' ? this.ndc(0, -0.05, f.z).y : f.kind === 'wind' && n > 2 ? this.ndc(0, 0.26, f.z).y - dn * s : this.ndc(0, -0.1, f.z).y - dn * s + 0.3;
     }
     this.sized = true;
   }
-  slot(kind, i, n, k) {
-    const f = this.fr[kind], v = new T.Vector2(); f.kWant = k;
+  slot(kind, i, n) {
+    const f = this.fr[kind], v = new T.Vector2();
     if (kind === 'sun') return this.ndc(n > 2 ? 0.70 : 0.20, n > 2 ? 0.40 : n > 1 ? 0.13 : 0.03, f.z, v);
-    return n === 1 ? this.ndc(-0.02, 0.36, f.z, v) : n === 2 ? this.ndc(i ? 0.42 : -0.42, 0.36, f.z, v) : this.ndc([-0.69, -0.20, 0.24][i], 0.42, f.z, v);
+    if (n === 1) this.ndc(kind === 'wind' ? -0.14 : -0.02, 0.36, f.z, v); else if (n === 2) { this.ndc(i ? 0.21 : -0.44, 0.36, f.z, v); if (!i) v.y = f.bounds.y1; } else this.ndc([-0.69, -0.20, 0.24][i], 0.42, f.z, v); // (of two, the left one goes up high: there is a house under it)
+    v.y = Math.min(v.y, f.bounds.y1); return v;
   }
   // who is in the sky this round; the others drift away. Anyone here can be grabbed from this moment.
   setFriends(r, first = false) {
-    const R = this.plan[r]; let who = R ? (this.level === 2 ? [R.sky] : R.want === 'all' ? ['cloud', 'wind', 'snow', 'sun'] : R.other ? [R.want, R.other] : [R.want]) : KINDS.slice(0, 3).concat('sun');
-    if (who.length === 2) { const swap = r % 2 === 1; if (swap) who.reverse(); if (who[0] === 'sun') who.reverse(); } // the sun always comes up on the right, where the hill is open
-    const n = who.length, k = (n === 1 ? 1 : n === 2 ? 0.86 : 0.62) * Math.min(1, camera.aspect / 1.55);
-    for (const f of this.list) f.kWant = k;
-    this.W.kFly = n === 2 ? 0.15 : 3.0; // between the two, or beside the one
-    this.bounds();
-    const going = this.list.find((f) => f.on && !who.includes(f.kind)), side = going && going.pos.x < 0 ? -1 : 1; // the new one comes from the other side
+    const R = this.plan[r], W = this.W; let who = R ? (this.level === 2 ? [R.sky] : R.want === 'all' ? ['cloud', 'wind', 'snow', 'sun'] : R.other ? [R.want, R.other] : [R.want]) : KINDS.slice(0, 3).concat('sun');
+    if (who.length === 2 && (who[0] === 'sun' || who[0] === 'wind')) who.reverse(); // the sun always comes up on the right, where the hill is open; the wind blows there, beside the kite
+    const n = who.length; this.active = who;
+    for (const f of this.list) f.kWant = this.kOf(f.kind, n);
+    this.bounds(); if (first) W.kX = W.kFly;
+    // the new one comes from the other side. (While the kite is up nobody crosses its sky: the wind goes straight up and away, the next one comes from the left.)
+    const flying = W.kite.visible && (W.kUp > 0.25 || this.P.act === 'kite'), going = this.list.find((f) => f.on && !who.includes(f.kind)), side = !flying && going && going.pos.x < 0 ? -1 : 1;
     for (const f of this.list) {
       const i = who.indexOf(f.kind);
-      if (i < 0) { if (f.on) f.leave(f.kind === 'sun' ? new T.Vector2(f.pos.x, f.bounds.y0 - 5) : this.ndc(f.pos.x < 0 ? -1.75 : 1.75, 0.6, f.z)); continue; }
-      const home = this.slot(f.kind, i, n, k); f.power = 1;
+      if (i < 0) { if (f.on) f.leave(f.kind === 'sun' ? new T.Vector2(f.pos.x, f.bounds.y0 - 5) : flying && f.kind === 'wind' ? new T.Vector2(f.pos.x, this.ndc(0, 2.1, f.z).y) : this.ndc(flying || f.pos.x < 0 ? -1.75 : 1.75, 0.6, f.z)); continue; }
+      const home = this.slot(f.kind, i, n), k = f.kWant; f.power = 1;
       if (f.on) { if (f.kind === 'sun') { f.stay = true; if (n <= 2 && this.level === 1 && R.want !== 'sun') f.home.copy(home); else f.home.set(home.x, Math.max(home.y, f.pos.y)); } else f.home.copy(home); f.work = 0; continue; }
       const from = f.kind === 'sun' ? new T.Vector2(home.x, home.y - (n > 2 ? 2.5 : 1.5)) : f.g.visible ? null : first ? new T.Vector2(home.x, home.y + 0.5) : this.ndc(n > 1 ? [-0.42, 0.42][i] ?? 0 : -side * 1.45, n > 1 ? 1.5 : 0.5, f.z);
       f.enter(home, from, k); if (first) f.k = k;
     }
-    this.active = who;
   }
 
   // ---------- her finger ----------
@@ -135,7 +143,7 @@ export default class WeatherLesson extends Lesson {
     if (this.nearQ < 1.45) this.take(P, px, py); // on it (or nearly): it answers now. Elsewhere it waits to see a drag or a tap.
   }
   take(P, px, py) {
-    P.held = true; for (const q of this.ptrs.values()) if (q !== P && q.f === P.f && q.held) q.held = false; // the newest finger wins
+    P.held = true; this.front = P.f; for (const q of this.ptrs.values()) if (q !== P && q.f === P.f && q.held) q.held = false; // the newest finger wins
     this.onPlane(px, py, P.f.z, _w); P.f.grab(_w.x, _w.y);
     if (P.f.kind === 'cloud') wsound.squeeze();
     if (P.f.kind === 'wind') { this.W.trail.cut(); this.W.trail.add(_w.x, _w.y); }
@@ -174,7 +182,7 @@ export default class WeatherLesson extends Lesson {
     if (!(r === 0)) this.setFriends(r);
     this.phase = 'play'; this.t0 = performance.now(); this.goPending = false; // the weather has been open all along: no Go! badge over the sky
     const kind = this.level === 2 ? 'thing' : R.want; this.shown = this.shown || new Set();
-    this.demoDone = this.shown.has(kind); this.shown.add(kind);
+    const both = R.other ? [kind, R.other] : [kind]; this.demoDone = both.every((k) => this.shown.has(k)); both.forEach((k) => this.shown.add(k)); this.demoDur = R.other ? 4.3 : 2.5;
     if (this.level === 0) {
       if (R.want === 'sun') { W.bowReady = true; } 
     } else if (this.level === 1) {
@@ -182,40 +190,49 @@ export default class WeatherLesson extends Lesson {
       if (R.want === 'snow') this.P.play('sledgewait');
       if (R.want === 'sun') { this.P.play('cold'); W.bowReady = false; }
       if (r === 4) { this.P.pondSad = true; }
-    } else this.setThings(R);
+    } else {
+      if (this.laid !== r) this.lay(r); // (usually they came out while Monkey was still playing)
+      this.P.play(R.act); if (R.sky === 'snow') this.P.off('shades'); if (this.fr[R.sky]) this.fr[R.sky].rose = false;
+    }
     this.cue();
+    if (this.pend) { const p = this.pend; this.pend = null; this.give(...p); } // she had already chosen
   }
   promptText() { const R = this.R; if (!R) return ''; if (this.level === 2) return this.errorlessOn || this.ladder >= 1 ? R.tell : R.ask; if (this.level === 1) return this.errorlessOn || this.ladder >= 1 ? MAKE[R.want] : R.ask; return ASK[R.want]; }
   target() { return this.level === 2 ? null : this.R.want === 'all' ? this.fr[['cloud', 'wind', 'sun', 'snow'].find((k) => !this.used.has(k)) || 'cloud'] : this.fr[this.R.want]; }
-  // the hand shows the gesture on the real thing. (With two to choose from it shows both, without telling.)
+  // the hand shows the gesture on the real thing. With two to choose from it shows both, left then right, without telling
+  // which; only when she is stuck does it go to the one that helps.
   showHint() {
     if (this.level === 2) { const c = this.item(this.R.need); if (c) fx.ghostPath([c.o.position.clone().setY(c.o.position.y + 0.6), this.P.m.position.clone().setY(this.P.m.position.y + 1.2)], { mode: 'drag' }); return; }
-    this.handOn(this.target());
+    const o = this.R.other && !this.ladder && this.fr[this.R.other]; if (!o) { this.handOn(this.target()); return; }
+    const [a, b] = [this.target(), o].sort((p, q) => p.home.x - q.home.x), r = this.round; this.handOn(a, 1.95);
+    this.wait(2.1).then(() => { if (this.demoing && !this.won && this.round === r) this.handOn(b, 1.95); });
   }
-  handOn(f) {
+  handOn(f, maxDur = 2.4) {
     const p = f.kind === 'sun' ? f.home : f.pos, s = f.size * f.k, v = (x, y) => new T.Vector3(clamp(p.x + x * s, f.bounds.x0 - 1, f.bounds.x1 + 1), p.y + y * s, f.z + 0.7);
-    if (f.kind === 'sun') fx.ghostPath([v(0, 0.1), new T.Vector3(p.x, f.bounds.y1, f.z + 0.7)], { mode: 'drag' });
-    else if (f.kind === 'wind') { const a = f.dir > 0 ? 1 : -1; fx.ghostPath([v(-1.7 * a, 0), v(1.9 * a, 0.25)], { mode: 'drag' }); }
-    else fx.ghostPath([v(-0.8, -0.1), v(0.8, 0.1), v(-0.8, -0.05), v(0.8, 0.1)], { mode: 'drag' });
+    if (f.kind === 'sun') fx.ghostPath([v(0, 0.1), new T.Vector3(p.x, f.bounds.y1, f.z + 0.7)], { mode: 'drag', maxDur });
+    else if (f.kind === 'wind') { const a = f.dir > 0 ? 1 : -1; fx.ghostPath([v(-1.7 * a, 0), v(1.9 * a, 0.25)], { mode: 'drag', maxDur }); }
+    else fx.ghostPath([v(-0.8, -0.1), v(0.8, 0.1), v(-0.8, -0.05), v(0.8, 0.1)], { mode: 'drag', maxDur });
   }
   // Level 3: the hand passes over all three things and on to Monkey (which one is hers to find)
   demoL3() { const v = this.P.m.position; fx.ghostPath([...this.things.map((c) => c.home.clone().setY(c.home.y + 0.6)), v.clone().setY(v.y + 1.2)], { mode: 'scan' }); }
   nudge() { const f = this.target(); if (f) { f.sqV += 3.4; } else { const c = this.item(this.R.need); if (c) input.press(c.o, 220); } }
   makeErrorless() {
     if (this.level === 2) { for (const c of this.things || []) if (c.id !== this.R.need) c.kw = 0.72; return; }
-    if (this.R.other) { this.fr[this.R.other].kWant = 0.55; this.fr[this.R.want].kWant = 1; }
+    if (this.R.other) { this.fr[this.R.other].kWant = 0.55 * this.kOf('sun', 1); this.grow(this.fr[this.R.want], 9); }
     this.boost = 1.8;
   }
+  // the one that helps swells a little (never past the caption or the screen's edge)
+  grow(f, by) { f.kWant = Math.min(this.kOf(f.kind, 1), f.kWant * by); this.bounds(); f.home.y = Math.min(f.home.y, f.bounds.y1); }
 
   update(dt, t) {
-    const W = this.W, P = this.P; if (!this.sized) this.setFriendsAgain();
+    const W = this.W, P = this.P; if (!this.sized && this.active) this.setFriendsAgain();
     for (const p of this.ptrs.values()) if (!p.held && !p.lost) { p.t += dt; if (p.t > 0.28 && this.nearQ < 3 && p.sy < innerHeight * 0.62) this.take(p, p.sx, p.sy); }
     if (this.phase === 'play' && [...this.ptrs.values()].some((p) => p.held)) this.idle = 0;
     // Level 3: the weather is already here (she can still make more of it)
     const own = this.level === 2 && this.R && !this.finaleOn ? this.fr[this.R.sky] : null;
     if (own && own.on && own.kind !== 'sun') { own.flow = Math.max(own.flow, own.kind === 'snow' ? 0.75 : 0.42); if (own.kind === 'wind' && Math.abs(W.wind) < 0.62) W.wind += dt * 1.3 * (this.windDir = this.windDir || 1); }
     if (own && own.on && own.kind === 'sun' && !own.held && !own.rose) { own.rose = true; own.stay = true; own.home.set(own.home.x, own.bounds.y1); }
-    for (const f of this.list) f.update(dt, t);
+    this.makeRoom(dt); for (const f of this.list) f.update(dt, t);
     this.weather(dt, t); if (this.finaleOn) this.playAlong();
     W.update(dt, t); P.update(dt, t); this.poseThings(dt, t);
     if (this.deep > 0) { this.deep -= dt; const S = cover.snow; for (let i = 0; i < S.length; i++) S[i] += (0.92 - S[i]) * Math.min(1, dt * 1.6); } // it snows on, so there is something to slide on
@@ -223,7 +240,16 @@ export default class WeatherLesson extends Lesson {
     // how long she has ever had nothing to touch (read by the QA scripts)
     const open = this.list.some((f) => f.on) && !this.gone; this.stat.gap = open ? 0 : this.stat.gap + dt; this.stat.longest = Math.max(this.stat.longest, this.stat.gap);
   }
-  setFriendsAgain() { const a = this.active; if (!a) return; this.bounds(); const n = a.length; a.forEach((k, i) => { const f = this.fr[k], h = this.slot(k, i, n, f.kWant); if (k !== 'sun' || !f.stay) f.home.copy(h); }); }
+  // the friend she is moving passes in front of the others: they step back while it goes by, so no two ever run into each other
+  makeRoom(dt) {
+    const a = this.front;
+    for (const f of this.list) {
+      if (f.kind === 'sun') continue; let by = 0;
+      if (a && a !== f && a.kind !== 'sun' && a.g.visible && f.g.visible) { const dx = f.pos.x - a.pos.x, w = (a.side(Math.sign(dx)) + f.side(-Math.sign(dx))) * 1.12 + 0.35, h = a.half[1] + f.half[1] + 0.5; if (Math.abs(dx) < w && Math.abs(f.pos.y - a.pos.y) < h) by = 1.0 * (a.size * a.k + f.size * f.k); }
+      f.back = (f.back || 0) + (by - (f.back || 0)) * Math.min(1, dt * (by ? 16 : 5));
+    }
+  }
+  setFriendsAgain() { const a = this.active; if (!a) return; this.bounds(); const n = a.length; a.forEach((k, i) => { const f = this.fr[k], h = this.slot(k, i, n); if (k !== 'sun' || !f.stay) f.home.copy(h); }); }
 
   // what each friend's working does to the hill
   weather(dt) {
@@ -241,6 +267,9 @@ export default class WeatherLesson extends Lesson {
     if (this.bank > 0) { const go = Math.min(this.bank, dt * 5.5); this.bank -= go; this.blown = (this.blown || 0) + go; } // (and a wild one does not rush the round)
     W.rain = rain; W.snowing = snow;
     W.sunOut = u.on; W.calm = this.active.length > 2 ? 0 : this.active.length > 1 ? 0.3 : 1; W.heat += ((u.on ? u.heat || 0 : 0) - W.heat) * Math.min(1, dt * (u.held ? 40 : 6));
+    // In the sun's own round its warmth takes a while: more while she pulls, and left alone it sinks slowly back down the sky.
+    const own = u.on && this.phase === 'play' && !this.won && this.R && this.R.want === 'sun'; W.dryK = own ? (0.26 + 0.34 * Math.min(1, u.held ? u.fv.length() * 0.22 : 0)) * boost : 1;
+    if (own && !u.held && u.stay) { const B = u.bounds, mid = B.y0 + (B.y1 - B.y0) * 0.42; if (u.home.y > mid) u.home.y = Math.max(mid, u.home.y - (B.y1 - B.y0) * 0.16 * dt); }
     // (with all four out, the sun leaves her snow and puddles alone while another one is working)
     if (u.on) { if (this.active.length < 3) W.shine(W.heat, dt); else if (u.held ? u.moved > 0.6 : performance.now() < (this.sunT || 0)) { if (u.held) this.sunT = performance.now() + 3000; W.shine(W.heat, dt * 0.8); } }
     if (u.g.visible) { _p3.set(u.pos.x, u.pos.y, u.z).project(camera); W.sunAt(_p3, Math.min(1, 0.35 + W.heat) * (u.gone ? 0.5 : 1)); } else W.skyU.uSun.value.z *= Math.exp(-dt * 4);
@@ -275,7 +304,7 @@ export default class WeatherLesson extends Lesson {
     this.said = true; o.power = 0.3; o.work = 0; const W = this.W;
     if (this.R.want === 'cloud' && this.round === 0) { W.nodK = 0.001; W.sad = 1; } else if (this.round === 4) { /* the penguin just keeps looking */ } else this.P.nope = 1;
     if (o.kind === 'sun') { o.home.set(o.home.x, this.slot('sun', 1, 2, o.kWant).y); o.stay = true; }
-    o.kWant *= 0.8; want.kWant *= 1.1; want.sqV += 3; this.redirect(MAKE[this.R.want]);
+    o.kWant = Math.max(0.5 * this.kOf('sun', 1), o.kWant * 0.8); this.grow(want, 1.1); want.sqV += 3; this.redirect(MAKE[this.R.want]);
     this.wait(3).then(() => { this.said = false; });
   }
   freePlay(dt) {
@@ -316,45 +345,54 @@ export default class WeatherLesson extends Lesson {
   }
 
   // ---------- Level 3: three things to choose from ----------
+  // Each lies or stands as the real thing would: the hat on its brim, the scarf round a little wooden stand, the umbrella tipped on its side.
+  // rest: how it waits on the grass; held: how she carries it.
   makeThing(id) {
-    const o = new T.Group(), g = new T.Group(); let m, k = 1, y = 0;
-    if (id === 'umbrella') { m = propModel('prop_word_umbrella'); k = 0.62; g.rotation.set(0.12, 0, 0.16); }
-    else if (id === 'scarf') { m = scarfProp(); k = 0.62; g.rotation.set(-0.1, 0.1, 0.08); y = 0.02; }
-    else if (id === 'kite') { m = propModel('prop_word_kite'); k = 0.50; g.rotation.set(0, 0, -0.10); }
-    else { m = garmentProp('monkey', { sunhat: 'cloth_head_sunhat', boots: 'cloth_feet_wellies' }[id]); k = { sunhat: 0.74, boots: 1.35 }[id]; g.rotation.x = { sunhat: 0.75, boots: 0.12 }[id]; y = { sunhat: 0.40, boots: 0 }[id]; }
-    m.scale.setScalar(k); g.add(m); g.position.y = y; o.add(g); return { id, o, g, m, k, kw: 1, ks: 1 };
+    const o = new T.Group(), g = new T.Group(), at = (x, y, z, rx, ry, rz) => ({ p: new T.Vector3(x, y, z), q: new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz, 'YXZ')) }); let m, k = 1, rest, held, stand = null, tail = null;
+    if (id === 'umbrella') { m = propModel('prop_word_umbrella'); k = 0.62; rest = at(-0.56, 0.13, 0, 0.10, -0.12, -1.03); held = at(0, 0, 0, 0.12, 0, 0.16); }
+    else if (id === 'scarf') { m = scarfProp(); k = 0.62; rest = at(0, 0.13, 0, -0.04, 0.12, 0.03); held = at(0, 0.02, 0, -0.1, 0.1, 0.08); stand = makeStand(1.34); }
+    else if (id === 'kite') { ({ g: m, tail } = makeKite()); k = KITE_K; rest = at(0, 0.36, -0.38, -1.18, 0, 0.10); held = at(0, 0.72, 0, KITE_UP, 0, 0); }
+    else if (id === 'sunhat') { m = garmentProp('monkey', 'cloth_head_sunhat'); k = 0.74; rest = at(0, 0.10, 0, 0.13, 0.1, 0.03); held = at(0, 0.40, 0, 0.75, 0, 0); }
+    else { m = garmentProp('monkey', 'cloth_feet_wellies'); k = 1.35; rest = held = at(0, 0, 0, 0.12, 0, 0); }
+    m.scale.setScalar(k); g.add(m); g.position.copy(rest.p); g.quaternion.copy(rest.q); o.add(g); return { id, o, g, m, tail, stand, rest, held, k, kw: 1, ks: 1, up: 0 };
   }
-  setThings(R) {
-    const old = this.things || []; this.things = [];
-    old.forEach((c, i) => { if (c.o.parent === this.root && !c.taken) this.fadeAway(c.o, 0.35).then(() => { this.root.remove(c.o); disposeTree(c.o); }); if (c.tap) input.remove(c.tap); });
-    const xs = [-2.3, 0.1, 2.5], z = 3.55;
+  // the three things of round r, out on the grass and hers to pick up at once
+  lay(r) {
+    const R = this.plan[r], old = this.things || []; this.things = []; this.laid = r;
+    for (const c of old) { if (c.tap) input.remove(c.tap); for (const x of [c.stand, c.taken ? null : c.o]) if (x && x.parent === this.root) { this.root.remove(x); disposeTree(x); } }
     R.things.forEach((id, i) => {
-      const c = this.makeThing(id), home = new T.Vector3(xs[i] * Math.min(1, camera.aspect / 1.5), hill(xs[i], z) + 0.02, z); c.home = home; c.o.position.copy(home); c.o.scale.setScalar(0.01); this.root.add(c.o);
-      c.ph = i * 1.7; this.s.anim(0.38, (e) => { c.ks = e; }); c.ks = 0;
-      c.tap = input.addDrag(c.o, { radius: 0.95, offset: new T.Vector3(0, 0.5, 0), autoHome: false, minY: home.y, onMove: () => { c.o.position.y = Math.max(home.y, c.o.position.y - 0.62); }, // held by the middle, not by its foot
+      const c = this.makeThing(id), x = ROW.x[i] * Math.min(1, camera.aspect / 1.5), home = new T.Vector3(x, hill(x, ROW.z) + 0.02, ROW.z); c.home = home; c.r = r;
+      for (const q of [c.o, c.stand]) if (q) { q.position.copy(home); q.scale.setScalar(0.01); this.root.add(q); }
+      c.ph = i * 1.7; c.ks = 0; this.wait(i * 0.07).then(() => this.s.anim(0.38, (e) => { c.ks = e; }));
+      c.tap = input.addDrag(c.o, { radius: 0.85, offset: new T.Vector3(0, 0.5, 0), autoHome: false, minY: home.y, onMove: () => { c.o.position.y = Math.max(home.y, c.o.position.y - 0.62); }, // held by the middle, not by its foot
         zones: () => [{ pos: this.P.m.position.clone().setY(this.P.m.position.y + 1.1), radius: 1.7, monkey: true }], onDrop: (zone, info) => this.give(c, zone, info) });
       this.things.push(c);
     });
-    const P = this.P; P.play(R.act);
-    if (R.sky === 'snow') P.off('shades');
-    if (this.fr[R.sky]) this.fr[R.sky].rose = false;
   }
   item(id) { return (this.things || []).find((c) => c.id === id); }
-  poseThings(dt, t) { for (const c of this.things || []) { c.kk = (c.kk ?? 1) + ((c.kw - (c.kk ?? 1)) * Math.min(1, dt * 5)); if (!c.taken && !c.fading) c.o.scale.setScalar(Math.max(0.01, c.ks * c.kk * (1 + Math.sin(t * 2 + c.ph) * 0.015))); } }
+  poseThings(dt, t) { for (const c of this.things || []) { c.kk = (c.kk ?? 1) + ((c.kw - (c.kk ?? 1)) * Math.min(1, dt * 5)); const k = Math.max(0.01, c.ks * c.kk * (1 + Math.sin(t * 2 + c.ph) * 0.015)); if (!c.taken && !c.fading) c.o.scale.setScalar(k); if (c.stand && !c.gone) c.stand.scale.setScalar(k);
+    // picked up it turns the way she carries it, and lies down again at home
+    const up = c.taken || c.o.userData.dragging || c.o.position.distanceToSquared(c.home) > 0.09 ? 1 : 0; if (c.up !== up) { c.up += (up - c.up) * Math.min(1, dt * 11); if (Math.abs(up - c.up) < 0.004) c.up = up; c.g.position.lerpVectors(c.rest.p, c.held.p, c.up); c.g.quaternion.slerpQuaternions(c.rest.q, c.held.q, c.up); }
+    if (c.tail) { c.tail.rotation.x = 0.30 * (1 - c.up); c.tail.rotation.z = 0.06 + Math.sin(t * 3 + c.ph) * 0.12 * c.up; }
+  } }
   // onto Monkey, or a tap: either way she chose it
   give(c, zone, info) {
-    if (this.won || c.taken || this.busy) { input.sendHome(c.tap, { to: c.home }); return; }
+    if (c.taken) return;
+    // the next things are already out while Monkey plays: if she chooses now, the game goes straight on with it
+    if (this.busy && !this.finaleOn && c.r === this.round && (zone || info.tapped)) { if (this.pend && this.pend[0] !== c) input.sendHome(this.pend[0].tap, { to: this.pend[0].home }); this.pend = [c, zone, info]; this.skip?.(); return; }
+    if (this.won || this.busy) { input.sendHome(c.tap, { to: c.home }); return; }
     if (!zone && !info.tapped) { input.sendHome(c.tap, { to: c.home }); return; }
     if (c.id !== this.R.need) { this.P.nope = 1; input.sendHome(c.tap, { to: c.home }); this.redirect('Try another one!', { obj: c.g }); return; }
     this.won = true; c.taken = true; input.remove(c.tap);
     const P = this.P, R = this.R, from = c.o.position.clone(), W = this.W; let on = null; if (R.sky === 'cloud') { W.puddle.want = Math.max(W.puddle.want, 0.85); W.puddle2.want = 0.7; } // it has rained enough to jump in
     if (c.id === 'umbrella') { on = P.takeBrolly(c.o); on.then(() => P.play('puddle')); }
-    else if (c.id === 'kite') { W.kBase = from.clone().setY(from.y + 0.9); W.kP.copy(W.kBase); W.kUp = 0; W.kUpV = 0; W.kite.visible = true; this.root.remove(c.o); P.play('kite'); }
-    else { const name = { sunhat: 'sunhat', scarf: 'scarf', boots: 'wellies' }[c.id]; this.root.remove(c.o); const g = c.m; g.position.copy(from); this.root.add(g); on = P.wear(name, from.setY(from.y + c.g.position.y), g, c.id === 'scarf' ? { k: 0.42, y: 1.35 } : null); on.then(() => { P.play(R.then); if (c.id === 'scarf') { P.wear('mittens'); this.deep = 2.4; } if (c.id === 'sunhat') P.wear('shades'); if (c.id === 'boots') P.wear('raincoat'); }); }
-    for (const o of this.things) if (o !== c) { o.fading = true; input.remove(o.tap); this.fadeAway(o.o, 0.4); } // out of the way of what happens now
+    else if (c.id === 'kite') { W.kBase = from.clone().add(c.held.p); W.kP.copy(W.kBase); W.kUp = 0; W.kUpV = 0; W.kNew = 1; W.kite.visible = true; this.root.remove(c.o); P.play('kite'); }
+    else { const name = { sunhat: 'sunhat', scarf: 'scarf', boots: 'wellies' }[c.id]; const g = c.m; from.add(c.g.position); g.quaternion.copy(c.g.quaternion); this.root.remove(c.o); g.position.copy(from); this.root.add(g); on = P.wear(name, from, g, c.id === 'scarf' ? { k: 0.6, y: 1.37 } : null); on.then(() => { P.play(R.then); if (c.id === 'scarf') { P.wear('mittens'); this.deep = 2.4; } if (c.id === 'sunhat') P.wear('shades'); if (c.id === 'boots') P.wear('raincoat'); }); }
+    for (const o of this.things) { if (o !== c) { o.fading = true; input.remove(o.tap); this.fadeAway(o.o, 0.4); } if (o.stand) { o.gone = true; this.fadeAway(o.stand, 0.4); } }
     const next = this.round + 1;
-    this.wait(1.6).then(() => { if (next < this.plan.length) this.setFriends(next); });
-    this.success(P.m.position, '', { payoff: this.wait(2.7), still: 0.2 });
+    // the next task is on the grass, ready, while Monkey is still playing with this one
+    if (next < this.plan.length) { this.wait(0.85).then(() => this.lay(next)); this.wait(1.2).then(() => this.setFriends(next)); }
+    this.success(P.m.position, '', { payoff: Promise.race([this.wait(2.7), new Promise((go) => { this.skip = go; })]), still: 0.1 });
   }
   // what she wore goes by the house and stays there
   async afterSuccess() {
@@ -371,7 +409,7 @@ export default class WeatherLesson extends Lesson {
   creationObjects() { return []; }
   get admireTime() { return this.level === 0 ? 5 : 9; }
   onFinale() {
-    this.finaleOn = true; this.phase = 'end'; this.R = { want: 'all' }; this.keepBow = true; this.W.showRainbow(); this.used = new Set(); (this.things || []).forEach((c) => { if (c.o.parent === this.root && !c.taken && !c.fading) this.fadeAway(c.o, 0.4); });
+    this.finaleOn = true; this.phase = 'end'; this.R = { want: 'all' }; this.keepBow = true; this.W.showRainbow(); this.used = new Set(); 
     this.plan = this.plan.concat([{ want: 'all' }]); const lv = this.level; if (lv === 0) return; const r = this.plan.length - 1; this.setFriendsAll(r);
   }
   setFriendsAll() { const p = this.plan, lv = this.level; this.level = 0; this.plan = [{ want: 'all' }]; this.setFriends(0); this.plan = p; this.level = lv; }
@@ -393,4 +431,10 @@ export default class WeatherLesson extends Lesson {
       this.drag(id, q.x, q.y);
     }).then(() => { this.up(id); this.sim = false; if (f.kind === 'snow') this.simX = p.x > 2 ? -2.4 : p.x < -2 ? 2.4 : this.simX || 2.4; else this.simX = 0; });
   }
+}
+// a little turned wooden stand, h high, with a round top to hang things on
+function makeStand(h) {
+  const g = new T.Group(), P = [[0, 0], [0.30, 0], [0.32, 0.035], [0.29, 0.075], [0.12, 0.10], [0.062, 0.17], [0.055, h * 0.55], [0.062, h - 0.17], [0.05, h - 0.12]].map(([x, y]) => new T.Vector2(x, y));
+  const top = mesh(new T.SphereGeometry(0.10, 16, 12), 0xa86d3c, { outline: 0.018 }); top.position.y = h - 0.06; g.add(mesh(new T.LatheGeometry(P, 18), 0xc98a52, { outline: 0.02 }), top);
+  g.traverse((o) => { if (o.isMesh && !o.userData.outline) { o.castShadow = true; o.receiveShadow = true; } }); return g;
 }
