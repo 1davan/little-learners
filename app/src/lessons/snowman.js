@@ -11,9 +11,10 @@
 //
 // The gesture (this file, "her finger"): whatever she holds stays exactly under her fingertip, moved in the same frame as
 // the touch. A snowball rolls on the snow, turning by the distance it covers, presses a track and grows with every
-// centimetre; once big enough it can be lifted, and slides up and over the balls it touches (never through them). A touch
-// anywhere on the snow brings the ball to her finger, so a tap works too; a lifted finger never loses anything.
-// Nothing moves by itself to do her job: hints and demos are only the hand.
+// centimetre; once big enough it can be lifted, and slides up and over the balls it touches (never through them). In
+// Level 1 there is only ever one ball to roll, so she can't start a second one that he has no use for. A ball goes only
+// where her finger takes it: a tap beside it puts a dent in the snow and the ball gives a wobble ("here I am"), no more.
+// A finger that slides onto a ball picks it up, a falling ball can be caught, a lifted finger never loses anything.
 //
 // Autoplay / QA hooks: autoStep(wrongFirst) drags a virtual finger through the same code; canTouch(); want().
 import * as T from '../three.js';
@@ -34,12 +35,12 @@ import { snd } from './snowman-sound.js';
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const LINE = -1.2;                       // the snowmen stand in a row here (z)
-const START_R = 0.36;                    // a new snowball
+const START_R = 0.45;                    // a new snowball
 const SINK = 0.95;                       // a ball sits this deep in the snow (its centre is 0.95 r up)
 const ROLL = [11, 8, 6];                 // how far she rolls the big, the middle and the small ball until it is ready
 const BACK = -2.6;                       // the snow she can roll on goes back to here (z); its front edge is the picture's (viewOf)
 const SLED_Z = 0.78;
-const STUCK_TAU = 0.05, FAR_TAU = 0.15;  // how quickly a ball touched off-centre / far away comes to her finger (s)
+const STUCK_TAU = 0.05;                  // how quickly a ball touched off-centre comes to her finger (s)
 
 const RED = 0xff5d68, BLUE = 0x4aa3e8, GREEN = 0x58b98a, YELLOW = 0xffc94a, PURPLE = 0xa981f0, PLUM = 0x4b4478, PINK = 0xff8fc0, ORANGE = 0xff9a3d;
 const FACE = [['eyeL'], ['eyeR'], ['nose']];
@@ -79,7 +80,7 @@ export default class SnowmanLesson extends Lesson {
         for (const i of [0, 1]) m.setBall(i, makeBall(lv));
         for (const a of ['armL', 'armR']) m.fit(a, makePart(a));
       }
-      this.pip.position.set(-4.85, 0, -2.7); this.pip.rotation.y = 0.5;
+      this.pip.position.set(4.2, 0, -1.6); this.pip.rotation.y = -0.4;      // (beside Baby, out of everybody's shadow)
     } else {
       this.plan = lv === 0 ? L1 : L2;
       for (const p of this.plan) this.addMan(1, p.x);
@@ -87,11 +88,12 @@ export default class SnowmanLesson extends Lesson {
     }
     this.sleds = [];
     this.setView('roll', 0.01);
-    if (lv === 0) this.layStarters(this.men[0], true); else if (lv === 1) this.layBalls(this.men[0], true); else this.layHeads(true);
+    if (lv === 0) this.layStarter(this.men[0], true); else if (lv === 1) this.layBalls(this.men[0], true); else this.layHeads(true);
     const cv = document.getElementById('c');
     const on = (n, f) => { cv.addEventListener(n, f); this.offs.push(() => cv.removeEventListener(n, f)); };
     on('pointerdown', (e) => this.onDown(e)); on('pointermove', (e) => this.onMove(e));
     on('pointerup', (e) => this.onUp(e)); on('pointercancel', (e) => this.onUp(e)); on('lostpointercapture', (e) => this.onUp(e));
+    this.press = null;               // a finger that is down but holds nothing yet: { id, x, y }
     const rs = () => this.setView(this.viewName, 0.01);
     window.addEventListener('resize', rs); this.offs.push(() => window.removeEventListener('resize', rs));
     this.offs.push(() => cursor.setGrab(false));
@@ -117,8 +119,12 @@ export default class SnowmanLesson extends Lesson {
   // roll: the whole row and the snow in front · dress: one snowman, close · all: everybody, for the family and the photo
   viewOf(name) {
     const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), asp = camera.aspect;
-    // (closer while there is only one snowman to build)
-    if (name === 'roll') return this.level === 0 && !this.men[0].alive ? { pos: V(-0.25, 3.85, 9.9), look: V(-0.25, 1.62, 0) } : this.level === 2 ? { pos: V(0, 4.1, 10.9), look: V(0, 1.35, 0) } : { pos: V(0, 4.1, 11.6), look: V(0, 2.0, 0) };     // (room for the hats under the words)
+    // Level 1 comes in as near as the work allows: his big balls, then his head, then the second one beside the first
+    if (name === 'roll' && this.level === 0) {
+      const [a] = this.men;
+      return a.alive ? { pos: V(0, 3.9, 10.4), look: V(0, 1.75, 0) } : a.balls[1] ? { pos: V(-0.4, 3.75, 9.2), look: V(-0.4, 1.6, 0) } : { pos: V(-0.4, 3.5, 8.3), look: V(-0.4, 0.95, 0) };
+    }
+    if (name === 'roll') return this.level === 2 ? { pos: V(0, 4.1, 10.9), look: V(0, 1.35, 0) } : { pos: V(0, 4.1, 11.6), look: V(0, 2.0, 0) };     // (room for the hats under the words)
     if (name.startsWith('dress')) {
       const m = this.men[+name.slice(5)];
       const half = Math.hypot(8.0 - LINE, 1.4) * tan * asp;
@@ -131,17 +137,21 @@ export default class SnowmanLesson extends Lesson {
       return { pos: V(x, 3.5, 8.0), look: V(x, 2.12, LINE) };
     }
     const xs = this.men.map((m) => [m.g.position.x - m.R[0] - 0.75 * m.pk, m.g.position.x + m.R[0] + 0.75 * m.pk]);
-    const a = Math.min(...xs.map((q) => q[0])), b = Math.max(...xs.map((q) => q[1])), mid = (a + b) / 2;
+    const a = Math.min(...xs.map((q) => q[0])), b = Math.max(...xs.map((q) => q[1]), this.level === 2 ? 4.65 : -9), mid = (a + b) / 2;
     const family = name === 'family';
     const d = Math.max((b - a) / (2 * tan * asp * (family ? 0.93 : 0.86)), (this.men[0].h + (family ? 1.15 : 0.7)) / (2 * tan * 0.8));
     return family ? { pos: V(mid, 3.6, LINE + d), look: V(mid, 1.95, LINE) } : { pos: V(mid, 3.2, LINE + d), look: V(mid, 2.25, LINE) };
   }
   setView(name, dur = 0.9) {
-    this.viewName = name;
+    this.viewName = name; this.viewT = this.clock || 0; this.viewDur = dur;
     const v = this.viewOf(name), low = Math.atan2(v.pos.y - v.look.y, v.pos.z - v.look.z) + T.MathUtils.degToRad(camera.fov * 0.49);
     this.edge = { y: v.pos.y, z: v.pos.z, sin: Math.sin(low), cos: Math.cos(low) };     // the bottom edge of the picture (frontOf)
     return this.glideCamera(v.pos, v.look, dur);
   }
+
+  viewGone() { return ((this.clock || 0) - this.viewT) / this.viewDur; }      // how far the camera has turned (1 = it is there)
+  // is a ball of radius r at p wholly in the picture just now?
+  whole(p, r) { const q = project(p), k = screenRadius(p, r); return q.x > k && q.x < innerWidth - k && q.y > k && q.y < innerHeight - k; }
 
   // ================================================================ the rounds
   startRound(r) {
@@ -163,7 +173,7 @@ export default class SnowmanLesson extends Lesson {
     this.stepT = performance.now();
     if (s.do === 'roll') {
       this.setView('roll');
-      if (!this.balls.length) this.layStarters(s.m);
+      if (!this.balls.length) this.layStarter(s.m);
       this.ask(s.i === 0 ? 'Roll the snowball!' : s.i === 1 ? 'Roll another one!' : 'Now roll his head!');
       this.teach('roll');
     } else if (s.do === 'stack') {
@@ -176,6 +186,7 @@ export default class SnowmanLesson extends Lesson {
     } else if (s.do === 'dress') {
       this.setView('dress' + this.men.indexOf(s.m));
       const face = s.things.some((t) => t[0] === 'nose');
+      if (face) this.pipBeside(s.m);
       this.bringSled(s.m.g.position.x, s.things.map(([key, look, tint]) => ({ key, look, tint, k: 1 })), face ? 1 : 1.18);
       this.ask(face ? 'Put on his face!' : 'Now dress him up!');
       this.teach('dress');
@@ -198,11 +209,26 @@ export default class SnowmanLesson extends Lesson {
     this.success(s.m ? s.m.slot(1) : V(0, 2, LINE), line, { still: 0.15 });
   }
   async afterSuccess() {
-    if (this.round >= this.totalRounds) return;
-    this.tracks.soften(1.4);
-    // the next snowballs come up out of the snow while the camera is still turning to them
-    if (this.level === 0 && this.round === 3) { this.setView('roll'); this.layStarters(this.men[1]); }
-    if (this.level === 1 && this.round % 2 === 0) { this.setView('roll'); this.layBalls(this.men[this.round / 2]); }
+    if (this.round < this.totalRounds) this.tracks.soften(1.4);
+  }
+  // He is finished and lifts his hat: meanwhile the camera draws back to the snow, and the next snowballs come up there
+  async nextMan() {
+    await this.s.wait(0.3);
+    if (this.round >= this.totalRounds || this.balls.length) return;
+    this.setView('roll');
+    if (this.level === 0) this.layStarter(this.men[1]);
+    else this.layBalls(this.men[this.round / 2]);
+  }
+  // Pip strolls into the gap beside the snowman she is about to dress (round behind the one in the way): there he is in
+  // the picture, whole, and no shadow falls across his face
+  pipBeside(m) {
+    if (m === this.men[0]) return;
+    const o = this.pip, a = o.position.clone(), x = m.g.position.x - 1.97, z = -2.2, r0 = o.rotation.y, far = Math.min(1, Math.abs(x - a.x) / 2), S = (k) => k * k * (3 - 2 * k);
+    this.s.anim(0.9 + 0.9 * far, (_, k) => {
+      const e = S(k);
+      o.position.set(a.x + (x - a.x) * e, 0, a.z + (z - a.z) * e - Math.sin(e * Math.PI) * far);
+      o.rotation.y = r0 + 1.1 * far * Math.sign(x - a.x) * S(Math.min(1, k / 0.18)) * (1 - S(clamp((k - 0.8) / 0.2, 0, 1)));
+    });
   }
   ask(line) { this.line = line; this.say(line); }
   promptText() { return this.line || ''; }
@@ -218,31 +244,42 @@ export default class SnowmanLesson extends Lesson {
 
   // ================================================================ snowballs
   newBall(r, x, z, now) {
-    const b = { o: makeBall(this.level), r, home: V(x, r * SINK, z), grown: false, state: 'rest', v: V(), roll: 0, wob: 0, rise: now ? 1 : 0 };
+    const b = { o: makeBall(this.level), r, home: V(x, r * SINK, z), grown: false, state: 'rest', v: V(), roll: 0, wob: 0, rise: now ? 1 : 0, seen: !!now, wait: now ? 0 : 0.08 * this.balls.length };
     b.o.position.copy(b.home); b.o.scale.setScalar(now ? r : 0.001);
     b.o.quaternion.setFromEuler(new T.Euler(Math.random() * 6, Math.random() * 6, 0));
     this.root.add(b.o); this.balls.push(b);
-    if (!now) {      // it swells up out of the snow, pushing crumbs aside
-      const d = 0.08 * this.balls.length;
-      this.s.wait(d).then(() => { this.puffs.burst(x, 0.05, z, 7, { ring: r * 0.8, size: 0.06, speed: 0.7, up: 1.2 }); return this.s.anim(0.38, (e) => { b.rise = e; b.o.scale.setScalar(Math.max(0.001, b.r * e)); }, Ease.back); }).then(() => { b.rise = 1; b.o.scale.setScalar(b.r); });
-    }
+    if (now) this.hollow(b);
     return b;
   }
-  layStarters(m, now) {
-    const s = m.g.position.x > 0 ? -1 : 1;
-    [[1.0, 2.0], [3.2, 1.9], [2.2, 2.7]].forEach(([x, z]) => this.newBall(START_R, x * s, z, now));
+  // It swells up out of the snow, pushing crumbs aside, once the camera shows its place whole. Only then can she touch it.
+  comeUp(b, dt) {
+    if (b.wait !== null) {
+      const g = this.viewGone();
+      if (g < 0.5 || (g < 1.2 && !this.whole(b.home, b.r)) || (b.wait -= dt) > 0) return;
+      b.wait = null;
+      this.puffs.burst(b.home.x, 0.05, b.home.z, 7, { ring: b.r * 0.8, size: 0.06, speed: 0.7, up: 1.2 });
+      const put = (e) => { b.o.scale.setScalar(Math.max(0.001, b.r * e)); if (b.state === 'rest') b.o.position.y = b.r * SINK * e; };      // (it stands on the snow all the while)
+      this.s.anim(0.38, (e) => { b.rise = Math.min(0.999, e); put(e); }, Ease.back).then(() => { b.rise = 1; put(1); });
+    }
+    if (b.rise > 0.4 && (this.viewGone() >= 1 || this.whole(b.home, b.r))) b.seen = true;
   }
-  // Level 2: three finished balls in front of the row, clear of the place where he will stand
+  // a ball that lies there has a hollow in the snow round it: it is grounded, and stands out white on blue
+  hollow(b) { const p = b.o.position; this.tracks.press(p.x, p.z, p.x, p.z, b.r * 0.82); }
+  // Level 1: one ball at a time, in the middle of the snow, right in front of her
+  layStarter(m, now) { this.newBall(START_R, m === this.men[0] ? 0.55 : -0.15, m === this.men[0] ? 2.5 : 2.9, now); }
+  // Level 2: three finished balls in front of the row, clear of the place where he will stand. The big one never lies in
+  // front of a snowman she has finished: it would hide him
   layBalls(m, now) {
     const x = m.g.position.x, R = m.R;
     let at;
-    if (Math.abs(x) < 1) { const s = Math.random() < 0.5 ? -1 : 1; at = Math.random() < 0.5 ? [2.75 * s, -1.95 * s, -3.45 * s] : [2.75 * s, -3.3 * s, -1.75 * s]; }
+    if (Math.abs(x) < 1) at = Math.random() < 0.5 ? [2.75, -1.95, -3.45] : [2.75, -3.3, -1.75];
+    else if (x > 0) at = Math.random() < 0.5 ? [-1.2, 0.95, -3.15] : [-1.2, -3.35, 0.75];      // (the big one in the gap between the other two)
     else {
-      const order = shuffle([0, 1, 2]), s = x < 0 ? 1 : -1, w = R.reduce((a, r) => a + 2 * r, 0) + 0.7;
+      const order = shuffle([0, 1, 2]), w = R.reduce((a, r) => a + 2 * r, 0) + 0.7;
       let c = 1.15 - w / 2; at = [];
-      for (const i of order) { at[i] = (c + R[i]) * s; c += 2 * R[i] + 0.35; }
+      for (const i of order) { at[i] = c + R[i]; c += 2 * R[i] + 0.35; }
     }
-    R.forEach((r, i) => { const b = this.newBall(r, at[i], 2.0, now); b.i = i; b.grown = true; });
+    R.forEach((r, i) => { const b = this.newBall(r, at[i], 2.2, now); b.i = i; b.grown = true; });
   }
   layHeads(now) {
     const xs = shuffle([-2.1, 0.1, 2.2]);
@@ -288,7 +325,7 @@ export default class SnowmanLesson extends Lesson {
     return _d;
   }
   // how far left and right a ball may go and still be wholly in the picture
-  halfW(z, r) { _a.set(0, r, z).applyMatrix4(camera.matrixWorldInverse); return Math.max(0.5, -_a.z * Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * camera.aspect - r * 1.2); }
+  halfW(z, r, y = r) { _a.set(0, y, z).applyMatrix4(camera.matrixWorldInverse); return Math.max(0.5, -_a.z * Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * camera.aspect - r * 1.2); }
   onGround(b, x, y, out) {
     const d = this.ray(x, y), h = b.r * SINK, back = this.men.some((m) => m.balls[0]) ? LINE : BACK, o = camera.position;
     let t = d.y < -0.02 ? (h - o.y) / d.y : 1e3;
@@ -307,6 +344,13 @@ export default class SnowmanLesson extends Lesson {
       if (Math.abs(dx) < need) p.z = Math.max(p.z, LINE + Math.sqrt(need * need - dx * dx));
     }
     const w = this.halfW(p.z, b.r);
+    p.x = clamp(p.x, camera.position.x - w, camera.position.x + w);
+    return p;
+  }
+  // A ball in the air, too: never nearer than the front edge of the snow, never past the sides
+  inView(b, p) {
+    p.z = Math.min(p.z, this.frontOf(b));
+    const w = this.halfW(p.z, b.r, p.y);
     p.x = clamp(p.x, camera.position.x - w, camera.position.x + w);
     return p;
   }
@@ -342,7 +386,7 @@ export default class SnowmanLesson extends Lesson {
 
   // ================================================================ her finger
   playing() { return !this.dead && !!this.step && !this.busy; }
-  canTouch() { return this.playing() && (this.hold || (this.step.do === 'roll' || this.step.do === 'stack' || this.step.do === 'heads' ? this.balls.some((b) => b.rise > 0.4 && b.state === 'rest') : this.items.some((i) => i.ready && i.state === 'rest'))); }
+  canTouch() { return this.playing() && (this.hold || (this.step.do === 'roll' || this.step.do === 'stack' || this.step.do === 'heads' ? this.balls.some((b) => b.seen && (b.state === 'rest' || b.loose)) : this.items.some((i) => i.ready && i.state === 'rest'))); }
   // what a touch at (x, y) would pick up
   grabAt(x, y) {
     if (!this.playing()) return null;
@@ -350,29 +394,27 @@ export default class SnowmanLesson extends Lesson {
     let best = null, bd = 1;
     const list = S.do === 'roll' || S.do === 'stack' || S.do === 'heads' ? this.balls : this.items;
     for (const q of list) {
-      if (q.state !== 'rest' || q.rise < 0.35 || q.ready === false) continue;
-      const c = q.o.getWorldPosition(_a), r = q.key ? screenRadius(c, q.size) + near * 0.045 : screenRadius(c, q.r) + near * 0.05;
+      if ((q.state !== 'rest' && !q.loose) || q.seen === false || q.ready === false) continue;
+      const c = q.o.getWorldPosition(_a), r = q.key ? screenRadius(c, q.size) + near * 0.045 : screenRadius(c, q.r) + near * (S.do === 'roll' ? 0.09 : 0.05);
       const p = project(q.key ? q.centre(_a) : c), d = Math.hypot(p.x - x, p.y - y) / Math.max(r, near * 0.085);
       if (d < bd) { bd = d; best = q; }
-    }
-    if (S.do === 'roll') {        // one ball at a time: a touch anywhere on the snow brings the one she is making
-      const mine = this.balls.find((b) => b.state === 'rest' && (b.grown || b.r > START_R + 0.05));
-      if (mine) best = mine;
-      else if (!best && this.balls.length) best = this.balls.filter((b) => b.state === 'rest' && b.rise > 0.35).sort((a, b) => this.far(a, x, y) - this.far(b, x, y))[0] || null;
-      if (best && y < innerHeight * 0.3 && this.far(best, x, y) > near * 0.2 && !(best.grown)) return null;     // (the sky is not snow)
     }
     // something she tapped before follows her next touch (tap the hat, tap his head)
     if (!best && this.sel && this.sel.state === 'rest') best = this.sel;
     return best;
   }
-  far(b, x, y) { const p = project(b.o.position); return Math.hypot(p.x - x, p.y - y); }
 
   onDown(e) {
     if (this.hold || this.ghost || (e.width || 0) > 70 || (e.height || 0) > 70) return;
-    this.down(e.clientX, e.clientY, e.pointerId);
+    // (nothing under her finger yet: if it slides onto something, or something comes up there, she has it)
+    this.press = this.down(e.clientX, e.clientY, e.pointerId) ? null : { id: e.pointerId, x: e.clientX, y: e.clientY };
   }
+  late() { const q = this.press; if (q && !this.hold && !this.ghost && this.grabAt(q.x, q.y) && this.down(q.x, q.y, q.id)) this.press = null; }
   onMove(e) {
     if (e.buttons || e.pointerType === 'mouse') { this.ptr.x = e.clientX; this.ptr.y = e.clientY; this.ptr.t = this.clock || 0; }
+    if (this.press && this.press.id === e.pointerId) {
+      if (e.pointerType === 'mouse' && !e.buttons) this.press = null; else { this.press.x = e.clientX; this.press.y = e.clientY; this.late(); }
+    }
     const H = this.hold;
     if (!H) { if (e.pointerType === 'mouse') cursor.setOver(!!this.grabAt(e.clientX, e.clientY)); return; }
     if (e.pointerId !== H.id) return;
@@ -380,7 +422,7 @@ export default class SnowmanLesson extends Lesson {
     if (all.length > 1 && H.b && !H.b.grown) for (const q of all) this.move(q.clientX, q.clientY); // (a fast curve keeps its shape in the snow)
     this.move(e.clientX, e.clientY);
   }
-  onUp(e) { if (this.hold && e.pointerId === this.hold.id) this.up(e.type === 'pointercancel' || e.type === 'lostpointercapture'); }
+  onUp(e) { if (this.press && e.pointerId === this.press.id) this.press = null; if (this.hold && e.pointerId === this.hold.id) this.up(e.type === 'pointercancel' || e.type === 'lostpointercapture'); }
 
   down(x, y, id = 1) {
     const q = this.grabAt(x, y);
@@ -397,9 +439,9 @@ export default class SnowmanLesson extends Lesson {
       H.off = V().copy(q.o.position).sub(this.partAt(q, x, y, _p)); H.tau = H.off.length() > 1.2 ? 0.13 : 0.06;
       this.markSpots(q);
     } else {
-      H.b = q; q.state = 'held'; q.v.set(0, 0, 0); q.speed = 0;
+      H.b = q; q.state = 'held'; q.v.set(0, 0, 0); q.speed = 0; q.tok = null; q.loose = q.going = false;
       const P = q.grown ? this.inHand(q, x, y, _p) : this.onGround(q, x, y, _p);
-      H.off = V().copy(q.o.position).sub(P); H.tau = H.off.length() > q.r * 1.6 ? FAR_TAU : STUCK_TAU;
+      H.off = V().copy(q.o.position).sub(P); H.tau = STUCK_TAU;
       if (q.grown) { snd.lift(); this.markSlots(); }
     }
     return true;
@@ -422,11 +464,10 @@ export default class SnowmanLesson extends Lesson {
     if (dt) closeIn(H.off, dt, H.tau);
     if (b.grown) this.inHand(b, H.x, H.y, _p, dt); else this.onGround(b, H.x, H.y, _p);
     _p.add(H.off);
-    if (b.grown) { if (_p.y < b.r * SINK) _p.y = b.r * SINK; this.pushOut(b, _p); } else this.keepIn(b, _p);
+    if (b.grown) { if (_p.y < b.r * SINK) _p.y = b.r * SINK; this.pushOut(b, _p); this.inView(b, _p); } else this.keepIn(b, _p);
     const was = _w.copy(b.o.position), d = this.moveBall(b, _p);
     H.gone = (H.gone || 0) + d;
-    this.grow(b, d);
-    if (!b.grown) this.shove(b);
+    if (H.moved) this.grow(b, d);        // (her rolling makes it grow, not a tap)
     if (dt) {
       _w.subVectors(b.o.position, H.last || was).divideScalar(dt); H.last = (H.last || V()).copy(b.o.position);
       b.v.lerp(_w, Math.min(1, dt * 14)); b.speed = b.v.length();
@@ -486,8 +527,7 @@ export default class SnowmanLesson extends Lesson {
     const b = H.b;
     b.state = 'rest';
     if (b.grown) { this.dropBall(b, H); return; }
-    b.pull = H.off.length() > 0.05 ? { x: H.x, y: H.y, off: H.off, tau: H.tau } : null;     // a tap: it still rolls to where she touched
-    if (b.pull) b.v.set(0, 0, 0); else { b.v.clampLength(0, 4.5); b.v.y = 0; }
+    if (H.moved) { b.v.clampLength(0, 4.5); b.v.y = 0; } else b.v.set(0, 0, 0);
   }
 
   // ---------------------------------------------------------------- a finished ball let go
@@ -503,25 +543,22 @@ export default class SnowmanLesson extends Lesson {
   hideMarks() { for (const b of this.bubbles) b.show(false); }
   dropBall(b, H) {
     let to = null, bd = 1;
-    const pos = H.tau === FAR_TAU ? null : project(b.o.position);
+    const pos = project(b.o.position);
     for (const [m, i] of this.slots()) {
       const c = m.slot(i, _a), p = project(c), r = Math.max(screenRadius(c, m.R[i]) * 1.35, Math.min(innerWidth, innerHeight) * 0.17);
-      const d = Math.min(Math.hypot(p.x - H.x, p.y - H.y), pos ? Math.hypot(p.x - pos.x, p.y - pos.y) : 1e9) / r;
+      const d = Math.min(Math.hypot(p.x - H.x, p.y - H.y), Math.hypot(p.x - pos.x, p.y - pos.y)) / r;
       if (d < bd) { bd = d; to = [m, i]; }
       // resting anywhere on the pile counts too
       else if (i > 0 && !to && Math.abs(b.o.position.x - m.g.position.x) < m.R[i - 1] + b.r * 0.6 && b.o.position.y > m.R[0] * 1.3) to = [m, i];
     }
     if (to) { this.sitBall(b, to[0], to[1]); return; }
     if (b.o.position.y > b.r * SINK + 0.05) this.fallBall(b);
-    else {
-      if (H.off.length() > 0.05) { b.pull = { x: H.x, y: H.y, off: H.off, tau: H.tau }; b.v.set(0, 0, 0); }
-      else { b.v.clampLength(0, 3); b.v.y = 0; }
-    }
+    else if (H.moved) { b.v.clampLength(0, 3); b.v.y = 0; } else b.v.set(0, 0, 0);
     if (this.step.do !== 'roll') this.hideMarks();
   }
   async sitBall(b, m, i) {
     const right = this.step.do === 'heads' ? b.own === this.men.indexOf(m) : b.i === i;
-    b.state = 'busy'; b.pull = null;
+    b.state = 'busy'; b.v.set(0, 0, 0);          // (the swing of her hand is used up: it must not roll on later)
     if (m.claim.ball) m.claim.ball.trying();
     m.claim.ball = b;
     const from = b.o.position.clone(), q0 = b.o.quaternion.clone(), to = m.slot(i, V());
@@ -532,7 +569,7 @@ export default class SnowmanLesson extends Lesson {
     const Q = right ? _qi : q0;
     this.hideMarks();
     // a snowball lying where he is going to stand rolls back to where it came from
-    if (!i) for (const o of this.balls) if (o !== b && o.state === 'rest' && Math.hypot(o.o.position.x - to.x, o.o.position.z - to.z) < 2 * Math.sqrt(o.r * b.r) + 0.05) { o.state = 'busy'; o.pull = null; o.v.set(0, 0, 0); this.goHome(o); }
+    if (!i) for (const o of this.balls) if (o !== b && o.state === 'rest' && Math.hypot(o.o.position.x - to.x, o.o.position.z - to.z) < 2 * Math.sqrt(o.r * b.r) + 0.05) { o.state = 'busy'; o.v.set(0, 0, 0); this.goHome(o); }
     await this.s.anim(dur, (_, p) => {
       const e = p * p * (3 - 2 * p), f = p * p;
       b.o.position.set(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * f + Math.sin(p * Math.PI) * up, from.z + (to.z - from.z) * e);
@@ -554,7 +591,7 @@ export default class SnowmanLesson extends Lesson {
       if (this.familyNext() < 0) this.stepDone('Tall, middle, short!'); else this.askFamily();
       return;
     }
-    if (S.do === 'roll') { this.stepDone(i === 0 ? '' : i === 1 ? 'He is getting taller!' : ''); return; }
+    if (S.do === 'roll') { if (i < 2) this.layStarter(m); this.stepDone(i === 0 ? '' : i === 1 ? 'He is getting taller!' : ''); return; }
     if (m.next() < 0) this.stepDone('Big, middle, small!');
     else { this.askStack(); this.errorlessOn = false; }
   }
@@ -579,8 +616,10 @@ export default class SnowmanLesson extends Lesson {
   async goHome(b) {
     const from = b.o.position.clone(), to = this.freeHome(b), h = b.r * SINK, high = from.y > h + 0.3, p = V(), S = (k) => k * k * (3 - 2 * k);
     const lane = Math.max(from.z, LINE + 1.3);
-    b.going = true;
+    const tok = b.tok = {};              // (she can catch it on its way: then her hand has it)
+    b.going = b.loose = true;
     await this.s.anim(high ? 0.95 : 0.85, (_, k) => {
+      if (b.tok !== tok) return;
       const ex = S(Math.min(1, k / 0.72)), ez = S(clamp((k - 0.4) / 0.6, 0, 1)), z = from.z + (lane - from.z) * S(Math.min(1, k / 0.3)), f = Math.min(1, k / 0.55);
       p.set(from.x + (to.x - from.x) * ex, high ? Math.max(h, from.y + (h - from.y) * f * f + Math.sin(f * Math.PI) * 0.3) : h, z + (to.z - z) * ez);
       this.pushOut(b, p); if (p.y < h) p.y = h;
@@ -592,7 +631,8 @@ export default class SnowmanLesson extends Lesson {
       b.speed = 3;
       this.moveBall(b, p);
     });
-    b.going = false; b.state = 'rest'; b.hurry = false;
+    if (b.tok !== tok) return;
+    b.v.set(0, 0, 0); b.going = b.loose = false; b.state = 'rest'; b.hurry = false;
   }
   freeHome(b) {        // its old place, unless another ball has rolled there
     const p = b.home.clone(); p.y = b.r * SINK;
@@ -604,14 +644,19 @@ export default class SnowmanLesson extends Lesson {
     return p;
   }
   async fallBall(b) {
-    b.state = 'busy';
-    const p = b.o.position.clone(), to = this.keepIn(b, p.clone()); to.y = b.r * SINK;
-    for (const o of this.balls) if (o !== b && o.state === 'rest') { const need = 2 * Math.sqrt(o.r * b.r); const d = to.x - o.o.position.x; if (Math.abs(d) < need && Math.abs(to.z - o.o.position.z) < need) to.x = o.o.position.x + (d < 0 ? -1 : 1) * need; }
+    b.state = 'busy'; b.loose = true; b.v.set(0, 0, 0);
+    const tok = b.tok = {}, p = b.o.position.clone(), to = this.keepIn(b, p.clone()); to.y = b.r * SINK;
+    for (const o of this.balls) if (o !== b && o.state === 'rest') { const need = 2 * Math.sqrt(o.r * b.r); const d = to.x - o.o.position.x; if (Math.abs(d) < need && Math.abs(to.z - o.o.position.z) < need) {
+      const side = d < 0 ? -need : need, x = o.o.position.x;        // (beside it, on the side where there is room in the picture)
+      _g.copy(to); _g.x = x + side; this.keepIn(b, _g);
+      to.x = Math.abs(_g.x - x - side) < 0.02 ? x + side : x - side;
+    } }
     const from = p.clone();
-    await this.s.anim(clamp(Math.sqrt((from.y - to.y) / 6), 0.14, 0.5), (_, k) => { p.set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k * k, from.z + (to.z - from.z) * k); this.over(b, p); this.moveBall(b, p); });
+    await this.s.anim(clamp(Math.sqrt((from.y - to.y) / 6), 0.14, 0.5), (_, k) => { if (b.tok !== tok) return; p.set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k * k, from.z + (to.z - from.z) * k); this.over(b, p); this.moveBall(b, p); });
+    if (b.tok !== tok) return;
     this.moveBall(b, to);
     snd.pomf(b.r * 0.8); this.puffs.burst(to.x, 0.05, to.z + b.r * 0.4, 9, { ring: b.r * 0.7, size: 0.06, speed: 1, up: 1.1 });
-    b.v.set(0, 0, 0); b.state = 'rest';
+    b.loose = false; b.state = 'rest';
   }
 
   // ================================================================ the sledge and what lies on it
@@ -648,8 +693,10 @@ export default class SnowmanLesson extends Lesson {
   // The empty sledge goes on its way to the right, with whatever she didn't choose
   sledAway() {
     for (const S of this.sleds.splice(0)) {
-      const x0 = S.g.position.x, far = camera.position.x + this.halfW(SLED_Z, 0) + 3.2 - x0;
-      this.s.anim(0.8, (e) => { S.g.position.x = x0 + far * e; }, (k) => k * k).then(() => { this.root.remove(S.g); });
+      // (out of the picture, also out of the wider one the camera may be turning to)
+      const v = this.viewOf('roll').pos, half = Math.hypot(v.z - SLED_Z, v.y) * Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+      const x0 = S.g.position.x, far = Math.max(camera.position.x + this.halfW(SLED_Z, 0), v.x + half) + 3.2 - x0;
+      this.s.anim(0.9, (e) => { S.g.position.x = x0 + far * e; }, (k) => k ** 1.6).then(() => { this.root.remove(S.g); });
     }
     this.items = [];
   }
@@ -812,15 +859,15 @@ export default class SnowmanLesson extends Lesson {
     const S = this.step;
     this.dressed = null;
     if (!S) return;
-    if (m.hasFace() && !m.alive) { this.payoffP = Promise.race([m.wake(this.s), this.s.wait(0.9)]); }     // (he goes on laughing while the next things arrive)
+    if (m.hasFace() && !m.alive) { this.payoffP = Promise.race([m.wake(this.s), this.s.wait(0.6)]); }     // (he goes on laughing while the next things arrive)
     else if (m.alive) { if (key === 'hat') m.feel('joy', this.s, 1); else m.tickle(this.s); }
     if (S.do === 'dress') {
       const more = S.things.some(([k]) => m.wants(k));
       if (more) return;
       if (!S.things.some(([k]) => k === 'nose')) {
-        const done = () => { this.dressed = null; this.payoffP = this.showOffNew(m); this.stepDone(''); };
+        const done = () => { this.dressed = null; this.payoffP = this.showOffNew(m); this.stepDone(''); this.nextMan(); };
         if (this.hold || Object.values(m.claim).some(Boolean)) this.dressed = done; else done();       // (she is still holding the other hat: wait for her)
-      } else this.s.wait(this.steps.length ? 0.9 : 0).then(() => this.stepDone('Hello!'));
+      } else this.s.wait(this.steps.length ? 0.7 : 0).then(() => this.stepDone('Hello!'));
       return;
     }
     const left = this.men.some((q) => (S.kind === 'eye' ? q.wants('eyeL') || q.wants('eyeR') : q.wants(S.kind)));
@@ -845,7 +892,7 @@ export default class SnowmanLesson extends Lesson {
   want() {              // the next right thing: { q: ball or part, to: world point, m, key }
     const S = this.step;
     if (!S) return null;
-    if (S.do === 'roll') { const b = this.balls.find((q) => q.grown || q.r > START_R + 0.05) || this.balls[0]; return b && { q: b, to: b.grown ? S.m.slot(S.i, V()) : null, m: S.m }; }
+    if (S.do === 'roll') { const b = this.balls[0]; return b && { q: b, to: b.grown ? S.m.slot(S.i, V()) : null, m: S.m }; }
     if (S.do === 'stack') { const i = S.m.next(), b = this.balls.find((q) => q.i === i); return b && { q: b, to: S.m.slot(i, V()), m: S.m }; }
     if (S.do === 'heads') { const j = this.familyNext(), b = this.balls.find((q) => q.own === j); return b && { q: b, to: this.men[j].slot(2, V()), m: this.men[j] }; }
     const list = this.items.filter((i) => i.state === 'rest' && i.ready);
@@ -909,25 +956,34 @@ export default class SnowmanLesson extends Lesson {
       return true;
     }
     if (super.pokeAt(x, y)) return true;
-    let any = false;
+    let any = this.pokeSnow(x, y);
     for (const m of this.men) if (m.alive) { m.copy(x < project(m.slot(1, _a)).x ? 0 : 1); any = true; }
     return any;
+  }
+
+  // The snow under her finger gives, and the ball she could roll wobbles: "here I am". It stays where it is.
+  pokeSnow(x, y) {
+    const d = this.ray(x, y), o = camera.position;
+    if (d.y > -0.02) return false;
+    const t = -o.y / d.y, px = o.x + d.x * t, pz = o.z + d.z * t;
+    if (pz < BACK - 1 || pz > 6) return false;
+    this.tracks.press(px, pz, px, pz, 0.15); this.puffs.burst(px, 0.04, pz, 4, { ring: 0.12, size: 0.045, speed: 0.6, up: 1.1 });
+    snd.pat();
+    const w = this.playing() && !this.hold && this.want();
+    if (w && w.q.r && w.q.state === 'rest' && !(w.q.wob > 0)) { w.q.wob = 1; w.q.pulse = 0; }
+    return true;
   }
 
   // ================================================================ every frame
   update(dt, t) {
     this.clock = t;
+    if (this.press) this.late();
     if (this.hold) { this.idle = 0; this.follow(dt); }
+    const still = this.viewGone() > 1.1, soft = this.tracks.filling();
     for (const b of this.balls) {
+      if (!b.seen) this.comeUp(b, dt);
       if (b.state !== 'rest' || b.rise < 1) continue;
-      if (b.pull) {                    // she tapped the snow: it is on its way there
-        const u = b.pull; closeIn(u.off, dt, u.tau);
-        if (b.grown) { this.inHand(b, u.x, u.y, _p).add(u.off); _p.y = Math.max(_p.y, b.r * SINK); this.pushOut(b, _p); } else this.keepIn(b, this.onGround(b, u.x, u.y, _p).add(u.off));
-        b.speed = 5;
-        const d = this.moveBall(b, _p); this.grow(b, d); this.shove(b);
-        if (u.off.length() < 0.03) { b.pull = null; if (b.grown && b.o.position.y > b.r) this.dropBall(b, { x: u.x, y: u.y, off: u.off, tau: 0 }); }
-        continue;
-      }
+      if (soft) this.hollow(b);
       if (b.v.lengthSq() > 0.004) {    // let go while moving: it rolls on a little
         _p.copy(b.o.position).addScaledVector(b.v, dt); _p.y = b.r * SINK;
         const x = _p.x, z = _p.z; this.keepIn(b, _p);
@@ -935,12 +991,13 @@ export default class SnowmanLesson extends Lesson {
         b.speed = b.v.length();
         const d = this.moveBall(b, _p); this.grow(b, d); this.shove(b);
         b.v.multiplyScalar(Math.exp(-dt / 0.28));
+      } else if (still && b.seen) {    // it may never lie half out of the picture (a smaller window, a push from its neighbour)
+        const q = b.o.position; this.keepIn(b, _p.copy(q)); _p.y = q.y;
+        if (_p.distanceTo(q) > 0.01) { _p.lerpVectors(q, _p, 1 - Math.exp(-dt / 0.12)); b.speed = 2; this.moveBall(b, _p); }
       }
       if (b.wob > 0) { const k = b.wob; b.wob = Math.max(0, k - dt / 0.8); b.o.quaternion.premultiply(_q.setFromAxisAngle(_z, (Math.sin((1 - b.wob) * 12.56) - Math.sin((1 - k) * 12.56)) * 0.16)); }
     }
     for (const b of this.balls) if (b.pulse !== undefined && b.pulse < 1) { b.pulse += dt / 0.45; const k = Math.sin(Math.min(1, b.pulse) * Math.PI); b.o.scale.setScalar(b.r * (1 + 0.05 * k)); }
-    // a ball that is still slipping out of the way goes on until it is clear
-    if (this.step && this.step.do === 'roll') { const big = this.balls.find((b) => !b.grown && b.state !== 'busy' && b.r > START_R + 0.01); if (big) this.shove(big); }
     // the bubble answers when her ball comes near it
     const near = this.hold && this.hold.b ? clamp(1.6 - this.hold.b.o.position.distanceTo(this.bubbles[0].mesh.position) / 1.4, 0, 1) : 0;
     for (const b of this.bubbles) b.update(dt, t, near);

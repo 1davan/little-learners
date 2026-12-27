@@ -1,6 +1,6 @@
 // Snow friends: the snow she works in. The tracks her snowballs press into it, the puffs they kick up, the pale
 // "put it here" bubble, and the sledge.
-//   makeTracks(level)        a clear sheet over the ground that shows only the grooves: .press(x0,z0,x1,z1,w) .fill(k)
+//   makeTracks(level)        a clear sheet over the ground that shows only the grooves: .press(x0,z0,x1,z1,w) .soften(sec) .filling()
 //   makePuffs(level)         a fixed pool of snow crumbs: .burst(pos, n, size, speed) .update(dt)
 //   makeBubble()             the pale shape of the ball that belongs here: .show(on) .update(dt, t)
 //   SNOW[level]              the colour of new snow in this level's light
@@ -76,6 +76,7 @@ void main() {
     },
     // new snow slowly fills the old tracks (called when a round is over)
     soften(sec = 1.2) { filling = sec; },
+    filling() { return filling > 0; },
     update(dt) {
       if (filling <= 0) return;
       filling -= dt;
