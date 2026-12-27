@@ -6,24 +6,24 @@ import { Ease } from '../engine/tween.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { snd } from './shop-sound.js';
-import { CUSTOMER, SEATS } from './shop-stage.js';
+import { CT, CORNER_X, CUSTOMER, SEATS } from './shop-stage.js';
 
 export const K = 0.85;                                   // customers' scale
 const V = (x, y, z) => new T.Vector3(x, y, z);
-const _p = new T.Vector3(), _q = new T.Quaternion(), _e = new T.Euler(), _b = new T.Box3();
+const _p = new T.Vector3(), _q = new T.Quaternion(), _e = new T.Euler();
 // Where things go on each friend, in the friend's own units (feet at 0, facing +z).
 //   hold: a thing held against the tummy: [y of its middle, z of its back]; arm: how far the arms come forward / in
-//   hat: [y, z, tilt, size]; neck: [y, z, size]
+//   hat: [y of its rim, z, tilt, size]; bag: where the bag stands, [x, z] (never on the counter's side)
 const FIT = {
-  polarbear: { hold: [1.12, 0.74], arm: [0.95, 0.2], hat: [2.62, -0.02, -0.08, 1.0], neck: [1.42, 0.05, 1] },
-  bear: { hold: [1.05, 0.7], arm: [0.95, 0.2], hat: [2.6, 0, -0.08, 1.0], neck: [1.35, 0.05, 1] },
-  seal: { hold: [0.98, 0.98], arm: [0.7, 0.1], hat: [2.0, 0.1, -0.1, 1.0], neck: [1.3, 0.1, 1] },
-  fox: { hold: [1.02, 0.66], arm: [0.95, 0.2], hat: [2.2, 0, 0, 0.9], neck: [1.3, 0.05, 1] },
-  owl: { hold: [1.0, 0.82], arm: [0.8, 0.15], hat: [2.3, 0, 0, 0.9], neck: [1.3, 0.05, 1] },
-  bunny: { hold: [0.95, 0.66], arm: [0.95, 0.2], hat: [2.1, 0, 0, 0.9], neck: [1.2, 0.05, 1] },
-  cat: { hold: [1.0, 0.66], arm: [0.95, 0.2], hat: [2.2, 0, 0, 0.9], neck: [1.25, 0.05, 1] },
+  polarbear: { hold: [1.12, 0.74], arm: [0.95, 0.2] },
+  bear: { hold: [1.05, 0.7], arm: [0.95, 0.2] },
+  seal: { hold: [0.98, 0.98], arm: [0.7, 0.1], hat: [1.34, 0.08, -0.1, 1.3], bag: [-1.0, 1.15] },
+  fox: { hold: [1.02, 0.66], arm: [0.95, 0.2] },
+  owl: { hold: [1.0, 0.78], arm: [0.8, 0.15] },
+  bunny: { hold: [0.95, 0.66], arm: [0.95, 0.2] },
+  cat: { hold: [1.0, 0.66], arm: [0.95, 0.2] },
 };
-const BAG_K = 0.6, BAG_AT = V(0.86, 0, 0.98);           // the bag by the friend's foot (friend's units, bag scale there)
+const BAG_K = 0.6;                                      // the bag's size by the friend's foot
 
 export class Friend {
   constructor(L, kind, i) {
@@ -37,6 +37,7 @@ export class Friend {
     this.armK = 0;
     this.rest = this.arms ? this.arms.map((a) => a.quaternion.clone()) : [];
     this.seat = V(SEATS[i][0], 0, SEATS[i][1]);
+    const [bx, bz] = this.fit.bag || [-1.02, 0.95]; this.bagAt = V(bx, 0, bz);
   }
   // ---- walking: along way points at an even pace, turning smoothly, and turning back to us on arrival
   walk(pts, { speed = 2.5, face = 0 } = {}) {
@@ -65,8 +66,9 @@ export class Friend {
   }
   leave() {
     this.state = 'going';
-    const z = this.seat.z;
-    return this.walk([V(-5.3, 0, -0.9), V(-7.2, 0, z), this.seat], { speed: 2.7, face: this.seat.x < -11 ? 0.18 : this.seat.x > -10 ? -0.16 : 0 }).then(() => { this.state = 'seated'; });
+    // round behind whoever is coming in, then along the front or the back of the rug
+    const dx = this.seat.x - CORNER_X;
+    return this.walk([V(-5.3, 0, -0.9), V(-7.2, 0, this.seat.z > 0 ? 0.6 : -0.9), this.seat], { speed: 2.7, face: -0.06 * dx }).then(() => { this.state = 'seated'; });
   }
   // ---- arms: brought forward round whatever is held
   reach(k, dur = 0.3) {
@@ -79,7 +81,6 @@ export class Friend {
   }
   at(x, y, z) { return this.g.localToWorld(V(x, y, z)); }                 // a point on the friend, in the world
   mouth() { const f = this.g.userData.face; const p = f ? f.localToWorld(V(0, -0.16, 0.0)) : this.at(0, 1.7, 0.7); return p; }
-  holdAt(o) { const [y, z] = this.fit.hold; return V(0, y, z + (o.userData.hd * o.scale.x) / K); }
 
   // ---- the bag is hers to give; the friend takes it from here on
   async take(bag, goods) {
@@ -87,8 +88,16 @@ export class Friend {
     this.bag = bag;
     setFace(g.userData.face, 'joy');
     g.attach(bag);
-    const p0 = bag.position.clone(), k0 = bag.scale.x, k1 = BAG_K / K, y0 = bag.rotation.y;
-    const down = s.anim(0.42, (e, p) => { bag.position.lerpVectors(p0, BAG_AT, e); bag.position.y += Math.sin(p * Math.PI) * 0.16; bag.scale.setScalar(k0 + (k1 - k0) * e); bag.rotation.set(0, y0 * (1 - e) - 0.2 * e, 0); }, Ease.inOut);
+    // first across, above the counter's top and in front of the tummy, then down to the floor on the clear side
+    const p0 = bag.position.clone(), k0 = bag.scale.x, k1 = BAG_K / K, y0 = bag.rotation.y, at = this.bagAt;
+    const hi = Math.max(p0.y, (CT + 0.12) / K), cut = p0.y < 0.7 ? 0 : 0.5, out = Math.max(p0.z, 1.35);
+    const down = s.anim(0.46, (_, p) => {
+      const q = cut ? Ease.inOut(Math.min(1, p / 0.62)) : Ease.inOut(p), d = cut ? Ease.inOut(Math.max(0, (p - 0.4) / 0.6)) : q;
+      bag.position.x = p0.x + (at.x - p0.x) * q;
+      bag.position.z = p0.z + (out - p0.z) * Math.min(1, q * 2) + (at.z - out) * Math.max(0, q * 2 - 1);
+      bag.position.y = cut ? (p0.y + (hi - p0.y) * Math.min(1, p / 0.25)) * (1 - d) : p0.y * (1 - q) + Math.sin(p * Math.PI) * 0.16;
+      bag.scale.setScalar(k0 + (k1 - k0) * q); bag.rotation.set(0, y0 * (1 - q) + 0.12 * q, 0);
+    });
     this.reach(0.5, 0.35);
     await down;
     snd.rustle(0.7);
@@ -102,7 +111,7 @@ export class Friend {
     this.k = k;
     g.add(o); o.visible = true; o.rotation.set(0, 0, 0); u.turn.rotation.set(0, 0, 0); u.turn.scale.setScalar(1);
     const small = Math.min(k, 0.4 / (2 * u.hd), 0.64 / (2 * u.hw)) / K;            // it fits through the bag's mouth
-    const from = V(BAG_AT.x, 0.12 + u.hh * small, BAG_AT.z), over = V(BAG_AT.x, 1.18 + u.hh * small, BAG_AT.z);
+    const at = this.bagAt, from = V(at.x, 0.12 + u.hh * small, at.z), over = V(at.x, 1.18 + u.hh * small, at.z);
     o.scale.setScalar(small);
     const kind = u.good.use, hold = this.holdAtK(o, k);
     const face = g.userData.face;
@@ -137,13 +146,12 @@ export class Friend {
     return this.s.anim(0.72, (_, p) => { o.position.y = p0.y + 4 * p * (1 - p) * 0.95; o.position.z = p0.z + Math.sin(p * Math.PI) * 0.25; t.rotation.z = -Ease.inOut(p) * Math.PI * 2; }).then(() => { o.position.copy(p0); t.rotation.z = 0; sfx.pup(); });
   }
   async wear(o, from, k0) {
-    const g = this.g, u = o.userData, hat = u.id === 'hat', head = hat ? g.userData.head : g.userData.body, k1 = (hat ? this.fit.hat[3] : this.fit.neck[2]) * (hat ? 1.12 : 1.0) / K;
-    const at = hat ? V(0, this.fit.hat[0] + (u.hh * k1) * 0.62, this.fit.hat[1]) : V(0, this.fit.neck[0] - u.hh * k1 * 0.42, this.fit.neck[1]);
-    const up = V(at.x, at.y + 0.55, at.z + (hat ? 0.25 : 0.5));
+    const g = this.g, u = o.userData, [y, z, tilt, size] = this.fit.hat, k1 = size / K, at = V(0, y + u.hh * k1, z);
+    const up = V(at.x, at.y + 0.55, at.z + 0.25);
     await this.s.anim(0.34, (e, p) => { o.position.lerpVectors(from, up, e); o.position.z += Math.sin(p * Math.PI) * 0.35; o.scale.setScalar(k0 + (k1 - k0) * e); }, Ease.inOut);
-    await this.s.anim(0.24, (e) => { o.position.lerpVectors(up, at, e); o.rotation.x = (hat ? this.fit.hat[2] : 0) * e; }, Ease.in);
+    await this.s.anim(0.24, (e) => { o.position.lerpVectors(up, at, e); o.rotation.x = tilt * e; }, Ease.in);
     sfx.pup();
-    head.attach(o);
+    g.userData.head.attach(o);
     this.reach(0.25, 0.3);
     const z0 = o.scale.clone();
     this.s.anim(0.3, (_, p) => { const q = Math.sin(p * Math.PI) * (1 - p) * 0.12; o.scale.set(z0.x * (1 + q * 0.5), z0.y * (1 - q), z0.z * (1 + q * 0.5)); }).then(() => o.scale.copy(z0));

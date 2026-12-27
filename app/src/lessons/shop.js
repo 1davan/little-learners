@@ -19,7 +19,6 @@ import { Ease } from '../engine/tween.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { cursor } from '../engine/cursor.js';
-import { showGo } from '../engine/ui.js';
 import { geo, basic } from '../engine/toon.js';
 import { snd } from './shop-sound.js';
 import { bake, makeGood, plan, GOODS, photoOf, biteOut } from './shop-goods.js';
@@ -58,7 +57,7 @@ export default class ShopLesson extends Lesson {
     cap.position.set(0.02, 2.13, -0.04); cap.rotation.set(-0.1, 0, -0.07); cap.scale.setScalar(1.12);
     pg.add(cap); pg.updateMatrixWorld(true); pg.userData.head.attach(cap);
     // Pip has the best seat in the cosy corner
-    this.pip.position.set(S.CORNER_X - 3.75, 0, 0.35); this.pip.rotation.y = 0.4;
+    this.pip.position.set(S.CORNER_X - 4.6, 0, 0.4); this.pip.rotation.y = 0.4;
     this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72; this.pip.userData.noWalk = true;
     this.finaleRain = false;
 
@@ -95,7 +94,7 @@ export default class ShopLesson extends Lesson {
     this.view = {
       shop: fit(-5.05, 4.35, -0.42, 5.75, 0.1),
       give: fit(-5.6, -1.3, -0.5, 3.0),
-      corner: fit(S.CORNER_X - 4.9, S.CORNER_X + 4.2, -0.35, 3.8, 0.1),
+      corner: fit(S.CORNER_X - 5.6, S.CORNER_X + 4.85, -0.35, 3.8, 0.1),
     };
   }
   look(name, dur = 0.75) { this.camAt = name; const v = this.view[name]; return this.glideCamera(v.pos, v.look, dur); }
@@ -117,7 +116,7 @@ export default class ShopLesson extends Lesson {
     const spots = lv === 0 ? (all.length === 1 ? [[0.0, 0]] : [[-0.98, 0], [0.98, 0]]) : [[-1.52, 0], [0, 0], [1.52, 0], [-1.52, 1], [0, 1], [1.52, 1]];
     const free = spots.filter((p) => !keep.some((g) => g.spot && g.spot[0] === p[0] && g.spot[1] === p[1]));
     const need = all.filter((id) => !keep.some((g) => g.userData.id === id));
-    if (r === 0 || lv === 0) shuffleIn(need); else shuffleIn(need);
+    shuffleIn(need);
     need.forEach((id, i) => {
       const p = free[i], g = makeGood(id, big), u = g.userData;
       g.spot = p;
@@ -369,7 +368,7 @@ export default class ShopLesson extends Lesson {
     const x = clamp(a.x, g.beeped ? BAG_R + u.hw + 0.05 : 0.0, S.BELT_X[1] - Math.max(0.3, u.hw * 0.6)), b = V(x, BELT_Y + u.hh, BELT_Z);
     const d = a.distanceTo(b), side = Math.abs(a.x - x) > 0.3;
     g.state = 'fall';
-    this.move(g, clamp(0.12 + d * 0.1, 0.14, 0.42), (e, p) => { g.position.set(a.x + (b.x - a.x) * Ease.out(p), a.y + (b.y - a.y) * (side ? Ease.inOut(p) : p * p) + (side ? Math.sin(p * Math.PI) * 0.35 : 0), a.z + (b.z - a.z) * p); }).then((ok) => { if (!ok) return; snd.set(); this.squash(g); g.state = 'belt'; this.settle(); });
+    this.move(g, clamp(0.12 + d * 0.1, 0.14, 0.42), (e, p) => { g.position.set(a.x + (b.x - a.x) * Ease.out(p), a.y + (b.y - a.y) * (side ? Ease.inOut(p) : p * p) + (side ? Math.sin(p * Math.PI) * 0.35 : 0), a.z + (b.z - a.z) * p); }).then((ok) => { if (!ok) return; snd.set(); this.squash(g); g.state = 'belt'; });
   }
   // a tap brings it halfway: it hops down off the shelf and waits on the belt, right by the scanner
   hopDown(g) {
@@ -417,7 +416,6 @@ export default class ShopLesson extends Lesson {
     this.idle = 0;
     if (this.next()) this.wait(0.5).then(() => { if (this.phase === 'shop' && this.next() && !this.held) this.prompt(); });
   }
-  settle() { /* the belt takes over in update() */ }
   shine(k, sec) { const l = this.F.light; l.want.setHex(LIT[k]); l.col.setHex(LIT[k]); l.kWant = 1; l.k = 1; l.until = performance.now() + sec * 1000; }
   tickOff(t) {
     t.done = true;
@@ -566,12 +564,11 @@ export default class ShopLesson extends Lesson {
     this.wait(0.7).then(() => {
       for (const c of this.coins) this.root.remove(c); this.coins = [];
       if (last) return;
-      const r = this.round + (this.busy ? 0 : 1);
-      this.turnBoard(false).then(() => { });
+      this.turnBoard(false);
       this.wait(0.27).then(() => this.setOutKeepingTurn(this.cur_r + 1));
-      void r;
     });
-    this.success(f.g.position, '', { payoff: joy, still: 0 });
+    // (the friend goes on enjoying it while the camera comes back and the next round opens)
+    this.success(f.g.position, '', { payoff: last ? joy : Promise.race([joy, this.wait(1.45)]), still: 0 });
   }
   setOutKeepingTurn(r) { const t = this.board.turn, x = t.rotation.x, side = this.board.side; this.setOut(r); t.rotation.x = x; this.board.side = side; }
 
@@ -678,4 +675,3 @@ export default class ShopLesson extends Lesson {
   }
 }
 function shuffleIn(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-void showGo; void photoOf;

@@ -110,7 +110,6 @@ export const GOODS = {
   fish: { kind: 'prop_fish', say: 'fish', w: 1.28, h: 1.0, use: 'toss' },
   book: { kind: 'prop_word_book', say: 'book', w: 1.2, h: 1.12, use: 'read' },
   hat: { kind: 'prop_word_hat', say: 'hat', w: 1.0, h: 1.18, use: 'wear' },
-  scarf: { kind: 'prop_word_scarf', say: 'scarf', w: 1.0, h: 1.22, use: 'wear' },
   car: { kind: 'prop_word_car', say: 'car', w: 1.3, h: 1.05, use: 'toss' },
 };
 // A good, standing on its own middle: userData.hh / hw / hd are its half height, width and depth.
