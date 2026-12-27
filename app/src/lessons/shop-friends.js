@@ -54,12 +54,12 @@ export class Friend {
   // How far forward a roundish thing (half sizes w, h, d) must be, at x, y, to just touch the friend without going in.
   clear(x, y, w, h, d) {
     const P = this.skin(); let z = 0;
-    for (let i = 0; i < P.length; i += 3) { const a = Math.abs(P[i] - x) / w, b = Math.abs(P[i + 1] - y) / h, q = 1 - a * a * a - b * b * b; if (q > 0) z = Math.max(z, P[i + 2] + d * Math.cbrt(q)); }
+    for (let i = 0; i < P.length; i += 3) { const a = Math.abs(P[i] - x) / w, b = Math.abs(P[i + 1] - y) / h, q = 1 - Math.pow(a, 2.4) - Math.pow(b, 2.4); if (q > 0) z = Math.max(z, P[i + 2] + d * Math.sqrt(q)); }
     return z + 0.04;
   }
-  // where a snack is held to be bitten: just below the mouth and to one side, so the face stays in view
+  // where a snack is held to be bitten: just below the mouth and a little to one side, so the face stays in view
   biteAt(o, k) {
-    const u = o.userData, m = this.g.worldToLocal(this.mouth()), w = (u.hw * k) / K, h = (u.hh * k) / K, x = m.x - w * 0.55, y = m.y - h * 0.62;
+    const u = o.userData, m = this.g.worldToLocal(this.mouth()), w = (u.hw * k) / K, h = (u.hh * k) / K, x = m.x - w * 0.3, y = m.y - h * 0.9;
     return V(x, y, this.clear(x, y, w, h, (u.hd * k) / K));
   }
   // ---- walking: along way points at an even pace, turning smoothly, and turning back to us on arrival
@@ -91,7 +91,7 @@ export class Friend {
     this.state = 'going';
     // round behind whoever is coming in, then along the front or the back of the rug
     const dx = this.seat.x - CORNER_X;
-    return this.walk([V(-5.3, 0, -0.9), V(-7.2, 0, this.seat.z > 0 ? 0.6 : -0.9), this.seat], { speed: 2.7, face: -0.06 * dx }).then(() => { this.state = 'seated'; });
+    return this.walk([V(-5.3, 0, -0.9), V(-7.2, 0, this.seat.z > 0 ? -0.2 : -0.9), this.seat], { speed: 2.7, face: -0.06 * dx }).then(() => { this.state = 'seated'; });
   }
   // ---- arms: brought forward round whatever is held
   reach(k, dur = 0.3) {
@@ -145,7 +145,7 @@ export class Friend {
     const go = (a, b, dur, arc = 0, k0 = null, k1 = null) => s.anim(dur, (e, p) => { o.position.lerpVectors(a, b, e); o.position.y += Math.sin(p * Math.PI) * arc; if (k0 !== null) o.scale.setScalar(k0 + (k1 - k0) * e); }, Ease.inOut);
     if (kind === 'bite') {
       const near = this.biteAt(o, k);
-      this.reach(1.6, 0.34);
+      this.reach(1.35, 0.34);
       await go(over, near, 0.34, 0.05, small, k / K);
       sfx.crunch(); this.crumbs(near); this.bitten(o);
       await s.anim(0.3, (_, p) => { o.position.y = near.y + Math.sin(p * Math.PI) * 0.04; });
@@ -197,7 +197,7 @@ export class Friend {
     const f = this.g.userData.face; if (f) setFace(f, 'joy');
     try {
       if (use === 'bite') { const p0 = o.position.clone(), n = this.biteAt(o, o.scale.x * K);
-        this.reach(1.6, 0.28); await s.anim(0.28, (e) => o.position.lerpVectors(p0, n, e), Ease.inOut); sfx.crunch(); this.crumbs(n); this.bitten(o); if (this.g.userData.talk) this.g.userData.talk(0.6);
+        this.reach(1.35, 0.28); await s.anim(0.28, (e) => o.position.lerpVectors(p0, n, e), Ease.inOut); sfx.crunch(); this.crumbs(n); this.bitten(o); if (this.g.userData.talk) this.g.userData.talk(0.6);
         await s.wait(0.2); this.reach(1, 0.3); await s.anim(0.3, (e) => o.position.lerpVectors(n, p0, e), Ease.inOut);
       } else if (use === 'toss') await this.toss();
       else if (use === 'hug') { fx.float(this.at(0.75, 2.3, 0.6), '♥', { color: '#ff7a9a', size: 6 }); await this.rock(); }
