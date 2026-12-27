@@ -139,7 +139,7 @@ export default class HatchLesson extends Lesson {
   slotPos(n, i) { const [x, z] = n.slots[i]; return V(n.x + x * n.s, n.y * n.s, n.z + z * n.s); }
 
   // Roll through the air to a place: it turns about its own middle, end over end, the way it travels.
-  async fly(e, to, { h = 0.7, dur = 0.7, turns = 1, delay = 0, quiet = false } = {}) {
+  async fly(e, to, { h = 0.7, dur = 0.7, turns = 1, delay = 0, quiet = false, over = false } = {}) {
     const tok = (e.fly = {}), from = e.g.position.clone(), body = e.u.body;
     const dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz) || 1, axis = V(dz / l, 0, -dx / l).applyQuaternion(_q.copy(e.g.quaternion).invert());
     const q = new T.Quaternion();
@@ -147,7 +147,7 @@ export default class HatchLesson extends Lesson {
     if (e.fly !== tok) return false;
     await this.s.anim(dur, (_, p) => {
       if (e.fly !== tok) return;
-      const m = p * (1.25 - 0.25 * p);
+      const m = over ? p * p * (3 - 2 * p) : p * (1.25 - 0.25 * p); // (over: up first and down last, clear of the eggs in between)
       e.g.position.lerpVectors(from, to, m); e.g.position.y += 4 * p * (1 - p) * h;
       this.roll(e, q.setFromAxisAngle(axis, Ease.inOut(p) * turns * Math.PI * 2));
     });
@@ -218,11 +218,12 @@ export default class HatchLesson extends Lesson {
   }
   restock() {
     let k = 0;
+    const delay = this.eggs.some((e) => e.state === 'basket' && e.fly) ? 0.45 : 0; // (one she let go of is still on its way home: let it land)
     for (const s of [...this.spots].sort((a, b) => a.p.x - b.p.x)) if (!s.egg) {
       const e = this.newEgg(this.ci++);
       e.g.rotation.y = this.ci * 1.3; e.spot = s; s.egg = e; e.state = 'basket';
       this.setEgg(e, V(6.2 + k * 0.8, 0.02, s.p.z + 0.2));
-      this.fly(e, s.p, { h: 1.0, dur: 0.8, turns: 2 }); k++;
+      this.fly(e, s.p, { h: 1.55, dur: 0.85, turns: 2, over: true, delay }); k++;
     }
   }
   egg() { return this.nests[0].eggs.find((e) => e.state === 'nest'); }
@@ -651,8 +652,8 @@ export default class HatchLesson extends Lesson {
   }
   putIn(e, i) {
     if (e.spot) e.spot.egg = null;
-    const d = e.g.position.distanceTo(this.slotPos(this.nest, i));
-    this.toNest(e, this.nest, i, { h: d > 1.6 ? 1.0 : 0.12, dur: clamp(0.16 + d * 0.17, 0.2, 0.62), turns: d > 1.6 ? 1 : 0 });
+    const a = e.g.position, b = this.slotPos(this.nest, i), d = a.distanceTo(b), far = d > 1.6, way = this.inWay(a, b);
+    this.toNest(e, this.nest, i, { h: far ? 1.25 : way ? 1.05 : 0.12, dur: Math.max(way ? 0.46 : 0, clamp(0.16 + d * 0.17, 0.2, 0.62)), turns: far ? 1 : 0, over: far || way, delay: far && this.eggs.some((q) => q.state === 'basket' && q.fly) ? 0.3 : 0 }); // (let one on its way home pass first)
     const n = this.nest.eggs.length;
     this.turnCard(this.ask, n);
     this.say(`${NUM[n]}!`, { voice: false }); sfx.step(n - 1, this.ask, { soft: true, vol: 0.13 });
@@ -660,10 +661,19 @@ export default class HatchLesson extends Lesson {
     this.phase = 'warm'; this.mumJoy();
     this.s.wait(0.55).then(() => { if (this.phase === 'warm') this.teach('rub'); });
   }
+  // does another egg stand between here and there?
+  inWay(a, b) {
+    const x = b.x - a.x, z = b.z - a.z, l = x * x + z * z || 1;
+    return this.eggs.some((q) => {
+      if (q.state !== 'nest' && q.state !== 'basket') return false;
+      const p = q.g.position, k = clamp(((p.x - a.x) * x + (p.z - a.z) * z) / l, 0, 1);
+      return Math.hypot(a.x + x * k - p.x, a.z + z * k - p.z) < 0.66 && Math.hypot(p.x - b.x, p.z - b.z) > 0.1;
+    });
+  }
   home(e, tapped) {
     e.state = 'basket';
     if (tapped) { e.sv = -2; e.vz += 1; }
-    this.fly(e, e.spot.p, { h: tapped ? 0.05 : 0.5, dur: tapped ? 0.2 : 0.5, turns: 0 });
+    this.fly(e, e.spot.p, { h: tapped ? 0.05 : 1.05, dur: tapped ? 0.2 : 0.55, turns: 0, over: !tapped });
   }
   // the nest is full: the extra one bumps against the others and rolls gently back
   async tooMany(e) {
@@ -672,7 +682,7 @@ export default class HatchLesson extends Lesson {
     sfx.nope();
     const rim = V(this.nest.x + 1.12, 0.62, this.nest.z + 0.85);
     if (!(await this.fly(e, rim, { h: 0.05, dur: 0.16, turns: 0 }))) return;
-    this.fly(e, e.spot.p, { h: 0.55, dur: 0.75, turns: 1 });
+    this.fly(e, e.spot.p, { h: 1.1, dur: 0.75, turns: 1, over: true });
     this.prompt();
   }
 
@@ -715,7 +725,7 @@ export default class HatchLesson extends Lesson {
   update(dt, t) {
     const now = performance.now();
     for (const p of this.ptrs.values()) {
-      if (p.drag) { if (p.lift < 1) { p.lift = Math.min(1, p.lift + dt * 11); if (p.moved) this.place(p); else p.drag.g.position.y = p.from.y + 0.1 * p.lift; } this.idle = 0; }
+      if (p.drag) { if (p.lift < 1) { p.lift = Math.min(1, p.lift + dt * 32); if (p.moved) this.place(p); else p.drag.g.position.y = p.from.y + 0.1 * p.lift; } this.idle = 0; }
       else if (p.egg && p.egg.state === 'nest' && now - p.t > 220) { this.idle = 0; p.egg.touchT = now; this.warm(p.egg, dt * 0.16); this.print(p.egg, p.x, p.y); } // a still, warm hand
     }
     for (const e of this.eggs) this.eggLife(e, dt, t, now);
