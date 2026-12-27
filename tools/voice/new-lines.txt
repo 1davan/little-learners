@@ -1872,3 +1872,17 @@ The fox's awake! Tap it!
 The hedgehog's awake! Tap it!
 Not here! Try another!
 Tap the houses! Shh!
+Let's hatch some eggs!
+One more!
+Rub the egg!
+Tap the egg!
+Rub the eggs!
+Tap the eggs!
+Put in two eggs!
+Put in three eggs!
+Put in four eggs!
+Tap the nest with one!
+Tap the nest with two!
+Tap the nest with three!
+Tap the nest with four!
+Tap the nest with five!
