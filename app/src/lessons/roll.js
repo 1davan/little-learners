@@ -92,6 +92,9 @@ export default class RollLesson extends Lesson {
     // blue behind the box), the digger and the brick stacks go too
     for (const o of this.meadow.children) if (o.isGroup && !o.userData.cloud && o.position.x > 3 && o.position.x < 16 && o.position.z > -16) o.visible = false;
     for (const o of this.meadow.children) if (o.isGroup && o.position.x < -7 && o.position.x > -14 && o.position.z > -7) o.visible = false;   // (a cone and a barrier half cut off beside Pip)
+    // the sandpit is stretched well past both ends of the table and the nest: its rim crossed the picture under the nest
+    // like a crack in the ground
+    for (const o of this.meadow.children) if (o.isMesh && o.renderOrder === -3) o.scale.x = 2.2;
     this.root.add(this.meadow);
     this.sunG = this.meadow.children.find((o) => o.userData.sun) || null;
     if (this.sunG) this.sunG.scale.setScalar(0.85);
@@ -1922,7 +1925,7 @@ export default class RollLesson extends Lesson {
         pts.push(V3(Math.min(x, bw.x) - 0.5, top(P.col), 0), V3(Math.max(x + 1.5, bw.x + 0.5), Math.max(topY(this.trackH(P.col + 1)) + R * 2 + 0.5, bw.y) + 1.75, 0));
       }
       else if (P.k === 'up' && P.state !== 'up' && ahead(x)) pts.push(V3(x - 0.5, top(P.col), 0), V3(x + 0.5, top(P.col - 1), 0));
-      else if (P.k === 'plank' && P.state !== 'down' && ahead(x)) pts.push(V3(x + 0.2, top(P.col), 0), V3(x + 0.6, top(P.col) + 1.3, 0), V3(x + 2.6, top(P.col), 0));
+      else if (P.k === 'plank' && P.state !== 'down' && ahead(x)) pts.push(V3(x + 0.2, top(P.col), 0), V3(x + 0.6, top(P.col) + 2.7, 0), V3(x + 2.6, top(P.col), 0));
       else if (P.k === 'door' && P.state !== 'open' && ahead(x)) {
         // the whole door house (roof apex too) and its button with room round it
         pts.push(V3(P.x - 0.4, top(P.col) + 2.4, 0), V3(colX(P.btnCol) + 0.4, top(P.btnCol) - 0.75, 0));

@@ -1,5 +1,6 @@
 // Who says moo? helpers: the farm spots animals stand in, the sound bubble, and each animal's signature move.
 import * as T from '../three.js';
+import { scene, onBeforeRender } from '../engine/stage.js';
 import { mesh, geo, toon, toonUnique, basic } from '../engine/toon.js';
 import { physics } from '../engine/physics.js';
 import { makeHay, makeTree, makeFlower, makePumpkin, makeLanternPost } from '../engine/scenery.js';
@@ -284,7 +285,8 @@ export function makeBackdrop(level) {
 }
 
 // ---- the sound bubble: a speech bubble by Pip with a picture of the animal (or just a note, on Levels 2-3) ----
-const pics = new Map();   // kind → a photo of our own model's head on white
+const SKY = 0xbfe3f5;     // the pictures' soft blue: white wool and hide stand out from it
+const pics = new Map();   // kind → a photo of our own model's head on SKY
 // takes the photo once per kind, from the animal standing ready for the round
 export function takePicture(kind, a) {
   if (pics.has(kind)) return;
@@ -293,9 +295,9 @@ export function takePicture(kind, a) {
   const c = h && h !== a ? h.getWorldPosition(new T.Vector3()) : a.localToWorld(new T.Vector3(0, 1.6, 0));
   const box = new T.Box3().setFromObject(a), top = box.max.y;
   if (an.mouth) c.y = a.localToWorld(new T.Vector3(...an.mouth)).y;
-  const half = (top - c.y) * 0.5 + 0.28;               // from just under the chin to the top of the ears
+  const half = ((top - c.y) * 0.5 + 0.28) * 1.5;       // from the chest to the top of the ears
   c.y = top - half + 0.06; c.x = a.position.x;
-  const cv = photoCanvas(a, { bg: 0xffffff, size: 256, focus: c, radius: half * 1.12 });
+  const cv = photoCanvas(a, { bg: SKY, size: 256, focus: c, radius: half * 1.12 });
   if (cv) pics.set(kind, cv);
 }
 const texCache = new Map();
@@ -304,6 +306,11 @@ function drawNote(x, col) {
   x.beginPath(); x.moveTo(110, 146); x.lineTo(110, 72); x.lineTo(158, 60); x.lineTo(158, 134); x.stroke();
   x.lineWidth = 20; x.beginPath(); x.moveTo(111, 78); x.lineTo(157, 66); x.stroke();
   for (const [cx, cy] of [[97, 148], [145, 136]]) { x.beginPath(); x.ellipse(cx, cy, 19, 14, -0.35, 0, Math.PI * 2); x.fill(); }
+}
+// sound waves either side
+function waves(x, col) {
+  x.strokeStyle = col; x.lineWidth = 8; x.lineCap = 'round';
+  for (const s of [-1, 1]) for (const r of [14, 30]) { x.beginPath(); x.arc(128 + s * 58, 112, r, s < 0 ? Math.PI * 0.75 : -Math.PI * 0.25, s < 0 ? Math.PI * 1.25 : Math.PI * 0.25); x.stroke(); }
 }
 function bubbleTex(kind, col) {
   const pic = kind && pics.get(kind), key = (pic ? kind : 'note') + col;
@@ -315,11 +322,22 @@ function bubbleTex(kind, col) {
   // tail towards Pip (bottom-left)
   x.beginPath(); x.moveTo(52, 170); x.lineTo(22, 240); x.lineTo(96, 192); x.closePath(); x.fill(); x.stroke();
   x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(128, 112, 98, 82, 0, 0, Math.PI * 2); x.fill();
-  if (pic) { x.save(); x.beginPath(); x.ellipse(128, 112, 97, 81, 0, 0, Math.PI * 2); x.clip(); x.drawImage(pic, 128 - 74, 112 - 72, 148, 148); x.restore(); }
-  else drawNote(x, col);
-  // sound waves either side
-  x.strokeStyle = col; x.lineWidth = 8; x.lineCap = 'round';
-  for (const s of [-1, 1]) for (const r of [14, 30]) { x.beginPath(); x.arc(128 + s * 58, 112, r, s < 0 ? Math.PI * 0.75 : -Math.PI * 0.25, s < 0 ? Math.PI * 1.25 : Math.PI * 0.25); x.stroke(); }
+  if (pic) {
+    // the animal's head fills a soft blue window, its ears just under the top edge and the neck running out at the bottom
+    const px = pic.getContext('2d').getImageData(0, 0, pic.width, pic.height), D = px.data, [r, gr, b] = D;
+    let top = pic.height;
+    for (let i = 0; i < D.length; i += 4) {
+      const off = Math.abs(D[i] - r) + Math.abs(D[i + 1] - gr) + Math.abs(D[i + 2] - b);
+      if (off < 10) D[i + 3] = 0; else if (off > 40) top = Math.min(top, Math.floor(i / 4 / pic.width));
+    }
+    const cut = document.createElement('canvas'); cut.width = pic.width; cut.height = pic.height;
+    cut.getContext('2d').putImageData(px, 0, 0);
+    x.save(); x.beginPath(); x.ellipse(128, 112, 91, 75, 0, 0, Math.PI * 2); x.clip();
+    x.fillStyle = `rgb(${r},${gr},${b})`; x.fillRect(0, 0, 256, 256);
+    waves(x, col);                                      // (the call rings out from behind its head)
+    const z = 250; x.drawImage(cut, 128 - z / 2, 45 - (top / pic.height) * z, z, z); x.restore();
+  }
+  else { drawNote(x, col); waves(x, col); }
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
   texCache.set(key, t);
   return t;
@@ -387,6 +405,31 @@ function rest(a, pts, y) {
   for (const p of pts) lo = Math.min(lo, e[1] * p.x + e[5] * p.y + e[9] * p.z);
   a.position.y = y - lo;
 }
+// Keeps an animal that lies down exactly on the ground as it is drawn: each frame, after the body has been posed (arms,
+// breathing) and just before the render, its lowest skin is put at y. Ears and tail are soft: they don't prop it up.
+const SOFT = /^(ear|tail)/;
+function lieOn(a, y) {
+  const list = [], v = new T.Vector3();
+  a.traverse((m) => {
+    if (!m.isSkinnedMesh || !m.visible || m.userData.outline) return;
+    const at = m.geometry.attributes, n = at.position.count, step = Math.max(1, Math.floor(n / 420));
+    const soft = m.skeleton.bones.map((b) => SOFT.test(b.name));
+    for (let i = 0; i < n; i += step) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (soft[at.skinIndex.getComponent(i, k)]) w += at.skinWeight.getComponent(i, k);
+      if (w < 0.3) list.push([m, i]);
+    }
+  });
+  const off = onBeforeRender(() => {
+    let top = a; while (top.parent) top = top.parent;
+    if (top !== scene) { off(); return; }                 // (the game was closed)
+    a.updateMatrixWorld(true);
+    let lo = Infinity;
+    for (const [m, i] of list) { m.getVertexPosition(i, v); lo = Math.min(lo, v.applyMatrix4(m.matrixWorld).y); }
+    a.position.y += y - 0.02 - lo;                        // (a touch into the soft mud)
+  });
+  return off;
+}
 const ramp = (p, a, b) => Ease.inOut(Math.max(0, Math.min(1, (p - a) / (b - a))));
 
 export const SIGNATURE = {
@@ -409,26 +452,35 @@ export const SIGNATURE = {
     });
     h.remove(tuft); h.rotation.z = r0; h.rotation.x = x0;
   },
-  // the pig flops onto its side in a mud puddle, rolls right over, and gets up muddy (and stays muddy)
+  // the pig flops onto its side in a mud puddle, rolls onto its back for a good wriggle with its feet in the air, and
+  // gets up muddy (and stays muddy). Its face is in view all the way, and its back lies in the mud.
   async pig(s, a, root) {
-    const home = a.position.clone(), yaw = a.rotation.y, order = a.rotation.order, wet = a.userData.spot === 'pond';
+    const u = a.userData, home = a.position.clone(), yaw = a.rotation.y, order = a.rotation.order, wet = u.spot === 'pond';
     const pts = groundPts(a), tall = pts.reduce((h, p) => Math.max(h, p.y), 0) * a.scale.y;
     const side = home.x > 0.3 ? 1 : -1;                  // it lies with its head toward the middle of the row
     puddle(s, root, a, 'mud');
     a.rotation.order = 'ZYX';                             // (turns about its own length first, then tips over)
+    const was = { noWalk: u.noWalk, noAir: u.noAir, noLook: u.noLook }, tail = u.bones?.tail1, t0 = tail && tail.scale.clone();
+    Object.assign(u, { noWalk: true, noAir: true, noLook: true });   // (no steps, no looking about while it lies down)
+    const offs = lieOn(a, home.y);
     let down = false, dirty = false;
-    // lean away, flop over, one slow roll along its length with a wriggle, and up again
-    await s.anim(1.9, (_, p) => {
-      const tip = ramp(p, 0.08, 0.3) - ramp(p, 0.76, 1), roll = ramp(p, 0.26, 0.78);
-      const z = side * (tip * 1.5 - 0.14 * Math.sin(Math.min(1, p / 0.12) * Math.PI) + tip * Math.sin(p * 26) * 0.05);
+    await s.anim(2.1, (_, p) => {
+      const tip = ramp(p, 0.07, 0.27) - ramp(p, 0.78, 1), back = ramp(p, 0.2, 0.42) - ramp(p, 0.66, 0.84);
+      const wriggle = Math.sin((p - 0.38) * 34) * ramp(p, 0.36, 0.44) * (1 - ramp(p, 0.62, 0.7));
+      const z = side * (tip * 1.5 - 0.14 * Math.sin(Math.min(1, p / 0.1) * Math.PI) + wriggle * 0.05);
       a.rotation.z = z;
-      a.rotation.y = yaw + side * roll * Math.PI * 2;
+      a.rotation.y = yaw + side * (back * 1.2 + wriggle * 0.24);
       a.position.x = home.x + Math.sin(z) * tall * 0.5;  // (it stays over the puddle)
-      rest(a, pts, home.y);
-      if (!down && p > 0.27) { down = true; sfx.splash(); bits(s, root, new T.Vector3(home.x, home.y + 0.25, home.z + 0.5), wet ? 0x7fd0ff : 0x6b4423, 9, { up: 2.6, spread: 2.0, r: 0.1 }); }
+      if (u.pose) { u.pose.up = -0.42 * tip + 0.35 * back; u.pose.leg = 0.3 * Math.max(0, wriggle); }   // arms in at its sides, then waving
+      if (tail) tail.scale.copy(t0).multiplyScalar(1 - 0.75 * tip);   // (the curly tail squashes flat under it)
+      if (!down && p > 0.24) { down = true; sfx.splash(); bits(s, root, new T.Vector3(home.x, home.y + 0.25, home.z + 0.5), wet ? 0x7fd0ff : 0x6b4423, 9, { up: 2.6, spread: 2.0, r: 0.1 }); }
       // the mud stays on: soft painted splats on its skin (the model's hidden 'cloth_mud' layer), all level
-      if (!dirty && !wet && p > 0.5) { dirty = true; a.userData.wear?.('cloth_mud', true); }
+      if (!dirty && !wet && p > 0.5) { dirty = true; u.wear?.('cloth_mud', true); }
     });
+    offs();
+    Object.assign(u, was);
+    if (u.pose) { u.pose.up = 0; u.pose.leg = 0; }
+    if (tail) tail.scale.copy(t0);
     a.rotation.order = order;
     a.rotation.set(0, yaw, 0); a.position.copy(home);
   },
