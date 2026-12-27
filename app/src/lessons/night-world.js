@@ -14,7 +14,7 @@ export const LEDGE = 2.1;
 // where the homes stand: front left, front right, then the ledge: left, middle, right
 export const PLACES = [[-4.15, 0, 0.2, 0.2], [4.15, 0, 0.2, -0.2], [-3.95, LEDGE, -3.25, 0.12], [0, LEDGE, -3.45, 0], [3.95, LEDGE, -3.25, -0.12]];
 // the snowdrifts they hide behind (x, z of the drift) and where they come out to
-export const SPOTS = [{ x: -1.75, z: 0.95 }, { x: 1.7, z: 0.85 }, { x: 0, z: 1.1 }];
+export const SPOTS = [{ x: -1.5, z: 0.95 }, { x: 1.6, z: 0.85 }, { x: 0, z: 1.1 }];
 export const DRIFT = 0.72;
 export const CARRY_Z = 3.0;   // in her hand, an animal is in front of everything
 
@@ -125,7 +125,7 @@ export function makeWorld(root, level) {
   // pines along the hill, none behind a doorway
   const pines = [[-9.6, -1.2, 1.25], [-7.6, -4.4, 1.0], [-10.8, -4.6, 1.5], [-6.1, -7.0, 0.95], [-8.4, -8.2, 1.35], [-2.1, -8.2, 0.9], [2.4, -8.6, 1.1], [6.4, -6.9, 1.0], [8.7, -8.1, 1.4], [7.8, -4.3, 1.05], [10.6, -4.4, 1.5], [9.9, -1.0, 1.2], [-12.4, 0.6, 1.5], [12.6, 0.8, 1.5]]
     .map(([x, z, s], i) => ({ x, z, s, y: height(x, z) - 0.3 * s, ry: i * 1.9 }));
-  for (const [layer, tint] of [['prop_scene_pine', 0x9fc0d8], ['snow', 0xf2f5ff]]) { const p = scInstances('prop_scene_pine', layer, pines, { tint, ink: layer === 'snow' ? 0 : 0.03 }); if (p) g.add(p); }
+  for (const [layer, tint] of [['prop_scene_pine', 0x9fc0d8], ['snow', 0xf2f5ff]]) { const p = scInstances('prop_scene_pine', layer, pines, { tint, ink: layer === 'snow' ? 0 : 0.03 }); if (p) g.add(night(p)); }
   const steps = propModel('prop_night_steps');
   if (steps) { steps.position.set(0, 0, edge(0) + 0.95); night(steps); g.add(steps); }
   const moon = makeMoon(level === 1 ? -17 : 17, 14.5, -50, 0.62); g.add(moon);
@@ -155,14 +155,15 @@ export function makeWorld(root, level) {
 export { height as ground };
 
 // The closest view, from a fixed gentle angle, in which every point is on the picture with room for the caption above.
+// Room to spare goes to the sky, not to bare snow in front.
 const PITCH = 0.235;
-export function frame(points, { top = 0.70, bottom = 0.93, side = 0.93, min = 7 } = {}) {
+export function frame(points, { top = 0.70, bottom = 0.93, side = 0.95, min = 7 } = {}) {
   const ty = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), tx = ty * camera.aspect, cs = Math.cos(PITCH), sn = Math.sin(PITCH);
   const q = points.map((p) => [p.x, p.y * cs - p.z * sn, p.y * sn + p.z * cs]); // right, up, toward the camera
   const at = (D) => {
     let x0 = -1e9, x1 = 1e9, y0 = -1e9, y1 = 1e9;
     for (const [u, v, w] of q) { const d = D - w; x0 = Math.max(x0, u - tx * side * d); x1 = Math.min(x1, u + tx * side * d); y0 = Math.max(y0, v - ty * top * d); y1 = Math.min(y1, v + ty * bottom * d); }
-    return x0 <= x1 && y0 <= y1 ? [(x0 + x1) / 2, (y0 + y1) / 2] : null;
+    return x0 <= x1 && y0 <= y1 ? [(x0 + x1) / 2, y0 + (y1 - y0) * 0.72] : null;
   };
   let a = 4, b = 60;
   for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (at(m)) b = m; else a = m; }

@@ -6,7 +6,7 @@
 //   Level 3: who is awake? Sleepy ones go to bed, wide-awake ones (owl, fox, hedgehog) are tapped and run off to play.
 // How it is built:
 //   night-light.js  the torch and the lamps (extra lines in the toon materials, no real lights)
-//   night-world.js  the snow, the ledge, the sky, and the camera that frames what each round needs
+//   night-world.js  the snow, the ledge, the sky, and the camera that frames all of it
 //   night-cast.js   the animals: shining eyes, sleep       night-pond.js  the frozen pond where the awake ones play
 //   night-sound.js  yawns and tiny snores
 // Touch is handled here, straight from the pointer, because the light has to answer in the same frame and never stop
@@ -15,7 +15,7 @@
 //   it up without lifting   tap = the light goes there, and a found animal hops one hop toward it
 import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
-import { camera, project, screenRadius, screenToPlaneZ, setCamera } from '../engine/stage.js';
+import { project, screenRadius, screenToPlaneZ, setCamera } from '../engine/stage.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { setFace } from '../engine/actors.js';
@@ -79,27 +79,22 @@ export default class NightLesson extends Lesson {
     this.shown = {};         // which moves she has been shown
     this.finger = null; this.hold = null; this.bedded = 0;
     this.wire();
-    const v = this.view(0); setCamera(v.pos, v.look);
+    const v = this.view(); setCamera(v.pos, v.look);
     // the light is already on, resting on the snow, before she touches anything
     const p = project(V(this.plan.rounds[0].who[0][1] === 0 ? 1.5 : -1.5, 0.2, 2.6));
     this.torch.to(p.x, p.y); this.torch.want = 1;
   }
 
   // ---------- the camera ----------
-  view(r) {
-    const R = this.plan.rounds[r], pts = [];
-    for (const [, s] of R.who) { const S = SPOTS[s]; pts.push(V(S.x - 0.9, 0, 3.15), V(S.x + 0.9, 0, 3.15), V(S.x, 1.75, S.z - 0.4)); }
-    const box = (h) => { const [w, t] = HOME[h.who]; pts.push(V(h.x - w, h.y, h.z + 1.3), V(h.x + w, h.y, h.z + 1.3), V(h.x - w * 0.8, h.y + t, h.z), V(h.x + w * 0.8, h.y + t, h.z)); };
-    for (const h of this.homes) if (this.level === 2 || h.busy || this.asked(R).includes(h.who)) box(h);   // (her own work is never half off the picture)
+  // the whole village and every hiding place, all evening long: nothing half off the picture, no camera to wait for
+  view() {
+    const pts = [];
+    for (const { x, z } of SPOTS) pts.push(V(x - 0.9, 0, 3.15), V(x + 0.9, 0, 3.15), V(x, 1.75, z - 0.4));
+    for (const h of this.homes) { const [w, t] = HOME[h.who]; pts.push(V(h.x - w, h.y, h.z + 1.3), V(h.x + w, h.y, h.z + 1.3), V(h.x - w * 0.8, h.y + t, h.z), V(h.x + w * 0.8, h.y + t, h.z)); }
     if (this.pond) { const q = this.pond.at; pts.push(V(q.x + 1.9, 0, q.z + 1.6), V(q.x - 1.9, 1.7, q.z)); }
     return frame(pts);
   }
-  creationView() {
-    const pts = [V(0, 0, 2.6)];
-    for (const h of this.homes) { const [w, t] = HOME[h.who]; pts.push(V(h.x - w, h.y, h.z + 1.4), V(h.x + w, h.y, h.z + 1.4), V(h.x, h.y + t, h.z)); }
-    if (this.pond) pts.push(V(this.pond.at.x + 1.9, 0, this.pond.at.z + 1.6));
-    return { ...frame(pts, { top: 0.72 }), dur: 1.4 };
-  }
+  creationView() { return { ...this.view(), dur: 1.4 }; }
   asked(R) { return this.level === 0 ? R.who.map((w) => w[0]) : R.homes || this.homes.filter((h) => !h.busy).map((h) => h.who); }
 
   // ---------- a round ----------
@@ -109,12 +104,11 @@ export default class NightLesson extends Lesson {
     this.want = this.asked(R);
     this.acts = R.who.map(([k, s]) => { const f = this.friends.find((q) => q.kind === k); f.spot = SPOTS[s]; return f; });
     this.acts.forEach((f, i) => this.peek(f, i * 0.35));
-    if (r > 0) this.s.wait(0.75).then(() => { const v = this.view(r); this.glideCamera(v.pos, v.look, 1.1); });
     this.s.wait(r ? 0.9 : 0.15).then(() => { if (this.round === r) this.cue(); });
   }
   // up from behind the drift, until only its two eyes show in the dark
   peek(f, wait) {
-    const { x, z } = f.spot, top = DRIFT + 0.36 - f.eyeY;
+    const { x, z } = f.spot, top = Math.min(DRIFT + 0.36 - f.eyeY, 0.26);   // (a low one keeps its feet behind the snow)
     f.state = 'peek'; f.g.rotation.set(0, 0, 0);
     this.s.wait(wait).then(() => {
       f.g.position.set(x, top - 1.35, z - 0.55); f.g.visible = true;
@@ -307,8 +301,9 @@ export default class NightLesson extends Lesson {
     const low = a.y < h.y + 0.4, tall = f.kind === 'bunny' || f.kind === 'owl';   // (ears that reach the lintel)
     const c1 = V(a.x + (h.way.x - a.x) * (low ? 0.2 : 0.5), Math.max(a.y, h.way.y) + (low ? 1.5 : 0.55), a.z - 0.3), c2 = h.way, b = h.inside;
     f.pool.want = 0.55;
-    this.settled(f);
-    await this.move(f, low ? 0.85 : 0.68, (q) => {
+    const dur = (low ? 0.65 : 0.5) + 0.055 * a.distanceTo(h.inside);     // further is longer: a hop, never a zip
+    this.settled(f, dur);
+    await this.move(f, dur, (q) => {
       const e = io(q), i = 1 - e;
       p.set(0, 0, 0).addScaledVector(a, i * i * i).addScaledVector(c1, 3 * i * i * e).addScaledVector(c2, 3 * i * e * e).addScaledVector(b, e * e * e);
       const duck = Math.sin(Math.max(0, Math.min(1, (e - (tall ? 0.3 : 0.45)) / (tall ? 0.7 : 0.55))) * Math.PI);
@@ -345,10 +340,10 @@ export default class NightLesson extends Lesson {
     if (f.awake) this.bounce(f);
   }
   // this animal is where it belongs: the round ends with the last one, and the next eyes are already on their way up
-  settled(f) {
+  settled(f, dur = 0.7) {
     this.acts = this.acts.filter((q) => q !== f);
     if (this.acts.length) { this.want = this.asked(this.plan.rounds[this.round]); return; }
-    this.payoffP = this.wait(f.awake ? 0.7 : 0.95);
+    this.payoffP = this.wait(this.round === this.totalRounds - 1 ? dur + 0.9 : dur + 0.2);   // (the last lamp comes on before the ending)
     this.success(f.g.position.clone(), '', { watch: false, still: 0.05 });
   }
 
