@@ -325,7 +325,7 @@ export default class SnowmanLesson extends Lesson {
       if (q < R * R) t = Math.min(t, p - Math.sqrt(R * R - q));
     }
     for (const n of this.balls) {        // and over the other snowballs lying about
-      if (n === b || n.state !== 'rest') continue;
+      if (n === b || !(n.state === 'rest' || n.going)) continue;
       _c.subVectors(n.o.position, o);
       const R = n.r + b.r * 0.985, p = _c.dot(d), q = _c.lengthSq() - p * p;
       if (q < R * R) t = Math.min(t, p - Math.sqrt(R * R - q));
@@ -443,11 +443,19 @@ export default class SnowmanLesson extends Lesson {
   }
   clear(b, p) {
     for (const n of this.balls) {
-      if (n === b || n.state !== 'rest') continue;
+      if (n === b || !(n.state === 'rest' || n.going)) continue;
       const R = n.r + b.r * 0.985; _c.subVectors(p, n.o.position); const d = _c.length();
       if (d < R && d > 1e-4) p.addScaledVector(_c, (R - d) / d);
     }
     if (p.y < b.r * SINK) p.y = b.r * SINK;
+  }
+  // up and over any snowball on the way (rolling round it, as on a bump)
+  over(b, p) {
+    for (const n of this.balls) {
+      if (n === b || n.state !== 'rest') continue;
+      const q = n.o.position, R = n.r + b.r, h = R * R - (p.x - q.x) ** 2 - (p.z - q.z) ** 2;
+      if (h > 0) p.y = Math.max(p.y, q.y + Math.sqrt(h));
+    }
   }
   // other snowballs in the way are nudged along, rolling
   shove(b) {
@@ -528,7 +536,7 @@ export default class SnowmanLesson extends Lesson {
     await this.s.anim(dur, (_, p) => {
       const e = p * p * (3 - 2 * p), f = p * p;
       b.o.position.set(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * f + Math.sin(p * Math.PI) * up, from.z + (to.z - from.z) * e);
-      if (p < 0.9) this.clear(b, b.o.position);
+      this.over(b, b.o.position);
       b.o.quaternion.slerpQuaternions(q0, Q, e);
     });
     snd.pomf(b.r);
@@ -571,6 +579,7 @@ export default class SnowmanLesson extends Lesson {
   async goHome(b) {
     const from = b.o.position.clone(), to = this.freeHome(b), h = b.r * SINK, high = from.y > h + 0.3, p = V(), S = (k) => k * k * (3 - 2 * k);
     const lane = Math.max(from.z, LINE + 1.3);
+    b.going = true;
     await this.s.anim(high ? 0.95 : 0.85, (_, k) => {
       const ex = S(Math.min(1, k / 0.72)), ez = S(clamp((k - 0.4) / 0.6, 0, 1)), z = from.z + (lane - from.z) * S(Math.min(1, k / 0.3)), f = Math.min(1, k / 0.55);
       p.set(from.x + (to.x - from.x) * ex, high ? Math.max(h, from.y + (h - from.y) * f * f + Math.sin(f * Math.PI) * 0.3) : h, z + (to.z - z) * ez);
@@ -583,7 +592,7 @@ export default class SnowmanLesson extends Lesson {
       b.speed = 3;
       this.moveBall(b, p);
     });
-    b.state = 'rest'; b.hurry = false;
+    b.going = false; b.state = 'rest'; b.hurry = false;
   }
   freeHome(b) {        // its old place, unless another ball has rolled there
     const p = b.home.clone(); p.y = b.r * SINK;
@@ -599,7 +608,7 @@ export default class SnowmanLesson extends Lesson {
     const p = b.o.position.clone(), to = this.keepIn(b, p.clone()); to.y = b.r * SINK;
     for (const o of this.balls) if (o !== b && o.state === 'rest') { const need = 2 * Math.sqrt(o.r * b.r); const d = to.x - o.o.position.x; if (Math.abs(d) < need && Math.abs(to.z - o.o.position.z) < need) to.x = o.o.position.x + (d < 0 ? -1 : 1) * need; }
     const from = p.clone();
-    await this.s.anim(clamp(Math.sqrt((from.y - to.y) / 6), 0.14, 0.5), (_, k) => { p.set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k * k, from.z + (to.z - from.z) * k); this.moveBall(b, p); });
+    await this.s.anim(clamp(Math.sqrt((from.y - to.y) / 6), 0.14, 0.5), (_, k) => { p.set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k * k, from.z + (to.z - from.z) * k); this.over(b, p); this.moveBall(b, p); });
     this.moveBall(b, to);
     snd.pomf(b.r * 0.8); this.puffs.burst(to.x, 0.05, to.z + b.r * 0.4, 9, { ring: b.r * 0.7, size: 0.06, speed: 1, up: 1.1 });
     b.v.set(0, 0, 0); b.state = 'rest';
