@@ -99,7 +99,8 @@ export class Snow {
       this.acc -= 1;
       const d = this.d[this.i = (this.i + 1) % this.n];
       if (d.on) continue;
-      d.on = true; d.x = rnd(x - w, x + w); d.y = y - Math.random() * 0.4; d.z = rnd(-2.4, 3.8); d.v = rnd(2.7, 3.7); d.k = rnd(0.75, 1.5); d.ph = rnd(0, 6.3); d.r = rnd(0, 3); d.w = rnd(-1.6, 1.6); d.age = 0;
+      d.on = true; d.x = rnd(x - w, x + w); d.y = y - Math.random() * 0.4; const near = Math.random() < 0.22; d.z = near ? rnd(1.6, 3.8) : rnd(-3.4, 0.1); d.v = rnd(2.7, 3.7); d.k = near ? rnd(0.6, 0.95) : rnd(0.8, 1.5); // (most fall behind the friends: their faces stay clear)
+      d.ph = rnd(0, 6.3); d.r = rnd(0, 3); d.w = rnd(-1.6, 1.6); d.age = 0;
     }
   }
   update(dt, land) {

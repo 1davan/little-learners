@@ -207,13 +207,23 @@ export class Pals {
     await s.anim(0.55, (e) => { a.copy(rest); m.localToWorld(a); if (fit) a.y -= fit.y * k1; g.position.lerpVectors(P0, a, e); g.position.y += Math.sin(e * Math.PI) * 0.55; g.position.z += Math.sin(e * Math.PI) * 0.5; g.scale.setScalar(lerp(k0, k1, e)); g.rotation.set(r0.x * (1 - e), lerp(r0.y, m.rotation.y, e), r0.z * (1 - e)); }, Ease.inOut);
     this.L.root.remove(g); m.userData.wear(layer, true); wsound.pat();
   }
-  off(name) { this.m.userData.wear(LAYER[name], false); }
+  // and off again the same way: it hops off her side and is gone (nothing blinks out)
+  async off(name) {
+    const g = this.lift(name); if (!g) return;
+    const m = this.m, a = g.position.clone(), k0 = g.scale.x, b = m.localToWorld(new T.Vector3(0.95, name === 'wellies' ? 0.5 : 1.5, 0.9));
+    await this.L.s.anim(0.42, (e) => { g.position.lerpVectors(a, b, e); g.position.y += Math.sin(e * Math.PI) * 0.35; g.scale.setScalar(k0 * Math.max(0.01, 1 - e * e)); }, Ease.inOut); this.L.root.remove(g);
+  }
+  // the garment she is wearing, as a loose thing in the same place (null if she is not wearing it)
+  lift(name) {
+    const m = this.m, layer = LAYER[name]; if (!m.userData.layers[layer]?.mesh.visible) return null;
+    const g = garmentProp('monkey', layer), p = g.children[0].position; if (name === 'scarf') scarfPaint(g);
+    this.L.root.add(g); g.position.copy(m.localToWorld(new T.Vector3(-p.x, -p.y, -p.z))); g.scale.setScalar(S); g.rotation.y = m.rotation.y; m.userData.wear(layer, false); return g;
+  }
   // take something off and lay it by the house, where it stays
   async stow(name, spot, obj = null) {
-    const m = this.m, layer = LAYER[name]; let g = obj;
-    if (!g) { if (!m.userData.layers[layer]?.mesh.visible) return; g = garmentProp('monkey', layer); if (name === 'scarf') scarfPaint(g); const inner = g.children[0].position; this.L.root.add(g); g.position.copy(m.localToWorld(new T.Vector3(-inner.x, -inner.y, -inner.z))); g.scale.setScalar(S); g.rotation.y = m.rotation.y; m.userData.wear(layer, false); } else this.L.root.attach(g);
+    const g = obj || this.lift(name); if (!g) return; if (obj) this.L.root.attach(g);
     const a = g.position.clone(), q0 = g.quaternion.clone(), q1 = new T.Quaternion().setFromEuler(new T.Euler(spot.rx || 0, spot.ry || 0, spot.rz || 0)), k0 = g.scale.x, b = new T.Vector3(spot.x, hill(spot.x, spot.z) + (spot.y || 0), spot.z);
-    await this.L.s.anim(0.75, (e) => { g.position.lerpVectors(a, b, e); g.position.y += Math.sin(e * Math.PI) * 1.4; g.quaternion.slerpQuaternions(q0, q1, e); g.scale.setScalar(lerp(k0, spot.s || 0.62, e)); }, Ease.inOut);
+    await this.L.s.anim(0.75, (e) => { g.position.lerpVectors(a, b, e); g.position.y += Math.sin(e ** 0.6 * Math.PI) * (spot.arc ?? 2.1); g.quaternion.slerpQuaternions(q0, q1, e); g.scale.setScalar(lerp(k0, spot.s || 0.62, e)); }, Ease.inOut);
     return g;
   }
   // the umbrella goes to her hand and stays there: its handle is put in the posed hand just before each frame is drawn

@@ -261,7 +261,7 @@ void main() {
   mean(k) { return cover.mean(k); }
   // the sun is up: things dry and snow melts, faster the higher it is
   shine(h, dt) {
-    const k = Math.max(0, h - 0.22) / 0.78;
+    const k = Math.max(0, h - 0.36) / 0.64; // (resting low, it warms nothing)
     if (k <= 0) return;
     for (const p of this.pools) p.want = Math.max(p.name === 'pond' && !this.pondDries ? 0.45 : 0, p.want - dt * k * 0.32);
     const S = cover.snow, W = cover.wet; for (let i = 0; i < S.length; i++) { S[i] = Math.max(0, S[i] - dt * k * 0.36 * (0.8 + 0.4 * Math.sin(i * 1.3) ** 2)); W[i] = Math.max(0, W[i] - dt * k * 0.45); }

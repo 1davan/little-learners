@@ -19,9 +19,9 @@ import { garmentProp } from '../engine/creature.js';
 import { fx } from '../engine/fx.js';
 import { sfx } from '../engine/audio.js';
 import { World } from './weather-world.js';
-import { Friend, ZPLANE } from './weather-friends.js';
+import { Friend } from './weather-friends.js';
 import { Pals, propModel, scarfProp } from './weather-pals.js';
-import { cover, hill, BEDS } from './weather-mat.js';
+import { cover, hill } from './weather-mat.js';
 import { wsound } from './weather-sound.js';
 
 const CAM = [0, 3.9, 12.6], LOOK = [0, 2.12, 0];
@@ -87,7 +87,7 @@ export default class WeatherLesson extends Lesson {
   }
   slot(kind, i, n, k) {
     const f = this.fr[kind], v = new T.Vector2(); f.kWant = k;
-    if (kind === 'sun') return this.ndc(n > 2 ? 0.70 : 0.20, n > 2 ? 0.40 : -0.05, f.z, v);
+    if (kind === 'sun') return this.ndc(n > 2 ? 0.70 : 0.20, n > 2 ? 0.40 : n > 1 ? 0.13 : 0.03, f.z, v);
     return n === 1 ? this.ndc(-0.02, 0.36, f.z, v) : n === 2 ? this.ndc(i ? 0.42 : -0.42, 0.36, f.z, v) : this.ndc([-0.69, -0.20, 0.24][i], 0.42, f.z, v);
   }
   // who is in the sky this round; the others drift away. Anyone here can be grabbed from this moment.
@@ -259,7 +259,7 @@ export default class WeatherLesson extends Lesson {
     if (want === 'all') return this.freePlay(dt);
     let k = 0;
     if (want === 'cloud') k = this.level === 1 && this.round === 4 ? W.pond.want / 0.9 : Math.min(W.growAt / 0.97, W.puddle.want / 0.7);
-    if (want === 'sun') k = this.level === 1 ? Math.min(W.heat / 0.6, 1 - Math.max(0, W.mean('snow') - 0.06)) : Math.min(W.heat / 0.72, 1 - Math.max(0, W.puddle.want - 0.12));
+    if (want === 'sun') k = this.level === 1 ? Math.min(W.heat / 0.8, 1 - Math.max(0, W.mean('snow') - 0.06)) : Math.min(W.heat / 0.72, 1 - Math.max(0, W.puddle.want - 0.12));
     if (want === 'wind') { const b0 = this.blown0 ?? (this.blown0 = this.blown || 0); k = ((this.blown || 0) - b0) * PACE.wind * (this.boost || 1); W.kHold = Math.min(0.55, k * 0.55); }
     if (want === 'snow') k = Math.max(W.mean('snow') / 0.74, F.snow.work * 0.075 * (this.boost || 1));
     this.prog = k;
@@ -326,16 +326,17 @@ export default class WeatherLesson extends Lesson {
   }
   setThings(R) {
     const old = this.things || []; this.things = [];
-    old.forEach((c, i) => { if (c.o.parent === this.root) this.fadeAway(c.o, 0.35).then(() => { this.root.remove(c.o); disposeTree(c.o); }); if (c.tap) input.remove(c.tap); });
+    old.forEach((c, i) => { if (c.o.parent === this.root && !c.taken) this.fadeAway(c.o, 0.35).then(() => { this.root.remove(c.o); disposeTree(c.o); }); if (c.tap) input.remove(c.tap); });
     const xs = [-2.3, 0.1, 2.5], z = 3.55;
     R.things.forEach((id, i) => {
       const c = this.makeThing(id), home = new T.Vector3(xs[i] * Math.min(1, camera.aspect / 1.5), hill(xs[i], z) + 0.02, z); c.home = home; c.o.position.copy(home); c.o.scale.setScalar(0.01); this.root.add(c.o);
       c.ph = i * 1.7; this.s.anim(0.38, (e) => { c.ks = e; }); c.ks = 0;
-      c.tap = input.addDrag(c.o, { radius: 0.95, offset: new T.Vector3(0, 0.5, 0), autoHome: false, minY: home.y, zones: () => [{ pos: this.P.m.position.clone().setY(this.P.m.position.y + 1.1), radius: 1.7, monkey: true }], onDrop: (zone, info) => this.give(c, zone, info) });
+      c.tap = input.addDrag(c.o, { radius: 0.95, offset: new T.Vector3(0, 0.5, 0), autoHome: false, minY: home.y, onMove: () => { c.o.position.y = Math.max(home.y, c.o.position.y - 0.62); }, // held by the middle, not by its foot
+        zones: () => [{ pos: this.P.m.position.clone().setY(this.P.m.position.y + 1.1), radius: 1.7, monkey: true }], onDrop: (zone, info) => this.give(c, zone, info) });
       this.things.push(c);
     });
     const P = this.P; P.play(R.act);
-    if (R.sky === 'snow') { P.off('shades'); P.off('raincoat'); P.off('wellies'); }
+    if (R.sky === 'snow') P.off('shades');
     if (this.fr[R.sky]) this.fr[R.sky].rose = false;
   }
   item(id) { return (this.things || []).find((c) => c.id === id); }
@@ -359,8 +360,9 @@ export default class WeatherLesson extends Lesson {
   async afterSuccess() {
     if (this.level !== 2) return;
     const P = this.P, n = this.R.need;
-    if (n === 'umbrella' && P.brolly) { const b = P.brolly; P.brolly = null; P.stow(null, { x: -3.35, z: -0.75, y: 0.1, rx: -0.25, rz: -0.32, s: 0.55 }, b); }
+    if (n === 'umbrella' && P.brolly) { const b = P.brolly; P.brolly = null; P.stow(null, { x: -1.7, z: -0.45, y: 0.06, rx: 0.15, rz: -0.75, s: 0.62 }, b); }
     if (n === 'sunhat') { P.off('shades'); P.stow('sunhat', { x: -5.0, z: -0.75, y: 0.02, rx: 0.2, s: 0.7 }); }
+    if (n === 'boots') { P.off('raincoat'); P.stow('wellies', { x: -3.75, z: -0.3, y: 0.02, ry: 0.3, s: 0.66, arc: 0.7 }); }
     if (n === 'kite') this.W.kHome = true;
   }
 
@@ -369,7 +371,7 @@ export default class WeatherLesson extends Lesson {
   creationObjects() { return []; }
   get admireTime() { return this.level === 0 ? 5 : 9; }
   onFinale() {
-    this.finaleOn = true; this.phase = 'end'; this.R = { want: 'all' }; this.keepBow = true; this.W.showRainbow(); this.used = new Set(); (this.things || []).forEach((c) => { if (c.o.parent === this.root) this.fadeAway(c.o, 0.4); });
+    this.finaleOn = true; this.phase = 'end'; this.R = { want: 'all' }; this.keepBow = true; this.W.showRainbow(); this.used = new Set(); (this.things || []).forEach((c) => { if (c.o.parent === this.root && !c.taken && !c.fading) this.fadeAway(c.o, 0.4); });
     this.plan = this.plan.concat([{ want: 'all' }]); const lv = this.level; if (lv === 0) return; const r = this.plan.length - 1; this.setFriendsAll(r);
   }
   setFriendsAll() { const p = this.plan, lv = this.level; this.level = 0; this.plan = [{ want: 'all' }]; this.setFriends(0); this.plan = p; this.level = lv; }
