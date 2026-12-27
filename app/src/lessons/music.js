@@ -159,7 +159,7 @@ export default class MusicLesson extends Lesson {
     this.moves.push({ i, o: g, t: 0, dur, p0: g.position.clone(), s0: g.scale.x, to: b, bx: side * 3.4, bz: 0, lift: side ? 0.5 : 0 });
     const dx = a.pos.x - f.position.x, dz = a.pos.z - f.position.z, l = Math.hypot(dx, dz) || 1, bow = side < 0 ? this.wide * (dx < 0 ? -1 : 1) : 0;
     f.userData.offX = f.userData.offZ = 0; // (where it is now is where this walk starts)
-    this.moves.push({ i, o: f, walks: true, t: 0, dur: dur * 1.5, p0: f.position.clone(), s0: f.scale.x, to: a, bx: (-dz / l) * bow, bz: (dx / l) * bow, lift: side ? 1.3 : 0 });
+    this.moves.push({ i, o: f, walks: true, t: 0, dur: dur * (side < 0 ? 1.9 : 1.5), p0: f.position.clone(), s0: f.scale.x, to: a, bx: (-dz / l) * bow, bz: (dx / l) * bow, lift: side ? 1.3 : 0 });
   }
   stepMoves(dt) {
     for (const m of this.moves) {
