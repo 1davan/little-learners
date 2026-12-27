@@ -11,8 +11,9 @@
 //   night-sound.js  yawns and tiny snores
 // Touch is handled here, straight from the pointer, because the light has to answer in the same frame and never stop
 // answering: it works during every hop, every payoff and in the finale. One finger, four things it can do:
-//   sweep = move the light (and find)   press an animal and move = carry it   sweep onto a found animal and wait = pick
-//   it up without lifting   tap = the light goes there, and a found animal hops one hop toward it
+//   sweep = move the light (and find)   press an animal and move = carry it   sweep on after finding, or onto a found
+//   animal = it hops into the light and comes along, no need to lift   tap = the light goes there, and a found animal
+//   hops one hop toward it (never into bed: only her own drag takes it home)
 import * as T from '../three.js';
 import { Lesson } from '../engine/lesson.js';
 import { camera, project, screenRadius, screenToPlaneZ, setCamera } from '../engine/stage.js';
@@ -23,7 +24,7 @@ import { glow } from '../engine/scenery.js';
 import { propModel } from '../engine/prop-models.js';
 import { snowHome } from '../models/snowhomes.js';
 import { makeLight, night } from './night-light.js';
-import { makeWorld, frame, ground, PLACES, SPOTS, DRIFT, CARRY_Z } from './night-world.js';
+import { makeWorld, frame, ground, PLACES, SPOTS, DRIFT, CARRY_Z, standZ } from './night-world.js';
 import { makeFriend, castUpdate, castLayer, castClear, SIZE, NAME } from './night-cast.js';
 import { makePond } from './night-pond.js';
 import { nsfx } from './night-sound.js';
@@ -42,6 +43,9 @@ const PLAN = [
 const AWAKE = new Set(['owl', 'fox', 'hedgehog']);
 const HOME = { penguin: [1.8, 2.5], fox: [1.8, 2.55], bear: [1.9, 2.7], seal: [1.75, 2.15], bunny: [1.95, 2.6], owl: [1.7, 3.45] }; // half width, height
 const MID = 0.72;                       // the middle of an animal above its feet
+const WIDE = 0.9, TALL = 1.9;           // room for any of them: half width, height
+const GAP = 1.6, PAIR = 2.1;            // two friends on the snow: this far apart, and both this near the middle (nearer still on the pond's side: it is the way onto the ice)
+const vmin = () => Math.min(innerWidth, innerHeight) / 100;
 const V = (x, y, z) => new T.Vector3(x, y, z);
 const io = (p) => (p < 0.5 ? 2 * p * p : 1 - (2 - 2 * p) ** 2 / 2);
 const _a = new T.Vector3(), _b = new T.Vector3();
@@ -82,14 +86,14 @@ export default class NightLesson extends Lesson {
     this.look();
     // the light is already on, resting on the snow, before she touches anything
     const p = project(V(this.plan.rounds[0].who[0][1] === 0 ? 1.5 : -1.5, 0.2, 2.6));
-    this.torch.to(p.x, p.y); this.torch.want = 1;
+    this.torch.to(p.x, Math.min(p.y, this.handLow())); this.torch.want = 1;
   }
 
   // ---------- the camera ----------
   // the whole village and every hiding place, all evening long: nothing half off the picture, no camera to wait for
   view() {
-    const pts = [];
-    for (const { x, z } of SPOTS) pts.push(V(x - 0.9, 0, 3.15), V(x + 0.9, 0, 3.15), V(x, 1.75, z - 0.4));
+    const pts = [], front = this.pond ? 3.55 : 3.3;      // (on the way to the ice they pass in front of each other)
+    for (const { x, z } of SPOTS) pts.push(V(x - 0.9, 0, front), V(x + 0.9, 0, front), V(x, 1.75, z - 0.4));
     for (const h of this.homes) { const [w, t] = HOME[h.who]; pts.push(V(h.x - w, h.y, h.z + 1.3), V(h.x + w, h.y, h.z + 1.3), V(h.x - w * 0.8, h.y + t, h.z), V(h.x + w * 0.8, h.y + t, h.z)); }
     if (this.pond) { const q = this.pond.at; pts.push(V(q.x + 1.9, 0, q.z + 1.6), V(q.x - 1.9, 1.7, q.z)); }
     return frame(pts);
@@ -110,7 +114,7 @@ export default class NightLesson extends Lesson {
   // up from behind the drift, until only its two eyes show in the dark
   peek(f, wait) {
     const { x, z } = f.spot, top = Math.min(DRIFT + 0.36 - f.eyeY, 0.26);   // (a low one keeps its feet behind the snow)
-    f.state = 'peek'; f.g.rotation.set(0, 0, 0);
+    f.state = 'peek'; f.g.rotation.set(0, 0, 0); f.standX = x * 0.95;
     this.s.wait(wait).then(() => {
       f.g.position.set(x, top - 1.35, z - 0.55); f.g.visible = true;
       this.move(f, 0.55, (p) => { f.g.position.set(x, top - 1.35 * (1 - io(p)), z - 0.55); f.k = Math.min(1, p * 1.6); });
@@ -123,16 +127,29 @@ export default class NightLesson extends Lesson {
     return new Promise((res) => this.s.anim(dur, (_, p) => { if (f.tok === tok) fn(p); }).then(() => { if (f.tok === tok) res(); }));
   }
   // a hop (or n little ones) to a place
-  hopTo(f, to, { dur = 0.5, up = 0.7, n = 1, turn = 0, fwd = 0 } = {}) {
+  hopTo(f, to, { dur = 0.5, up = 0.7, n = 1, turn = 0 } = {}) {
     const a = f.g.position.clone(), r0 = f.g.rotation.y;
     const dest = typeof to === 'function' ? to : () => to;
     return this.move(f, dur, (p) => {
       const b = dest(), q = p * n, i = Math.min(n - 1, Math.floor(q)), e = io(q - i), k = (i + e) / n;
       f.g.position.lerpVectors(a, b, k); f.g.position.y += 4 * (q - i) * (1 - q + i) * up;
-      // (a longer way round, in front of the drifts and the boards)
-      if (fwd) { const o = f.g.position; o.z += fwd * Math.sin(k * Math.PI); o.y = Math.max(o.y, ground(o.x, o.z) + 0.02); }
       f.g.rotation.y = r0 + (turn - r0) * Math.min(1, p * 3) * Math.min(1, (1 - p) * 5) ; if (p === 1) f.g.rotation.y = 0;
     });
+  }
+  // where an animal that wants to stand at x may stand: whole on the picture, and with room to itself. Beside a friend
+  // who is out, or still hiding, it goes to one side: never in front of it, never in its place.
+  standAt(f, x) {
+    const e = screenToPlaneZ(0, innerHeight * 0.8, 3), r = screenToPlaneZ(innerWidth, innerHeight * 0.8, 3), others = this.acts.filter((q) => q !== f && (q.state === 'out' || q.state === 'peek'));
+    const lo = others.length ? -PAIR : e.x + WIDE + 0.1, hi = others.length ? (this.pond ? 1.6 : PAIR) : r.x - WIDE - 0.1;
+    x = Math.max(lo, Math.min(hi, x));
+    for (const q of others) {
+      if (Math.abs(x - q.standX) >= GAP) continue;
+      const s = x >= q.standX ? 1 : -1, there = q.standX + s * GAP;
+      x = there < lo || there > hi ? q.standX - s * GAP : there;
+    }
+    f.standX = x;
+    const z = standZ(x);
+    return V(x, ground(x, z), z);
   }
 
   found(f) {
@@ -144,7 +161,8 @@ export default class NightLesson extends Lesson {
     this.s.anim(0.16, (_, p) => { f.k = Math.min(f.k, 1 - p); }).then(() => { f.k = 0; });
     if (!f.awake) nsfx.yawn(f.kind === 'bear' ? 0.8 : f.kind === 'seal' ? 0.9 : 1.1); else if (f.kind === 'owl') nsfx.hoot(); else sfx.squeak();
     // over the crest of its drift and down in front, where all of it can be seen
-    const to = V(f.spot.x * 0.95, 0, f.spot.z + 1.45); to.y = ground(to.x, to.z);
+    const to = V(f.standX, 0, Math.max(f.spot.z + 1.4, standZ(f.standX))); to.y = ground(to.x, to.z);
+    if (this.finger) { this.finger.got = f; this.finger.gx = undefined; }
     this.hopTo(f, to, { dur: 0.62, up: 0.85 }).then(() => { if (f.awake) this.bounce(f); });
     this.s.wait(1.1).then(() => { if (f.state === 'out' || f.state === 'held') setFace(face, f.awake ? 'happy' : 'sleepy'); });
     if (!f.awake) { const o = f.g.userData.pose; this.s.anim(1.1, (_, p) => { const k = Math.sin(p * Math.PI) ** 0.7; o.up = 0.9 * k; o.hx = -0.22 * k; o.bk = 0.05 * k; }).then(() => { o.up = o.hx = o.bk = 0; }); }
@@ -155,8 +173,10 @@ export default class NightLesson extends Lesson {
   // wide awake: it cannot stand still
   bounce(f) {
     if (f.state !== 'out') return;
-    const p = f.g.position.clone();
-    this.hopTo(f, p, { dur: 0.42, up: 0.22 }).then(() => this.s.wait(0.9)).then(() => { if (f.state === 'out') this.bounce(f); });
+    this.hopTo(f, f.g.position.clone(), { dur: 0.42, up: 0.22 }).then(() => {
+      const tok = f.tok;                                // (anything else it does since then, or her hand, ends this)
+      this.s.wait(0.9).then(() => { if (f.tok === tok) this.bounce(f); });
+    });
   }
 
   // ---------- her finger ----------
@@ -196,7 +216,7 @@ export default class NightLesson extends Lesson {
     const tapped = F.far < Math.min(innerWidth, innerHeight) * 0.035 && performance.now() - F.t0 < 700;
     if (H) {
       this.hold = null; H.f.g.userData.dragging = false; this.dim();
-      if (tapped) this.tapped(H.f, this.placeAt(F.x, F.y)); else this.letGo(H.f, cancelled ? null : this.placeAt(F.x, F.y, H.f));
+      if (tapped) this.tapped(H.f); else this.letGo(H.f, cancelled ? null : this.placeAt(F.x, F.y, H.f));
     } else if (tapped && !cancelled) this.beckon(F.x, F.y);
   }
   // the light swept from (x0, y0) to (x1, y1): did it cross a pair of eyes? (a quick swipe counts)
@@ -222,9 +242,11 @@ export default class NightLesson extends Lesson {
   grab(f) {
     f.tok = (f.tok || 0) + 1; f.state = 'held';
     const F = this.finger, p = project(_a.copy(f.g.position).setY(f.g.position.y + MID));
-    // it stays where she took hold of it; its middle never further from her finger than its own size
-    const lim = screenRadius(_a, 0.6); let ox = p.x - F.x, oy = p.y - F.y; const d = Math.hypot(ox, oy); if (d > lim) { ox *= lim / d; oy *= lim / d; }
-    this.hold = { f, ox, oy, z: f.g.position.z, y0: f.g.position.y, t: 0, still: 0, vx: 0, lx: F.x };
+    // it stays where she took hold of it. Further from her finger than its own size, it hops the rest of the way to her
+    const lim = screenRadius(_a, 0.6); let ox = p.x - F.x, oy = p.y - F.y, jx = 0, jy = 0; const d = Math.hypot(ox, oy), far = d - lim;
+    if (far > 0) { ox *= lim / d; oy *= lim / d; jx = p.x - F.x - ox; jy = p.y - F.y - oy; }
+    F.got = null;
+    this.hold = { f, ox, oy, jx, jy, join: far > 0 ? 0.24 + far / (vmin() * 130) : 0, z: f.g.position.z, t: 0, still: 0 };
     f.g.userData.dragging = true; f.g.rotation.y = 0; F.sx = F.x; F.sy = F.y; F.far = 0; F.t0 = performance.now();
     sfx.pup(); fx.clearHands(); this.demoing = false;
     this.shown[f.awake ? 'tap' : 'carry'] = true;
@@ -234,12 +256,17 @@ export default class NightLesson extends Lesson {
   // exactly under her finger, in the same frame; it comes toward her as she lifts it, out in front of everything
   carry() {
     const H = this.hold, F = this.finger, k = io(Math.min(1, H.t / 0.22)), z = H.z + (CARRY_Z - H.z) * k;
-    const p = screenToPlaneZ(F.x + H.ox, F.y + H.oy, z);
+    const q = H.t < H.join ? H.t / H.join : 1, j = 1 - io(q), u = screenRadius(_a.set(0, 1, z), 1);
+    let x = F.x + H.ox + H.jx * j, y = F.y + H.oy + H.jy * j - Math.sin(q * Math.PI) * 0.35 * u * (H.join ? 1 : 0);
+    // all of it stays on the picture, below the caption and the corner buttons, wherever her finger goes
+    const side = Math.min(x, innerWidth - x) / vmin(), bar = 12 + 4.5 * Math.max(0, Math.min(1, (40 - side) / 14));
+    x = Math.max(WIDE * u, Math.min(innerWidth - WIDE * u, x)); y = Math.max(y, bar * vmin() + (TALL - MID) * u);
+    const p = screenToPlaneZ(x, y, z);
     if (!p) return;
-    const low = ground(p.x, z) + 0.06 * k;
+    const low = ground(p.x, z) + 0.22 * k;     // (off the snow, and its feet still on the picture)
     H.f.g.position.set(p.x, Math.max(low, p.y - MID), z);
     // picked up off the snow: whatever the snow took of the distance is given back, so it rises with her finger at once
-    if (H.t < 0.3 && p.y - MID < low) H.oy = project(_a.set(p.x, low + MID, z)).y - F.y;
+    if (H.t < 0.3 && !H.join && p.y - MID < low) H.oy = project(_a.set(p.x, low + MID, z)).y - F.y;
     const place = this.placeAt(F.x, F.y, H.f);
     for (const h of this.homes) h.near = h === place ? 1 : 0;
     if (this.pond) this.pond.near = place === this.pond ? 1 : 0;
@@ -268,31 +295,37 @@ export default class NightLesson extends Lesson {
     if (place.who === f.kind && !f.awake) return this.bed(f, place);
     return this.notHere(f, place);
   }
-  // down onto the snow where she left it, all of it on the picture, clear of the drifts
+  // down onto the snow where she left it (a step to the side if a friend is there already)
   setDown(f) {
-    const p = f.g.position, e0 = screenToPlaneZ(0, innerHeight / 2, CARRY_Z), e1 = screenToPlaneZ(innerWidth, innerHeight / 2, CARRY_Z);
-    const to = V(Math.max(e0.x + 0.75, Math.min(e1.x - 0.75, p.x)), 0, CARRY_Z); to.y = ground(to.x, to.z);
-    const a = p.clone(), h = Math.max(0, a.y - to.y), dur = Math.min(0.45, 0.14 + 0.16 * Math.sqrt(h));
-    return this.move(f, dur, (q) => { p.lerpVectors(a, to, io(q)); p.y = a.y + (to.y - a.y) * q * q; }).then(() => { sfx.land(); });
+    const p = f.g.position, a = p.clone(), to = this.standAt(f, p.x), aside = Math.abs(to.x - a.x), h = Math.max(0, a.y - to.y);
+    const down = aside > 0.4 ? this.hopTo(f, to, { dur: 0.36 + 0.09 * a.distanceTo(to), up: 0.3 })
+      : this.move(f, Math.min(0.45, 0.2 + 0.14 * Math.sqrt(h)), (q) => { p.lerpVectors(a, to, io(q)); p.y = a.y + (to.y - a.y) * q * q; });
+    return down.then(() => { sfx.land(); if (f.awake) this.bounce(f); });
   }
-  tapped(f, place = null) {
+  tapped(f) {
     if (f.awake) return this.play(f);
     f.state = 'out';
-    if (place && place.who === f.kind && Math.abs(place.x * 0.86 - f.g.position.x) < 1.5) return this.bed(f, place);   // it stands at its own door: in it goes
-    // anywhere else a sleepy one only yawns and gives a hop on the spot: it needs carrying
-    this.setDown(f).then(() => { if (f.state === 'out') { setFace(f.g.userData.face, 'yawn'); nsfx.yawn(1.2); this.nod(f); this.prompt(); this.s.wait(0.9).then(() => { if (f.state !== 'in') setFace(f.g.userData.face, 'sleepy'); }); } });
+    // a sleepy one only yawns and gives a hop on the spot: it needs carrying
+    this.setDown(f).then(() => { if (f.state === 'out') this.askCarry(f); });
+  }
+  askCarry(f) {
+    setFace(f.g.userData.face, 'yawn'); nsfx.yawn(1.2); this.nod(f); this.prompt();
+    this.s.wait(0.9).then(() => { if (f.state !== 'in') setFace(f.g.userData.face, 'sleepy'); });
+    // tapping and tapping: the hand shows once more how it comes along
+    if (performance.now() - (this.taughtAt || -1e9) < 6000) return;
+    this.taughtAt = performance.now();
+    this.s.wait(0.5).then(() => { if (f.state === 'out' && !this.finger && !this.demoing) this.playDemo(); });
   }
   nod(f) { const o = f.g.userData.pose; this.s.anim(0.9, (_, p) => { const k = Math.sin(p * Math.PI); o.up = 0.7 * k; o.hx = -0.2 * k; }).then(() => { o.up = o.hx = 0; }); }
-  // a tap on the snow or a home while someone sleepy is out: it hops one hop toward the light
+  // a tap on the snow or a home while someone sleepy is out: it hops one hop toward the light, no further than the open
+  // snow in the middle. The way home is hers to carry it.
   beckon(x, y) {
     const f = this.acts.find((q) => q.state === 'out' && performance.now() - q.foundAt > 700);
     if (!f || f.awake) return;
-    const place = this.placeAt(x, y), p = f.g.position, aim = place ? _a.set(place === this.pond ? this.pond.at.x : place.x * 0.86, 0, CARRY_Z) : screenToPlaneZ(x, y, CARRY_Z);
-    if (!aim) return;
-    const d = aim.x - p.x, near = Math.abs(d) < 1.5;
-    if (place && near && Math.abs(p.z - CARRY_Z) < 0.6) { this.letGo(f, place); return; }
-    const to = V(p.x + Math.max(-1.6, Math.min(1.6, d)), 0, CARRY_Z); to.y = ground(to.x, to.z);
-    this.hopTo(f, to, { dur: 0.5, up: 0.45, turn: Math.sign(d) * 0.5 }).then(() => sfx.land());
+    const p = f.g.position, aim = screenToPlaneZ(x, y, p.z); if (!aim) return;
+    const was = p.x, to = this.standAt(f, Math.max(-PAIR, Math.min(PAIR, was + Math.max(-1.4, Math.min(1.4, aim.x - was)))));
+    if (Math.abs(to.x - was) < 0.35) { this.hopTo(f, to, { dur: 0.45, up: 0.25 }).then(() => { sfx.land(); this.askCarry(f); }); return; }
+    this.hopTo(f, to, { dur: 0.5, up: 0.45, turn: Math.sign(to.x - was) * 0.5 }).then(() => sfx.land());
   }
 
   // home: over the doorstep, head down under the lintel, round once and down
@@ -305,7 +338,7 @@ export default class NightLesson extends Lesson {
     const dur = (low ? 0.65 : 0.5) + 0.055 * a.distanceTo(h.inside);     // further is longer: a hop, never a zip
     this.settled(f, dur);
     await this.move(f, dur, (q) => {
-      const e = io(q), i = 1 - e;
+      const e = q * q * (3 - 2 * q), i = 1 - e;          // (softer than io: no rush in the middle)
       p.set(0, 0, 0).addScaledVector(a, i * i * i).addScaledVector(c1, 3 * i * i * e).addScaledVector(c2, 3 * i * e * e).addScaledVector(b, e * e * e);
       const duck = Math.sin(Math.max(0, Math.min(1, (e - (tall ? 0.3 : 0.45)) / (tall ? 0.7 : 0.55))) * Math.PI);
       f.g.scale.setScalar(SIZE * (1 - (tall ? 0.25 : 0.17) * duck));
@@ -320,23 +353,30 @@ export default class NightLesson extends Lesson {
   async play(f) {
     f.state = 'in'; this.settled(f);
     setFace(f.g.userData.face, 'joy'); if (f.kind === 'owl') nsfx.hoot(); else sfx.squeak();
-    const j = this.pond.join(f), dir = Math.sign(this.pond.at.x - f.g.position.x);
-    if (f.pool) { const P = f.pool; this.s.wait(1.2).then(() => { P.want = 0; if (f.pool === P) f.pool = null; }); }
-    await this.hopTo(f, () => this.pond.spot(j), { dur: 1.5, up: 0.5, n: 3, turn: dir * 1.2, fwd: Math.max(0.5, 2.7 - (f.g.position.z + this.pond.at.z) / 2) });
+    const o = f.g, r0 = o.rotation.y, around = this.friends.filter((q) => q !== f && q.state === 'out').map((q) => ({ x: q.standX, z: standZ(q.standX) }));
+    const j = this.pond.join(f, around), y0 = o.position.y, at = V(0, 0, 0), next = V(0, 0, 0);
+    if (f.pool) { const P = f.pool; this.s.wait(j.T - 0.2).then(() => { P.want = 0; if (f.pool === P) f.pool = null; }); }
+    // hop by hop round the front and in over the rim, looking where it goes; the ones on the ice make room
+    await this.move(f, j.T, (p) => {
+      const q = p * j.n, i = Math.min(j.n - 1, Math.floor(q)), k = (i + io(q - i)) / j.n;
+      this.pond.way(j, k, at); this.pond.way(j, Math.min(1, k + 0.04), next);
+      o.position.copy(at); o.position.y += 4 * (q - i) * (1 - q + i) * 0.5 + Math.max(0, y0 - at.y) * (1 - Math.min(1, k * 2.5)) ** 2;
+      if (k < 0.95) { let d = Math.atan2(next.x - at.x, next.z - at.z) - r0; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; o.rotation.y = r0 + d * io(Math.min(1, p * 4)); }
+    });
     this.pond.start(j); setFace(f.g.userData.face, 'happy');
     sfx.step(this.pond.list.length - 1, 4, { soft: true });
   }
   // the wrong place: it looks in, shakes its head and hops back to her
   async notHere(f, place) {
-    const at = place === this.pond ? this.pond.at.clone().add(V(-1.0, 0, 1.4)) : place.way.clone();
-    const p = f.g.position.clone(), back = V(Math.max(-1.9, Math.min(1.9, at.x * 0.45)), 0, CARRY_Z); back.y = ground(back.x, back.z);
+    const at = place === this.pond ? this.pond.at.clone().add(V(-1.1, 0, 2.1)) : place.way.clone();
+    const p = f.g.position.clone(), back = this.standAt(f, Math.max(-1.9, Math.min(1.9, at.x * 0.45)));
     at.lerp(p, 0.35);
     this.redirect(f.awake ? this.askLine(f) : place === this.pond ? this.askLine(f) : 'Not here! Try another!', { obj: f.g });
     this.stale = !f.awake;                              // 'Not here!' goes again when she picks it up, or after 2.4 s
     this.s.wait(2.4).then(() => this.reword());
     if (f.awake) setFace(f.g.userData.face, 'joy');
-    await this.move(f, 0.7, (q) => { const e = io(Math.min(1, q / 0.45)); f.g.position.lerpVectors(p, at, e); });
-    await this.hopTo(f, back, { dur: 0.6, up: 0.4 });
+    await this.move(f, 0.85, (q) => { const k = Math.min(1, q / 0.6), e = k * k * (3 - 2 * k); f.g.position.lerpVectors(p, at, e); });
+    await this.hopTo(f, back, { dur: 0.4 + 0.075 * f.g.position.distanceTo(back), up: 0.4 });
     sfx.land();
     if (f.awake) this.bounce(f);
   }
@@ -366,10 +406,13 @@ export default class NightLesson extends Lesson {
     if (f.state === 'peek') return this.round === 0 ? 'Shine the light!' : 'Find the eyes!';
     return this.askLine(f);
   }
+  // the lowest a fingertip may point so that the whole hand below it is on the picture, from its very first frame
+  handLow() { return innerHeight - 17 * vmin() - 56; }
+  tip(v) { const p = project(v), y = this.handLow(); return p.y > y ? screenToPlaneZ(p.x, y, v.z) || v : v; }
   showHint() {
     const f = this.current(); if (!f || f.state === 'held') return;
-    const eyes = V(f.g.position.x, f.g.position.y + f.eyeY, f.g.position.z), mid = V(f.g.position.x, f.g.position.y + MID, f.g.position.z + 0.4);
-    if (f.state === 'peek') { const a = screenToPlaneZ(this.torch.x, this.torch.y, eyes.z); fx.ghostPath([a || eyes, eyes], { mode: 'drag' }); }
+    const eyes = V(f.g.position.x, f.g.position.y + f.eyeY, f.g.position.z), mid = this.tip(V(f.g.position.x, f.g.position.y + MID, f.g.position.z + 0.4));
+    if (f.state === 'peek') { const a = screenToPlaneZ(this.torch.x, Math.min(this.torch.y, this.handLow()), eyes.z); fx.ghostPath([a || eyes, eyes], { mode: 'drag' }); }
     else if (f.awake) fx.ghostPath([mid], { mode: 'tap' });
     else { const h = this.homes.find((q) => q.who === f.kind); fx.ghostPath([mid, h.door], { mode: 'drag' }); }
   }
@@ -427,6 +470,12 @@ export default class NightLesson extends Lesson {
       const f = this.friendAt(F.x, F.y, 0.9); F.rest += dt;
       F.on = f && performance.now() - f.foundAt > 450 ? (F.on || 0) + dt : 0;
       if (F.on > 0.22) { F.on = 0; this.grab(f); }
+      // she found it and sweeps on without lifting: once it is out, it hops into her light and comes along
+      const G = F.got, now = performance.now();
+      if (!this.hold && G && G.state === 'out' && !G.awake && now - G.foundAt > 640 && !this.acts.some((q) => q.state === 'peek')) {
+        if (F.gx === undefined) { F.gx = F.x; F.gy = F.y; }
+        if (Math.hypot(F.x - F.gx, F.y - F.gy) > 6 * vmin()) this.grab(G);
+      }
     }
     const pulse = 0.5 + 0.5 * Math.sin(t * 2.1), out = this.acts.some((f) => f.state === 'out' || f.state === 'held');
     for (const h of this.homes) {

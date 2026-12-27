@@ -16,7 +16,9 @@ export const PLACES = [[-4.15, 0, 0.2, 0.2], [4.15, 0, 0.2, -0.2], [-3.95, LEDGE
 // the snowdrifts they hide behind (x, z of the drift) and where they come out to
 export const SPOTS = [{ x: -1.5, z: 0.95 }, { x: 1.6, z: 0.85 }, { x: 0, z: 1.1 }];
 export const DRIFT = 0.72;
-export const CARRY_Z = 3.0;   // in her hand, an animal is in front of everything
+export const CARRY_Z = 3.4;   // in her hand, an animal is in front of everything, even of a friend standing on the snow
+// how far out in front an animal stands: close to the drifts in the middle, clear of the ice hole, den and pond at the sides
+export const standZ = (x) => 2.3 + 0.7 * st(2.1, 2.9, Math.abs(x));
 
 const edge = (x) => -1.46 + 0.16 * Math.sin(x * 1.35 + 0.6) + 0.10 * Math.sin(x * 2.9 + 1) + 3.4 * st(6.3, 9.6, Math.abs(x));
 function height(x, z) {
