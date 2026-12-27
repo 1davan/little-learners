@@ -6,7 +6,7 @@
 import * as T from '../three.js';
 import { glow } from '../engine/scenery.js';
 
-const REST = 0.62, FULL = 1.05, LIGHTS = 26, GULP = 0.3;      // (GULP: the little breath a quick tap gives)
+const REST = 0.62, FULL = 1.05, LIGHTS = 26, GULP = 0.3, LEAST = 0.1;      // (GULP: the little breath a quick tap gives; LEAST: what every press is worth, however hurried)
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const HOME = new T.Vector3(1.95, 1.62, 1.5);
 
@@ -53,15 +53,16 @@ export function makeBubble() {
   const M = new T.Matrix4(), OFF = new T.Color(0xffd9e4), ON = new T.Color(0xffb52e), C = new T.Color();
   const R = FULL + 0.12;
   const pos = new T.Vector3(), aim = new T.Vector3(), off = new T.Vector3(), dent = new T.Vector3(0, 0, 1), v = new T.Vector3();
-  let held = false, own = false, here = 0, want = 0, sq = 0, sqv = 0, dentK = 0, gulp = 0, rate = 0, tDown = 0, full = 0, sway = 0, leave = null;
+  let held = false, own = false, here = 0, want = 0, sq = 0, sqv = 0, dentK = 0, gulp = 0, rate = 0, tDown = 0, full = 0, sway = 0, leave = null, floor = 0;
   const b = {
-    g, ring, home: HOME, air: 0, flow: 0, peak: 0, held: false, given: 0,      // given = air let out so far (the game reads it)
+    g, ring, home: HOME, air: 0, flow: 0, peak: 0, held: false, brim: 0, given: 0,      // given = air let out so far (the game reads it)
     get radius() { return (REST + (FULL - REST) * Math.pow(b.air, 0.85)) * here; },
     get there() { return want > 0; },
     tease: 99,                                    // set to 0: it swells once under the hand that shows the move (nothing is breathed)
     show(on = true) { if (on && !want) { aim.copy(HOME); if (here < 0.05) g.position.set(HOME.x, HOME.y - 0.5, HOME.z); leave = null; } want = on ? 1 : 0; if (!on) { b.release(); leave = 0; } },
     // her finger comes down: on the bubble it is held exactly where she took it; anywhere else it just breathes with her
     press(p) {
+      b.given = Math.max(b.given, floor); floor = b.given + LEAST; b.brim = 0;
       held = b.held = true; tDown = 0; b.tease = 99; b.peak = b.air; gulp = 0;
       own = p.distanceTo(g.position) < b.radius + 0.55;
       off.copy(g.position).sub(p); if (off.length() > b.radius) off.setLength(b.radius);
@@ -90,13 +91,13 @@ export function makeBubble() {
         rate += ((1.34 - 0.92 * b.air) / 2.75 - rate) * Math.min(1, dt * 14);
         b.air = Math.min(gulp || 1, b.air + Math.max(0.1, rate) * dt);
         if (gulp && b.air >= gulp) gulp = 0;
-        b.peak = Math.max(b.peak, b.air);
+        b.peak = Math.max(b.peak, b.air); if (held && b.air >= 1) b.brim += dt;      // (brim: how long she has held it full)
       } else if (b.air > 0) {
         const len = 0.75 + 2.1 * b.peak;            // a small breath leaves quickly, a big one takes its time
         rate += (-b.peak / len - rate) * Math.min(1, dt * 7);
         b.air = Math.max(0, b.air + Math.min(-0.03, rate) * dt);
       } else rate *= Math.max(0, 1 - dt * 8);
-      const d = b.air - a0; if (d < 0) b.given -= d;
+      const d = b.air - a0; if (d < 0) b.given -= d * (b.peak <= GULP + 0.02 ? 1.7 : 1);      // (little breaths count for more, so tapping gets there too)
       b.flow += (clamp((d / Math.max(dt, 1e-3)) * 2.4, -1, 1) - b.flow) * Math.min(1, dt * 10);
       full += ((b.air > 0.97 ? 1 : 0) - full) * Math.min(1, dt * 6);
       sqv += (-sq * 190 - sqv * 9) * h; sq += sqv * h;

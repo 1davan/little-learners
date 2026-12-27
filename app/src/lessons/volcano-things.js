@@ -137,7 +137,7 @@ const MAKE = {
   blanket: () => still('prop_volcano_roll'),
   ball: () => (hasCreature('prop_word_ball') ? makeCreature('prop_word_ball') : new T.Group()),
 };
-let rainy = null; const RAINY = () => rainy || (rainy = Object.assign(toonUnique(0xd3e6ff, { vertexColors: true }), { userData: { shared: true } }));
+let rainy = null; const RAINY = () => rainy || (rainy = Object.assign(toonUnique(0xb4d6ff, { vertexColors: true }), { userData: { shared: true } }));
 const WIDE = { rain: 1.45, smog: 1.5, sun: 1.3, drink: 0.8, friend: 1.0, blanket: 1.2, ball: 0.95 };
 export function makeThing(kind, k = 1) {
   const g = new T.Group(), m = MAKE[kind](); g.add(m); m.updateMatrixWorld(true);
@@ -154,10 +154,11 @@ export function makeThing(kind, k = 1) {
 // How far out his body, paws and moss reach at height y in direction a: marched once from the same shapes Blender used.
 const ell = (cx, cy, cz, rx, ry, rz) => (x, y, z) => { const a = (x - cx) / rx, b = (y - cy) / ry, c = (z - cz) / rz, k0 = Math.hypot(a, b, c), k1 = Math.hypot(a / rx, b / ry, c / rz); return k0 < 1e-6 ? -Math.min(rx, ry, rz) : k0 * (k0 - 1) / k1; };
 const cap = (a, b, r) => (x, y, z) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz)); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - r; };
-const SHAPE = [ell(0, 0.55, 0, 1.55, 1.02, 1.4), ell(0, 1.32, 0, 1.3, 1.0, 1.18), cap([1.2, 1.02, 0.55], [1.3, 0.8, 0.98], 0.25), cap([1.3, 0.8, 0.98], [0.82, 0.73, 1.3], 0.25), cap([-1.2, 1.02, 0.55], [-1.3, 0.8, 0.98], 0.25), cap([-1.3, 0.8, 0.98], [-0.82, 0.73, 1.3], 0.25),
+const SHAPE = [ell(0, 0.55, 0, 1.55, 1.02, 1.4), ell(0, 1.32, 0, 1.3, 1.0, 1.18), cap([1.2, 1.02, 0.55], [1.3, 0.8, 0.98], 0.25), cap([1.3, 0.8, 0.98], [0.82, 0.73, 1.3], 0.25), cap([-1.2, 1.02, 0.55], [-1.3, 0.8, 0.98], 0.25), cap([-1.3, 0.8, 0.98], [-0.82, 0.73, 1.3], 0.25), ell(0.74, 0.72, 1.31, 0.27, 0.23, 0.21), ell(-0.74, 0.72, 1.31, 0.27, 0.23, 0.21),
   (x, y, z) => { const r = Math.hypot(x / 1.5, z / 1.33), d = Math.hypot((r - 1) * 1.42, (y - 0.1) * 1.05); return d - 0.5; }];
-const union = (x, y, z, k = 0.2) => { let d = 9; for (const f of SHAPE) { const e = f(x, y, z), h = Math.max(k - Math.abs(d - e), 0) / k; d = Math.min(d, e) - h * h * k * 0.25; } return d; };
-const Y0 = 0.1, Y1 = 1.0, NU = 48, NV = 22, NR = 10, WIDTH = 1.95;
+// (the two halves of the hill melt into each other more than the paws do, as in Blender)
+const union = (x, y, z) => { let d = SHAPE[0](x, y, z); for (let i = 1; i < SHAPE.length; i++) { const k = i === 1 ? 0.5 : 0.2, e = SHAPE[i](x, y, z), h = Math.max(k - Math.abs(d - e), 0) / k; d = Math.min(d, e) - h * h * k * 0.25; } return d; };
+const Y0 = 0.1, Y1 = 0.91, NU = 48, NV = 22, NR = 10, WIDTH = 1.95;
 let table = null;
 function reach(a, y) {
   const TA = 40, TY = 24;
@@ -186,18 +187,18 @@ export function makeBlanket(guy) {
   const mesh = new T.Mesh(geo, toonUnique(0xffffff, { map: leaf(), side: T.DoubleSide })), ink = new T.Mesh(geo, inkOutline(0.02)); ink.userData.outline = true;
   mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = ink.frustumCulled = false; mesh.add(ink);
   // it rides on his body, so it rises and falls with every breath
-  const B = guy.g.userData.bones.body; guy.g.updateMatrixWorld(true);
+  const B = guy.g.userData.bones.body; guy.toRest();
   mesh.matrix.copy(B.matrixWorld).invert().multiply(guy.g.matrixWorld); mesh.matrixAutoUpdate = false; B.add(mesh);
   const b = {
     mesh, p: 0, off: 0, grow: 1, top: Y1,
     edge(out, p = b.p) { return out.set(0, Y0 + (Y1 - Y0) * p, reach(0, Y0 + (Y1 - Y0) * p) + 0.1).applyMatrix4(guy.g.matrixWorld); },
     set(p) {
-      b.p = p; const yt = Y0 + 0.03 + (Y1 - Y0 - 0.03) * p, rho = (0.06 + 0.17 * Math.sqrt(1 - p)) * b.grow;
+      b.p = p; const yt = Y0 + 0.03 + (Y1 - Y0 - 0.03) * p, rho = (0.06 + 0.12 * Math.sqrt(1 - p)) * b.grow;
       for (let j = 0; j <= rows; j++) for (let i = 0; i <= NU; i++) {
         const u = i / NU * 2 - 1, a = u * WIDTH, k = (j * (NU + 1) + i), end = 1 - Math.pow(Math.abs(u), 10) * 0.5; let y, r, v;
         const top = yt + 0.25 * smooth(0.45, 1.15, Math.abs(a)) * p;     // (tucked up over his shoulders)
-        if (j <= NV) { y = Y0 + (top - Y0) * (j / NV); r = reach(a, y) + 0.075; v = ((y - Y0) / (Y1 - Y0)); }
-        else { const f = Math.PI * (1 - 2.05 * (j - NV) / (NR + 1)), R = rho * end; y = top + Math.sin(f) * R; r = reach(a, top) + 0.075 + R + Math.cos(f) * R; v = (top - Y0) / (Y1 - Y0) + (j - NV) * 0.02; }
+        if (j <= NV) { y = Y0 + (top - Y0) * (j / NV); r = reach(a, y) + 0.09; v = ((y - Y0) / (Y1 - Y0)); }
+        else { const f = Math.PI * (1 - 2.05 * (j - NV) / (NR + 1)), R = rho * end; y = top + Math.sin(f) * R; r = reach(a, top) + 0.09 + R + Math.cos(f) * R; v = (top - Y0) / (Y1 - Y0) + (j - NV) * 0.02; }
         pos[k * 3] = Math.sin(a) * r; pos[k * 3 + 1] = y; pos[k * 3 + 2] = Math.cos(a) * r; uv[k * 2] = i / NU; uv[k * 2 + 1] = v;
       }
       geo.attributes.position.needsUpdate = geo.attributes.uv.needsUpdate = true; geo.computeVertexNormals();

@@ -90,6 +90,8 @@ export function makeVolcanoGuy() {
       if (got) dirty = true; return got / R.front.length;
     },
     shake() { guy.no = 1; },
+    // his body as Blender made it, for this moment only (the blanket is fitted to it; update() poses him again)
+    toRest() { B.body.position.copy(rest.body.p); B.body.quaternion.copy(rest.body.q); B.body.scale.set(1, 1, 1); g.updateMatrixWorld(true); },
     clearWipe() { cool.fill(0); dirty = true; },
     // how much of the front she has wiped clean (0..1)
     cooled() { let s = 0; for (const i of R.front) s += cool[i]; return s / R.front.length; },
