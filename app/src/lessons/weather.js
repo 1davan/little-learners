@@ -20,7 +20,7 @@ import { fx } from '../engine/fx.js';
 import { sfx } from '../engine/audio.js';
 import { World } from './weather-world.js';
 import { Friend, ZPLANE } from './weather-friends.js';
-import { Pals, propModel, scarfPaint } from './weather-pals.js';
+import { Pals, propModel, scarfProp } from './weather-pals.js';
 import { cover, hill, BEDS } from './weather-mat.js';
 import { wsound } from './weather-sound.js';
 
@@ -41,10 +41,10 @@ const L3 = [
   { sky: 'cloud', need: 'umbrella', things: ['sunhat', 'umbrella', 'scarf'], ask: "It's raining! Help Monkey!", tell: 'Give Monkey the umbrella!', act: 'wet', then: 'puddle' },
   { sky: 'sun', need: 'sunhat', things: ['sunhat', 'scarf', 'boots'], ask: "It's hot! Help Monkey!", tell: 'Give Monkey the sun hat!', act: 'hot', then: 'sunny' },
   { sky: 'wind', need: 'kite', things: ['boots', 'scarf', 'kite'], ask: "It's windy! What can fly?", tell: 'Give Monkey the kite!', act: 'blown', then: 'kite' },
-  { sky: 'snow', need: 'scarf', things: ['umbrella', 'scarf', 'sunhat'], ask: "It's snowing! Help Monkey!", tell: 'Give Monkey the scarf!', act: 'cold', then: 'sledge' },
-  { sky: 'cloud', need: 'boots', things: ['scarf', 'sunhat', 'boots'], ask: 'Puddle time! Find the boots!', tell: 'Give Monkey the boots!', act: 'wet', then: 'puddle' },
+  { sky: 'cloud', need: 'boots', things: ['boots', 'sunhat', 'scarf'], ask: 'Puddle time! Find the boots!', tell: 'Give Monkey the boots!', act: 'wet', then: 'puddle' },
+  { sky: 'snow', need: 'scarf', things: ['umbrella', 'scarf', 'sunhat'], ask: "It's snowing! Help Monkey!", tell: 'Give Monkey the scarf!', act: 'cold', then: 'sledge' }, // (last: the sledge stops where the things stand)
 ];
-const PACE = { cloud: 0.135, snow: 0.12, wind: 0.030 }; // how much of a round one second (or one unit of swipe) is worth
+const PACE = { cloud: 0.105, wind: 0.026 }; // how much of a round one second (or one unit of swipe) is worth
 const _d = new T.Vector3(), _w = new T.Vector2(), _w2 = new T.Vector2(), _p3 = new T.Vector3();
 
 export default class WeatherLesson extends Lesson {
@@ -81,14 +81,14 @@ export default class WeatherLesson extends Lesson {
     camera.updateMatrixWorld(); const small = Math.min(1, camera.aspect / 1.55); this.small = small;
     for (const f of this.list) {
       const h = [f.size * 1.75 * small * 0.98, f.size * (f.kind === 'sun' ? 1.5 : f.kind === 'snow' ? 1.0 : 0.9) * small], a = this.ndc(-1, 0.76, f.z), b = this.ndc(1, -0.1, f.z), br = this.ndc(1, 0.6, f.z), k = (f.kWant || 1) / small;
-      f.bounds.x0 = a.x + h[0] * k * 0.96; f.bounds.x1 = br.x - h[0] * k * 0.96; f.bounds.y1 = a.y - h[1] * k * (f.kind === 'snow' ? 1.35 : 1); f.bounds.y0 = f.kind === 'sun' ? this.ndc(0, -0.13, f.z).y : b.y + h[1] * k + 0.55;
+      f.bounds.x0 = a.x + h[0] * k * 0.96; f.bounds.x1 = br.x - h[0] * k * 0.96; f.bounds.y1 = a.y - h[1] * k * (f.kind === 'snow' ? 1.35 : 1); f.bounds.y0 = f.kind === 'sun' ? this.ndc(0, -0.05, f.z).y : b.y + h[1] * k + 0.55;
     }
     this.sized = true;
   }
   slot(kind, i, n, k) {
     const f = this.fr[kind], v = new T.Vector2(); f.kWant = k;
-    if (kind === 'sun') return this.ndc(n === 1 ? 0.21 : n === 2 ? 0.21 : 0.68, n > 2 ? 0.34 : -0.13, f.z, v);
-    return n === 1 ? this.ndc(-0.02, 0.36, f.z, v) : n === 2 ? this.ndc(i ? 0.42 : -0.42, 0.36, f.z, v) : this.ndc([-0.68, -0.24, 0.2][i], 0.42, f.z, v);
+    if (kind === 'sun') return this.ndc(n > 2 ? 0.70 : 0.20, n > 2 ? 0.40 : -0.05, f.z, v);
+    return n === 1 ? this.ndc(-0.02, 0.36, f.z, v) : n === 2 ? this.ndc(i ? 0.42 : -0.42, 0.36, f.z, v) : this.ndc([-0.69, -0.20, 0.24][i], 0.42, f.z, v);
   }
   // who is in the sky this round; the others drift away. Anyone here can be grabbed from this moment.
   setFriends(r, first = false) {
@@ -96,6 +96,7 @@ export default class WeatherLesson extends Lesson {
     if (who.length === 2) { const swap = r % 2 === 1; if (swap) who.reverse(); if (who[0] === 'sun') who.reverse(); } // the sun always comes up on the right, where the hill is open
     const n = who.length, k = (n === 1 ? 1 : n === 2 ? 0.86 : 0.62) * Math.min(1, camera.aspect / 1.55);
     for (const f of this.list) f.kWant = k;
+    this.W.kFly = n === 2 ? 0.15 : 3.0; // between the two, or beside the one
     this.bounds();
     const going = this.list.find((f) => f.on && !who.includes(f.kind)), side = going && going.pos.x < 0 ? -1 : 1; // the new one comes from the other side
     for (const f of this.list) {
@@ -171,7 +172,7 @@ export default class WeatherLesson extends Lesson {
   startRound(r) {
     const R = this.R = this.plan[r], W = this.W; this.won = false; this.prog = 0; this.used = new Set(); this.freeT = 0; this.said = false;
     if (!(r === 0)) this.setFriends(r);
-    this.phase = 'play'; this.t0 = performance.now();
+    this.phase = 'play'; this.t0 = performance.now(); this.goPending = false; // the weather has been open all along: no Go! badge over the sky
     const kind = this.level === 2 ? 'thing' : R.want; this.shown = this.shown || new Set();
     this.demoDone = this.shown.has(kind); this.shown.add(kind);
     if (this.level === 0) {
@@ -197,7 +198,8 @@ export default class WeatherLesson extends Lesson {
     else if (f.kind === 'wind') { const a = f.dir > 0 ? 1 : -1; fx.ghostPath([v(-1.7 * a, 0), v(1.9 * a, 0.25)], { mode: 'drag' }); }
     else fx.ghostPath([v(-0.8, -0.1), v(0.8, 0.1), v(-0.8, -0.05), v(0.8, 0.1)], { mode: 'drag' });
   }
-  demoL3() { this.showHint(); }
+  // Level 3: the hand passes over all three things and on to Monkey (which one is hers to find)
+  demoL3() { const v = this.P.m.position; fx.ghostPath([...this.things.map((c) => c.home.clone().setY(c.home.y + 0.6)), v.clone().setY(v.y + 1.2)], { mode: 'scan' }); }
   nudge() { const f = this.target(); if (f) { f.sqV += 3.4; } else { const c = this.item(this.R.need); if (c) input.press(c.o, 220); } }
   makeErrorless() {
     if (this.level === 2) { for (const c of this.things || []) if (c.id !== this.R.need) c.kw = 0.72; return; }
@@ -228,13 +230,15 @@ export default class WeatherLesson extends Lesson {
     const W = this.W, F = this.fr, boost = this.boost || 1; let rain = 0, snow = 0;
     const c = F.cloud, s = F.snow, w = F.wind, u = F.sun;
     if (c.g.visible && c.eff > 0.02) {
-      const [a, b] = c.half; rain = c.eff; W.rainFx.pour(230 * Math.min(1.35, c.eff), dt, c.pos.x, c.pos.y - b * 0.55, a * 0.82, c.held ? c.fing.x : c.pos.x);
+      const [a, b] = c.half; rain = c.eff; W.rainFx.pour(210 * Math.min(1.35, c.eff), dt, c.pos.x, c.pos.y - b * 0.55, a * 0.82, c.held ? c.fing.x : c.pos.x);
       const am = dt * c.eff * PACE.cloud * boost; W.water(am, c.pos.x);
       if (!(this.level === 1 && this.R && this.R.want !== 'cloud' && !this.finaleOn)) { const near = Math.exp(-(((c.pos.x + 2.6) / 4.2) ** 2)); W.growAt = Math.min(1, W.growAt + am * (0.65 + 0.6 * near)); W.sad = Math.max(0, W.sad - am * 2.5); }
       if (Math.random() < c.eff * dt * 1.5) W.pulse = 0.03;
     }
     if (s.g.visible && s.eff > 0.02) { const [a, b] = s.half; snow = s.eff; W.snowFx.shed(62 * Math.min(1.4, s.eff) * boost, dt, s.pos.x, s.pos.y - b * 0.5, a * 0.95); }
-    if (w.gust) { W.gust(w.gust * (0.6 + 0.4 * w.power)); this.blown = (this.blown || 0) + Math.abs(w.gust); w.gust = 0; }
+    if (w.gust) { W.gust(w.gust * (0.6 + 0.4 * w.power)); this.bank = Math.min(3.4, (this.bank || 0) + Math.abs(w.gust)); w.gust = 0; }
+    if (w.on && w.held && w.live > 0) { this.bank = Math.max(this.bank || 0, dt * 3.2); if (W.wind * w.dir < 0.42) W.wind += w.dir * dt * 1.4 * w.power; } // a slow swipe is a real breeze too
+    if (this.bank > 0) { const go = Math.min(this.bank, dt * 5.5); this.bank -= go; this.blown = (this.blown || 0) + go; } // (and a wild one does not rush the round)
     W.rain = rain; W.snowing = snow;
     W.sunOut = u.on; W.calm = this.active.length > 2 ? 0 : this.active.length > 1 ? 0.3 : 1; W.heat += ((u.on ? u.heat || 0 : 0) - W.heat) * Math.min(1, dt * (u.held ? 40 : 6));
     // (with all four out, the sun leaves her snow and puddles alone while another one is working)
@@ -257,7 +261,7 @@ export default class WeatherLesson extends Lesson {
     if (want === 'cloud') k = this.level === 1 && this.round === 4 ? W.pond.want / 0.9 : Math.min(W.growAt / 0.97, W.puddle.want / 0.7);
     if (want === 'sun') k = this.level === 1 ? Math.min(W.heat / 0.6, 1 - Math.max(0, W.mean('snow') - 0.06)) : Math.min(W.heat / 0.72, 1 - Math.max(0, W.puddle.want - 0.12));
     if (want === 'wind') { const b0 = this.blown0 ?? (this.blown0 = this.blown || 0); k = ((this.blown || 0) - b0) * PACE.wind * (this.boost || 1); W.kHold = Math.min(0.55, k * 0.55); }
-    if (want === 'snow') k = Math.max(W.mean('snow') / 0.74, F.snow.work * 0.085 * (this.boost || 1));
+    if (want === 'snow') k = Math.max(W.mean('snow') / 0.74, F.snow.work * 0.075 * (this.boost || 1));
     this.prog = k;
     if (k >= 1) { this.win(); return; }
     // the hill answers along the way
@@ -315,7 +319,7 @@ export default class WeatherLesson extends Lesson {
   makeThing(id) {
     const o = new T.Group(), g = new T.Group(); let m, k = 1, y = 0;
     if (id === 'umbrella') { m = propModel('prop_word_umbrella'); k = 0.62; g.rotation.set(0.12, 0, 0.16); }
-    else if (id === 'scarf') { m = scarfPaint(garmentProp('monkey', 'cloth_neck_scarf')); k = 1.2; g.rotation.x = 0.35; y = 0.1; }
+    else if (id === 'scarf') { m = scarfProp(); k = 0.62; g.rotation.set(-0.1, 0.1, 0.08); y = 0.02; }
     else if (id === 'kite') { m = propModel('prop_word_kite'); k = 0.50; g.rotation.set(0, 0, -0.10); }
     else { m = garmentProp('monkey', { sunhat: 'cloth_head_sunhat', boots: 'cloth_feet_wellies' }[id]); k = { sunhat: 0.74, boots: 1.35 }[id]; g.rotation.x = { sunhat: 0.75, boots: 0.12 }[id]; y = { sunhat: 0.40, boots: 0 }[id]; }
     m.scale.setScalar(k); g.add(m); g.position.y = y; o.add(g); return { id, o, g, m, k, kw: 1, ks: 1 };
@@ -331,7 +335,7 @@ export default class WeatherLesson extends Lesson {
       this.things.push(c);
     });
     const P = this.P; P.play(R.act);
-    if (R.sky === 'snow') P.off('shades');
+    if (R.sky === 'snow') { P.off('shades'); P.off('raincoat'); P.off('wellies'); }
     if (this.fr[R.sky]) this.fr[R.sky].rose = false;
   }
   item(id) { return (this.things || []).find((c) => c.id === id); }
@@ -342,10 +346,11 @@ export default class WeatherLesson extends Lesson {
     if (!zone && !info.tapped) { input.sendHome(c.tap, { to: c.home }); return; }
     if (c.id !== this.R.need) { this.P.nope = 1; input.sendHome(c.tap, { to: c.home }); this.redirect('Try another one!', { obj: c.g }); return; }
     this.won = true; c.taken = true; input.remove(c.tap);
-    const P = this.P, R = this.R, from = c.o.position.clone(), W = this.W; let on = null;
+    const P = this.P, R = this.R, from = c.o.position.clone(), W = this.W; let on = null; if (R.sky === 'cloud') { W.puddle.want = Math.max(W.puddle.want, 0.85); W.puddle2.want = 0.7; } // it has rained enough to jump in
     if (c.id === 'umbrella') { on = P.takeBrolly(c.o); on.then(() => P.play('puddle')); }
     else if (c.id === 'kite') { W.kBase = from.clone().setY(from.y + 0.9); W.kP.copy(W.kBase); W.kUp = 0; W.kUpV = 0; W.kite.visible = true; this.root.remove(c.o); P.play('kite'); }
-    else { const name = { sunhat: 'sunhat', scarf: 'scarf', boots: 'wellies' }[c.id]; this.root.remove(c.o); const g = c.m; g.position.copy(from); this.root.add(g); on = P.wear(name, from.setY(from.y + c.g.position.y), g); on.then(() => { P.play(R.then); if (c.id === 'scarf') { P.wear('mittens'); this.deep = 2.4; } if (c.id === 'sunhat') P.wear('shades'); if (c.id === 'boots') P.wear('raincoat'); }); }
+    else { const name = { sunhat: 'sunhat', scarf: 'scarf', boots: 'wellies' }[c.id]; this.root.remove(c.o); const g = c.m; g.position.copy(from); this.root.add(g); on = P.wear(name, from.setY(from.y + c.g.position.y), g, c.id === 'scarf' ? { k: 0.42, y: 1.35 } : null); on.then(() => { P.play(R.then); if (c.id === 'scarf') { P.wear('mittens'); this.deep = 2.4; } if (c.id === 'sunhat') P.wear('shades'); if (c.id === 'boots') P.wear('raincoat'); }); }
+    for (const o of this.things) if (o !== c) { o.fading = true; input.remove(o.tap); this.fadeAway(o.o, 0.4); } // out of the way of what happens now
     const next = this.round + 1;
     this.wait(1.6).then(() => { if (next < this.plan.length) this.setFriends(next); });
     this.success(P.m.position, '', { payoff: this.wait(2.7), still: 0.2 });
@@ -356,8 +361,7 @@ export default class WeatherLesson extends Lesson {
     const P = this.P, n = this.R.need;
     if (n === 'umbrella' && P.brolly) { const b = P.brolly; P.brolly = null; P.stow(null, { x: -3.35, z: -0.75, y: 0.1, rx: -0.25, rz: -0.32, s: 0.55 }, b); }
     if (n === 'sunhat') { P.off('shades'); P.stow('sunhat', { x: -5.0, z: -0.75, y: 0.02, rx: 0.2, s: 0.7 }); }
-    if (n === 'scarf') { P.stow('scarf', { x: -4.2, z: -0.55, y: 0.02, rx: -0.5, s: 0.7 }); P.off('mittens'); }
-    if (n === 'kite') this.W.kBase = null;
+    if (n === 'kite') this.W.kHome = true;
   }
 
   // ---------- the end: all her weathers, hers to play with ----------

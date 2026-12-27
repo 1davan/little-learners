@@ -6,20 +6,35 @@ import { makeCreature, garmentProp } from '../engine/creature.js';
 import { makeAnimal, setFace } from '../engine/actors.js';
 import { propModel } from '../engine/prop-models.js';
 import { Ease } from '../engine/tween.js';
-import { cover, hill, BEDS, part } from './weather-mat.js';
+import { cover, hill, BEDS, SLIDE, part } from './weather-mat.js';
 import { wsound } from './weather-sound.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const KEYS = ['up', 'upL', 'upR', 'fwd', 'hx', 'hy', 'hz', 'bx', 'bz', 'by', 'k', 'byaw'];
 const S = 0.85; // Monkey's size here
-const HOME = [0.95, 0.55];
+const HOME = [1.12, 0.55];
 export const LAYER = { shades: 'cloth_eyes_sunglasses', sunhat: 'cloth_head_sunhat', wellies: 'cloth_feet_wellies', raincoat: 'cloth_body_raincoat', scarf: 'cloth_neck_scarf', mittens: 'cloth_hands_mittens', beanie: 'cloth_head_beanie' };
-const SLIDE = [[0.55, -1.25], [1.15, 0.4], [1.95, 1.9], [2.05, 3.55]];
 
 // (red and white hoops read as a lifebelt when the scarf lies on the grass: hers is red and yellow)
 let scarfM = null;
 export function scarfPaint(o) { o.traverse((m) => { if (!m.isMesh || m.userData.outline || m.material.isShaderMaterial || m.material.side === T.BackSide) return; scarfM ||= Object.assign(m.material.clone(), { color: new T.Color(0xffd23a) }); m.material = scarfM; }); return o; }
+// The scarf she chooses: a knotted scarf with two tails (the worn one, laid flat, is only a hoop), in the same red and yellow.
+const scarfGeo = new Map();
+export function scarfProp() {
+  const o = propModel('prop_word_scarf');
+  o.traverse((m) => {
+    if (!m.isMesh || m.userData.outline || !m.geometry.attributes.color) return;
+    const id = m.geometry.uuid; let g = scarfGeo.get(id);
+    if (!g) {
+      g = m.geometry.clone(); const C = g.attributes.color, red = new T.Color(0xe2401f); g.uuid = id; // (its own copy, painted once)
+      for (let i = 0; i < C.count; i++) if (C.getZ(i) > C.getX(i)) C.setXYZ(i, red.r, red.g, red.b);
+      scarfGeo.set(id, g);
+    }
+    m.geometry = g;
+  });
+  return o;
+}
 export class Pals {
   constructor(lesson, world) {
     this.L = lesson; this.W = world; const root = lesson.root;
@@ -34,7 +49,7 @@ export class Pals {
     // the sledge waits by the washing line
     this.sl = new T.Group(); const sb = part('prop_weather_sledge', 'prop_weather_sledge', { thick: 0, snow: 0, ink: 0.02 }); this.sl.add(sb); this.sl.scale.setScalar(0.92); root.add(this.sl); this.slU = 0; this.placeSledge(0);
     // the penguin
-    const p = this.p = makeAnimal('penguin'); p.scale.setScalar(0.62); p.userData.baseScale = 0.62; this.pS = [3.75, 0.32]; p.position.set(this.pS[0], hill(...this.pS), this.pS[1]); p.rotation.y = 0.25; root.add(p); this.swim = 0; this.swimT = 0;
+    const p = this.p = makeAnimal('penguin'); p.scale.setScalar(0.62); p.userData.baseScale = 0.62; this.pS = [4.05, 0.32]; p.position.set(this.pS[0], hill(...this.pS), this.pS[1]); p.rotation.y = 0.25; root.add(p); this.swim = 0; this.swimT = 0;
     // Pip looks on beside the house
     const pip = lesson.pip; pip.scale.setScalar(0.5); pip.userData.baseScale = 0.5; pip.position.set(-5.15, hill(-5.15, 0.35), 0.35); pip.rotation.y = 0.5;
     world.solids.push((x, z) => { const q = m.position; const b = this.brolly; if (b && this.bk > 0.9) { const u = this._bt.u, d = 1 - ((x - b.position.x - u.x * 1.6 + 0.1) / 1.0) ** 2 - ((z - b.position.z - u.z * 1.6) / 1.0) ** 2; if (d > 0) return b.position.y + 1.42 + 0.6 * Math.sqrt(d); } const d = 1 - ((x - q.x) / 0.62) ** 2 - ((z - q.z) / 0.5) ** 2; return d > 0 ? q.y + 1.55 + 0.5 * Math.sqrt(d) : -9; });
@@ -59,9 +74,16 @@ export class Pals {
     const want = d < 0.03 ? 0 : Math.min(speed, d * 4.5 + 0.12); this.speed += (want - this.speed) * Math.min(1, dt * 9);
     if (d < 0.03) { this.turnTo(then, dt); return true; }
     const s = Math.min(d, this.speed * dt); p.x += (dx / d) * s; p.z += (dz / d) * s;
+    if (this.act !== 'sledge' && this.act !== 'sledgewait') this.around(p, x, z);
     this.turnTo(d > 0.25 ? Math.atan2(dx, dz) : then, dt, 7);
     return d < 0.12;
   }
+  // round the things standing on the grass, not through them
+  around(p, x, z) {
+    const W = this.W, f = W.flower.position, k = W.kite.position, s = this.sl.position;
+    this.clear(p, x, z, s.x, s.z, 0.92); this.clear(p, x, z, f.x, f.z, 0.72); if (W.kUp < 0.15 && W.kite.visible) this.clear(p, x, z, k.x, k.z, 0.95);
+  }
+  clear(p, x, z, ox, oz, r) { const dx = p.x - ox, dz = p.z - oz, d = Math.hypot(dx, dz); if (d >= r || d < 1e-3 || Math.hypot(x - ox, z - oz) < r) return; const k = (r - d) * 0.35 / d; p.x += dx * k - dz * k * 0.6; p.z += dz * k + dx * k * 0.6; }
   turnTo(a, dt, k = 6) { const m = this.m; let d = a - m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * Math.min(1, dt * k); }
 
   update(dt, t) {
@@ -94,7 +116,7 @@ export class Pals {
     if (base) m.position.y += (this.floor(m.position.x, m.position.z) + this.jy - m.position.y) * (this.jy ? 1 : Math.min(1, dt * 22));
     const P = m.userData.pose, e = Math.min(1, dt * 9); if (!m.userData.poking) for (const k of KEYS) P[k] += (w[k] - P[k]) * (k === 'byaw' ? 1 : e);
     const B = m.userData.bones; B.legL.rotation.x = this.legX(B.legL, this.sit); B.legR.rotation.x = this.legX(B.legR, this.sit);
-    this.penguin(dt, t);
+    this.track(); this.penguin(dt, t);
   }
   legX(b, k) { const r = b.userData.rx0 ?? (b.userData.rx0 = b.rotation.x); return r - 1.32 * k; }
 
@@ -132,6 +154,11 @@ export class Pals {
     const a = this._a || (this._a = [0, 0]), b = this._b || (this._b = [0, 0]); this.slidePos(u, a); this.slidePos(Math.min(1, u + 0.03), b); const c = u > 0.96 ? (this.slidePos(u - 0.03, b), [a[0] - b[0], a[1] - b[1]]) : [b[0] - a[0], b[1] - a[1]];
     this.sl.position.set(a[0], this.floor(a[0], a[1]) + 0.005, a[1]); this.sl.rotation.y = Math.atan2(c[0], c[1]);
   }
+  // the marks its runners leave in the snow, as far as it has come
+  track() {
+    const W = this.W; if (this.slU > (this.trU || 0)) { this.trU = this.slU; W.track.value = this.slU; W.trackA.value = 1; }
+    if (this.slU === 0 && this.act === 'sledge' && this.step === 2) { this.trU = 0; W.track.value = 0; }
+  }
   mountY() { return this.sl.position.y + (0.41 * 0.92 - 0.30 * S); }
   // on the sledge, looking hopeful: there is nothing to slide on yet
   sledgeWait(dt, t, w) {
@@ -147,7 +174,7 @@ export class Pals {
     const s = this.sl, m = this.m;
     if (this.step === 0) { // walk to it (or is she sitting on it already?)
       this.face('joy'); if (this.sit > 0.7 && this.slU < 0.1) { this.step = 2; this.at = 0; return false; }
-      if (this.slU > 0.2) { this.slidePos(this.slU, this._a); if (this.go(this._a[0] - 0.95, this._a[1] - 0.2, dt, 2.9, s.rotation.y)) this.step = 5; return true; } // it is still at the bottom: fetch it
+      if (this.slU > 0.2) { this.slidePos(this.slU, this._a); if (this.go(this._a[0] + 0.95, this._a[1] - 0.2, dt, 2.9, s.rotation.y)) this.step = 5; return true; } // it is still at the bottom: fetch it
       if (this.go(s.position.x + 0.85, s.position.z + 0.15, dt, 2.9, s.rotation.y)) { this.step = 1; this.at = 0; this.f0 = m.position.clone(); } return true;
     }
     if (this.step === 1) { if (this.board(dt, w)) { this.step = 2; this.at = 0; } w.fwd = 0.7; return false; }
@@ -159,24 +186,25 @@ export class Pals {
     if (this.step === 3) { m.position.set(s.position.x, this.mountY(), s.position.z); this.sitWant = 1; w.up = 0.6 + 0.4 * Math.sin(t * 6); w.k = 0.02 * Math.sin(t * 6); if (this.at > (this.next ? 0.3 : 1.7)) { this.step = 4; this.at = 0; this.sitWant = 0; this.f0 = m.position.clone(); } return false; }
     if (this.step === 4) { // off, and round to the front of it
       const p = clamp(this.at / 0.45, 0, 1); this.f0 ||= m.position.clone(); this.sitWant = 0;
-      const tx = s.position.x - 0.95, tz = s.position.z - 0.2; m.position.set(lerp(this.f0.x, tx, p), lerp(this.f0.y, this.floor(tx, tz), p) + 4 * p * (1 - p) * 0.3, lerp(this.f0.z, tz, p));
+      const tx = s.position.x + 0.95, tz = s.position.z - 0.2; m.position.set(lerp(this.f0.x, tx, p), lerp(this.f0.y, this.floor(tx, tz), p) + 4 * p * (1 - p) * 0.3, lerp(this.f0.z, tz, p));
       if (p >= 1) { this.step = 5; this.at = 0; if (this.next) this.play(this.next); } return false;
     }
     // back up the hill, the sledge sliding along beside her
     const u = Math.max(0, this.slU - dt * 0.30); this.slU = u; const a = this._c || (this._c = [0, 0]); this.slidePos(u, a);
-    this.sl.position.set(a[0], this.floor(a[0], a[1]) + 0.005, a[1]); w.upR = 0.25; w.fwd = 0.15; this.face('happy');
-    this.go(a[0] - 0.95, a[1] - 0.2, dt, 2.6, s.rotation.y); if (u <= 0) { this.step = 0; this.f0 = null; } return true;
+    this.sl.position.set(a[0], this.floor(a[0], a[1]) + 0.005, a[1]); w.upL = 0.25; w.fwd = 0.15; this.face('happy');
+    this.go(a[0] + 0.95, a[1] - 0.2, dt, 2.6, s.rotation.y); if (u <= 0) { this.step = 0; this.f0 = null; } return true;
   }
 
   // ---------- clothes ----------
   // The real garment flies from `from` to where it is worn, then she is wearing it.
-  async wear(name, from = null, prop = null) {
+  // (fit: a prop whose origin is not the garment's: { k: its scale when worn, y: how high in it the middle of the garment is })
+  async wear(name, from = null, prop = null, fit = null) {
     const m = this.m, layer = LAYER[name], s = this.L.s; if (!layer || m.userData.layers[layer]?.mesh.visible) return;
-    const g = prop || garmentProp('monkey', layer); if (!g) return; if (name === 'scarf') scarfPaint(g);
-    const inner = garmentProp('monkey', layer).children[0].position, rest = new T.Vector3(-inner.x, -inner.y, -inner.z);
+    const g = prop || garmentProp('monkey', layer); if (!g) return; const worn = garmentProp('monkey', layer); if (name === 'scarf' && !prop) scarfPaint(g);
+    const inner = worn.children[0].position, rest = new T.Vector3(-inner.x, -inner.y + (fit ? worn.userData.size.y / 2 : 0), -inner.z), k1 = fit ? fit.k : S;
     const P0 = from ? from.clone() : m.localToWorld(new T.Vector3(0.9, 0.7, 0.75)), k0 = prop ? prop.scale.x : 0.25, a = new T.Vector3(), r0 = g.rotation.clone();
     if (!prop) this.L.root.add(g); g.position.copy(P0); g.scale.setScalar(k0); this.pull = 1;
-    await s.anim(0.55, (e) => { a.copy(rest); m.localToWorld(a); g.position.lerpVectors(P0, a, e); g.position.y += Math.sin(e * Math.PI) * 0.55; g.position.z += Math.sin(e * Math.PI) * 0.5; g.scale.setScalar(lerp(k0, S, e)); g.rotation.set(r0.x * (1 - e), lerp(r0.y, m.rotation.y, e), r0.z * (1 - e)); }, Ease.inOut);
+    await s.anim(0.55, (e) => { a.copy(rest); m.localToWorld(a); if (fit) a.y -= fit.y * k1; g.position.lerpVectors(P0, a, e); g.position.y += Math.sin(e * Math.PI) * 0.55; g.position.z += Math.sin(e * Math.PI) * 0.5; g.scale.setScalar(lerp(k0, k1, e)); g.rotation.set(r0.x * (1 - e), lerp(r0.y, m.rotation.y, e), r0.z * (1 - e)); }, Ease.inOut);
     this.L.root.remove(g); m.userData.wear(layer, true); wsound.pat();
   }
   off(name) { this.m.userData.wear(LAYER[name], false); }

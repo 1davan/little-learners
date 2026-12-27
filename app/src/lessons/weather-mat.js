@@ -74,8 +74,9 @@ const SNOW = `
   float s = smoothstep(0.0, 0.20, cw.r * 1.18 - need * 1.25 - fl * 0.86 * (1.0 - cw.r * 0.55));
   // snow is never flat white: blue in the hollows of its drifts, bright on their backs
   float dr = wn2(q * vec2(0.42, 0.95) + 5.0) * 0.65 + wn2(q * vec2(1.1, 2.4)) * 0.35;
-  vec3 white = mix(vec3(0.58, 0.70, 0.90), vec3(0.80, 0.86, 0.94), smoothstep(0.25, 0.9, vWx.w) * (0.45 + 0.55 * smoothstep(0.34, 0.58, dr)));
+  vec3 white = mix(vec3(0.46, 0.59, 0.87), vec3(0.72, 0.80, 0.93), smoothstep(0.25, 0.9, vWx.w) * (0.45 + 0.55 * smoothstep(0.34, 0.58, dr)));
   diffuseColor.rgb = mix(diffuseColor.rgb, white, s * SNOWK);
+  AFTER
 }`;
 // opts: tint, sway ('plant' | 'cloth'), amp, thick (how deep snow lies), snow (0 = none sticks), extra: { key, head, frag }
 export function wmat({ tint = 0xffffff, sway = null, amp = 0.05, thick = 0.07, snow = 1, vc = true, far = false, extra = null, side = T.FrontSide } = {}) {
@@ -86,7 +87,7 @@ export function wmat({ tint = 0xffffff, sway = null, amp = 0.05, thick = 0.07, s
     Object.assign(s.uniforms, U, extra?.uniforms || {});
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + HEAD).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert(sway, amp, thick * snow));
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + HASH + (extra?.head || ''))
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (extra?.frag || '') + SNOW.replace('SNOWK', snow.toFixed(2)).replaceAll('FAR', String(far)));
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (extra?.frag || '') + SNOW.replace('SNOWK', snow.toFixed(2)).replace('AFTER', extra?.after || '').replaceAll('FAR', String(far)));
   };
   m.customProgramCacheKey = () => `ll-weather-${far}-${sway}-${amp}-${thick}-${snow}-${extra?.key || ''}`;
   return m;
@@ -132,3 +133,5 @@ export function hill(x, z) {
   }
   return h;
 }
+// the sledge run, from beside the washing post down to the bottom of the hill
+export const SLIDE = [[0.12, -1.15], [0.62, 0.35], [1.6, 1.9], [2.05, 3.5]]; // her side of the sledge is always the right, on the way up too

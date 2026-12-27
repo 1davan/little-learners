@@ -6,6 +6,7 @@
 //   sun    PULL it up: it goes exactly where the finger goes, and its height is the warmth.
 // All of them: grab(x, y) / move(x, y) / let() in world units on their own plane, called straight from the pointer event,
 // so the next frame already shows it. `flow` (0..~1.6) is how hard it is working; it dies away in about a second.
+// A gentle finger works too: any movement at all keeps it going at a good steady rate (GENTLE), and faster gives more.
 import * as T from '../three.js';
 import { makeCreature } from '../engine/creature.js';
 import { setFace } from '../engine/faces.js';
@@ -17,6 +18,8 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const ZPLANE = { cloud: 1.3, snow: 1.3, wind: 1.3, sun: -6.5 };
 const SIZE = { cloud: 1.22, snow: 1.2, wind: 1.05, sun: 1.5 };
 const HALF = { cloud: [2.05, 1.0], snow: [1.6, 1.15], wind: [1.95, 0.95], sun: [1.45, 1.45] }; // the solid part, unscaled
+
+const GENTLE = 0.6, REST = 0.26;
 
 const DEFORM = `
 uniform vec3 uP; uniform float uK, uJig, uT; uniform vec2 uSm;`;
@@ -80,7 +83,7 @@ export class Friend {
   move(x, y) {
     if (!this.held) return;
     const dx = x - this.fing.x, dy = y - this.fing.y, d = Math.hypot(dx, dy);
-    this.fing.set(x, y); this.moved += d;
+    this.fing.set(x, y); this.moved += d; if (d > 0.004) this.live = 0.35;
     if (this.kind === 'cloud') { this.flow = Math.min(1.7, this.flow + d * 0.34); this.smV.x += dx * 5.5; this.smV.y += dy * 5.5; }
     else if (this.kind === 'snow') this.flow = Math.min(1.7, this.flow + d * 0.30);
     else if (this.kind === 'wind') { this.flow = Math.min(1.7, this.flow + Math.abs(dx) * 0.22 + Math.abs(dy) * 0.07); if (Math.abs(dx) > 0.02) this.dir = Math.sign(dx); this.gust = (this.gust || 0) + dx; }
@@ -117,7 +120,8 @@ export class Friend {
     if (this.held) {
       this.heldT += dt;
       if (this.reach > 1) { this.reach = Math.max(1, this.reach + (0.97 - this.reach) * (1 - Math.exp(-dt * 16))); this.touch(); }
-      if (this.kind !== 'sun') this.flow = Math.max(this.flow, 0.16); // a resting finger still squeezes a little out
+      this.live = Math.max(0, (this.live || 0) - dt); // a resting finger still squeezes a little out; a slow one, plenty
+      if (this.kind !== 'sun') { const lo = this.live > 0 ? GENTLE : REST; if (this.flow < lo) this.flow = Math.min(lo, this.flow + dt * 3); }
       this.vel.set((this.pos.x - this.last.x) / dt, (this.pos.y - this.last.y) / dt).multiplyScalar(0.25);
     } else {
       // home again on a soft spring, with a lazy bob
@@ -131,7 +135,7 @@ export class Friend {
     this.last.copy(this.pos);
     this.fv.x += (vx - this.fv.x) * Math.min(1, dt * 12); this.fv.y += (vy - this.fv.y) * Math.min(1, dt * 12);
     this.flow *= Math.exp(-dt / 0.6); if (this.flow < 0.01) this.flow = 0;
-    const eff = this.eff = this.flow ** 0.75 * this.power;
+    const eff = this.eff = Math.min(1.3, this.flow ** 0.75) * this.power;
     this.work += eff * dt;
 
     // ---- the soft body ----

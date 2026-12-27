@@ -4,7 +4,7 @@ import * as T from '../three.js';
 import { scene, camera, onBeforeRender } from '../engine/stage.js';
 import { makeCreature } from '../engine/creature.js';
 import { setFace } from '../engine/faces.js';
-import { U, cover, wmat, part, whole, hill, BEDS } from './weather-mat.js';
+import { U, cover, wmat, part, whole, hill, BEDS, SLIDE } from './weather-mat.js';
 import { Rain, Snow, Trail, Gusts, Leaves, Rope } from './weather-fx.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
@@ -94,7 +94,15 @@ void main() {
   c = mix(c, vec3(0.52, 0.36, 0.22) * (0.86 + 0.24 * wn2(p * 3.4)), smoothstep(1.02, 0.86, mud));
   c = mix(c, D * 0.86, smoothstep(0.13, 0.0, abs(mud - 1.04)) * 0.55);
   diffuseColor.rgb = c; }`;
-    const m = new T.Mesh(g, wmat({ vc: false, thick: 0.1, extra: { key: 'ground' + this.L.level, frag } }));
+    // where the sledge runs: two soft grooves in the snow, drawn as far as it has slid
+    const S = SLIDE, P = (j) => S[Math.max(0, Math.min(S.length - 1, j))], pts = [], N = 9;
+    for (let n = 0; n <= N; n++) { const f = Math.min(0.9999, n / N) * (S.length - 1), i = f | 0, k = f - i, a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2), q = [0, 1].map((o) => 0.5 * (2 * b[o] + (c[o] - a[o]) * k + (2 * a[o] - 5 * b[o] + 4 * c[o] - d[o]) * k * k + (3 * b[o] - a[o] - 3 * c[o] + d[o]) * k * k * k)); pts.push(new T.Vector2(q[0], q[1])); }
+    this.track = { value: 0 }; this.trackA = { value: 1 };
+    const after = `{ float td = 9.0; vec2 p = vWx.xz;
+  for (int i = 0; i < ${N}; i++) { float u0 = float(i) / ${N}.0; if (u0 > uTrack) break; vec2 a = uTr[i], b = uTr[i + 1] - a; float u = clamp(dot(p - a, b) / dot(b, b), 0.0, min(1.0, (uTrack - u0) * ${N}.0)); td = min(td, length(p - a - b * u)); }
+  float gr = smoothstep(0.085, 0.045, abs(td - 0.25)), lip = smoothstep(0.05, 0.02, abs(abs(td - 0.25) - 0.10));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.50, 0.80), gr * s * uTrackA); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.94, 0.98), lip * s * uTrackA * 0.5); }`;
+    const m = new T.Mesh(g, wmat({ vc: false, thick: 0.1, extra: { key: 'ground' + this.L.level, frag, after, head: `uniform vec2 uTr[${N + 1}]; uniform float uTrack, uTrackA;`, uniforms: { uTr: { value: pts }, uTrack: this.track, uTrackA: this.trackA } } }));
     m.receiveShadow = true; m.castShadow = false; this.root.add(m); this.groundM = m;
     // soft hills far behind, in the same grass and the same snow
     const hg = new T.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -221,17 +229,20 @@ void main() {
     const k = this.kite = new T.Group(), body = whole('prop_word_kite', { skin: { ink: 0.02 }, spars: { ink: 0.014 } }, { thick: 0, snow: 0 }), tail = whole('prop_word_kite', { tail: { ink: 0.012 }, bows: { ink: 0.014 } }, { thick: 0, snow: 0 });
     // the model stands on its tail: hang everything from the middle of the sail
     body.position.y = -2.15; this.kTail = new T.Group(); this.kTail.position.y = -0.9; tail.position.y = -1.25; this.kTail.add(tail); k.add(body, this.kTail); k.scale.setScalar(0.86); this.root.add(k);
-    this.kRest = V(2.62, hill(2.62, -0.35) + 0.72, -0.35); this.kUp = 0; this.kUpV = 0; this.kHold = 0; this.kP = this.kRest.clone(); this.kV = V(0, 0, 0); this.kDir = 1;
+    // kFly: the clear patch of sky it flies in (set each round)
+    this.kRest = V(2.95, hill(2.95, 0.1) + 0.42, 0.1); this.kX = this.kFly = 3.0; this.kUp = 0; this.kUpV = 0; this.kHold = 0; this.kP = this.kRest.clone(); this.kV = V(0, 0, 0); this.kDir = 1;
     this.string = new Rope(this.root, 0.013, 0xfffaf0, 20); this.string.m.visible = false; this.holder = null; this._h = V(0, 0, 0); this._k = V(0, 0, 0);
     this.kite.position.copy(this.kRest);
   }
   strings(dt, t) {
     this.L.P?.holdBrolly();
-    this.string.m.visible = !!this.holder && this.kite.visible;
+    const out = this.L.P?.act === 'kite' || this.kUp > 0.2; this.reel = clamp((this.reel || 0) + (out ? dt / 0.35 : -dt / 0.6), 0, 1);
+    this.string.m.visible = !!this.holder && this.kite.visible && this.reel > 0;
     if (!this.string.m.visible) return;
     this.holder.updateWorldMatrix(true, false); this.holder.getWorldPosition(this._h);
     this._k.set(0, 0.12, 0.05).applyMatrix4(this.kite.matrixWorld);
-    this.string.set(this._h, this._k, 0.10 + 0.55 * (1 - this.kUp), Math.sin(t * 1.3) * 0.08);
+    if (this.reel < 1) this._h.lerpVectors(this._k, this._h, this.reel); // the string winds in once the kite is down
+    this.string.set(this._h, this._k, (0.10 + 0.55 * (1 - this.kUp)) * this.reel, Math.sin(t * 1.3) * 0.08);
   }
   bow() {
     const src = part('prop_scene_rainbow', 'prop_scene_rainbow', { ink: 0, snow: 0, thick: 0, cast: false, extra: { key: 'bow', uniforms: { uRv: (this.rv = { value: 0 }), uRa: (this.ra = { value: 1 }) }, head: 'uniform float uRv, uRa;', frag: '{ float an = atan(vPaint.y, -vPaint.x) / 3.14159; if (an > uRv + 0.02 * sin(vPaint.x * 60.0) * 0.2) discard; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), 0.18); }' } });
@@ -252,7 +263,7 @@ void main() {
   shine(h, dt) {
     const k = Math.max(0, h - 0.22) / 0.78;
     if (k <= 0) return;
-    for (const p of this.pools) p.want = Math.max(p.name === 'pond' && !this.pondDries ? 0.45 : 0, p.want - dt * k * 0.42);
+    for (const p of this.pools) p.want = Math.max(p.name === 'pond' && !this.pondDries ? 0.45 : 0, p.want - dt * k * 0.32);
     const S = cover.snow, W = cover.wet; for (let i = 0; i < S.length; i++) { S[i] = Math.max(0, S[i] - dt * k * 0.36 * (0.8 + 0.4 * Math.sin(i * 1.3) ** 2)); W[i] = Math.max(0, W[i] - dt * k * 0.45); }
   }
   update(dt, t) {
@@ -288,11 +299,13 @@ void main() {
     this.kUpV += ((want - this.kUp) * 15 - this.kUpV * 6.4) * dt; this.kUp = clamp(this.kUp + this.kUpV * dt, 0, 1.04);
     if (Math.abs(this.wind) > 0.15) this.kDir += (Math.sign(this.wind) - this.kDir) * Math.min(1, dt * 2.2);
     const u = this.kUp, e = smooth(0, 1, u), S = this.kSky || (this.kSky = V(0, 0, 0)), b = this.kBase || this.kRest;
-    S.set(b.x + 0.2 + this.kDir * 1.05 + Math.sin(t * 0.9) * 0.22 * u, (this.kTop || 3.7) + Math.sin(t * 1.35) * 0.16 * u, -0.9);
+    if (this.kHome && this.kBase) { this.kBase.lerp(this.kRest, Math.min(1, dt * 1.5)); } // (it came from the row of things; from now on it lives by the tree)
+    this.kX += (this.kFly - this.kX) * Math.min(1, dt * 1.6);
+    S.set(this.kX + this.kDir * 0.45 + Math.sin(t * 0.9) * 0.22 * u, (this.kTop || 3.7) + Math.sin(t * 1.35) * 0.16 * u, -0.9);
     const p = this.kite.position; p.lerpVectors(b, S, e); p.y += Math.sin(e * Math.PI) * 0.35;
     // lying back against the grass at rest, face to the wind when up
-    const w = U.uWind.value; this.kite.rotation.set(lerp(-0.92, -0.10, e), 0, lerp(0.42, -this.kDir * 0.30 + Math.sin(t * 2.2) * 0.07 * (1 + this.flut) - w * 0.16, e));
-    this.kTail.rotation.z += (lerp(0.75, this.kDir * 0.35 + w * 0.55 + Math.sin(t * 3.1) * 0.18, e) - this.kTail.rotation.z) * Math.min(1, dt * 5); this.kTail.rotation.x = lerp(0.62, 0, e);
+    const w = U.uWind.value; this.kite.rotation.set(lerp(-1.18, -0.10, e), 0, lerp(0.10, -this.kDir * 0.30 + Math.sin(t * 2.2) * 0.07 * (1 + this.flut) - w * 0.16, e));
+    this.kTail.rotation.z += (lerp(0.06, this.kDir * 0.35 + w * 0.55 + Math.sin(t * 3.1) * 0.18, e) - this.kTail.rotation.z) * Math.min(1, dt * 5); this.kTail.rotation.x = lerp(0.30, 0, e);
   }
   weatherSky(dt) {
     const M = this.mix, h = this.heat, W = { rain: Math.min(1, this.rain * 1.3), snow: Math.min(1, this.snowing * 1.3 + this.mean('snow') * 0.35), wind: Math.min(1, Math.abs(this.wind) * 0.9), low: this.sunOut ? (1 - smooth(0.12, 0.62, h)) * (this.calm ?? 1) * (1 - 0.9 * Math.min(1, this.rain * 1.3)) * (1 - 0.7 * U.uMean.value) : 0, high: this.sunOut ? smooth(0.35, 0.95, h) : 0 };

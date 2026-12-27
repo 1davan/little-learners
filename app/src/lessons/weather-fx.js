@@ -48,27 +48,29 @@ export class Rain {
   }
   update(dt, land) {
     const wind = U.uWind.value, slant = wind * 2.6;
+    let live = 0; // (idle pools are not drawn at all)
     _e.set(0, 0, Math.atan2(slant, 9)); _q.setFromEuler(_e);
     for (let i = 0; i < this.n; i++) {
       const d = this.d[i];
       if (!d.on) continue;
       d.age += dt; d.x += slant * dt; d.y -= d.v * dt;
       const floor = this.top(d.x, d.z);
+      live++;
       if (d.y <= floor) { d.on = false; this.im.setMatrixAt(i, ZERO); this.splash(d.x, floor + 0.01, d.z, d.k); if (land) land(d.x, d.z); continue; }
       const k = d.k * Math.min(1, d.age * 9);
       this.im.setMatrixAt(i, _m.compose(_p.set(d.x, d.y, d.z), _q, _s.set(k, k, k)));
     }
-    this.im.instanceMatrix.needsUpdate = true;
-    _q.identity();
+    this.im.visible = live > 0; if (live) this.im.instanceMatrix.needsUpdate = true;
+    _q.identity(); live = 0;
     for (let i = 0; i < this.sn; i++) {
       const s = this.sp[i];
       if (s.t >= 1) continue;
-      s.t = Math.min(1, s.t + dt / 0.26);
+      live++; s.t = Math.min(1, s.t + dt / 0.26);
       if (s.t >= 1) { this.sm.setMatrixAt(i, ZERO); continue; }
       const up = Math.sin(s.t * Math.PI), wide = 0.5 + s.t * 0.9;
       this.sm.setMatrixAt(i, _m.compose(_p.set(s.x, s.y, s.z), _q, _s.set(wide * s.k, up * s.k, wide * s.k)));
     }
-    this.sm.instanceMatrix.needsUpdate = true;
+    this.sm.visible = live > 0; if (live) this.sm.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -101,11 +103,11 @@ export class Snow {
     }
   }
   update(dt, land) {
-    const wind = U.uWind.value;
+    const wind = U.uWind.value; let live = 0;
     for (let i = 0; i < this.n; i++) {
       const d = this.d[i];
       if (!d.on) continue;
-      d.age += dt; d.ph += dt * 2.2; d.r += d.w * dt;
+      live++; d.age += dt; d.ph += dt * 2.2; d.r += d.w * dt;
       d.x += (Math.sin(d.ph) * 0.55 + wind * 3.4) * dt; d.y -= d.v * dt;
       const floor = this.top(d.x, d.z);
       if (d.y <= floor) { d.on = false; this.im.setMatrixAt(i, ZERO); land(d.x, d.z); continue; }
@@ -113,7 +115,7 @@ export class Snow {
       _q.setFromEuler(_e.set(Math.sin(d.ph * 0.7) * 0.5, Math.cos(d.ph * 0.5) * 0.6, d.r));
       this.im.setMatrixAt(i, _m.compose(_p.set(d.x, d.y, d.z), _q, _s.set(k, k, k)));
     }
-    this.im.instanceMatrix.needsUpdate = true;
+    this.im.visible = live > 0; if (live) this.im.instanceMatrix.needsUpdate = true;
   }
 }
 
