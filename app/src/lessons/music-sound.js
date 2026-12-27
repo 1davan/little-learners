@@ -23,9 +23,9 @@ export const EXTRA = Object.entries(TAKES).flatMap(([id, n]) => Array.from({ len
 // The synth hands every note over at a known loudness, so these set the balance of the band and how loud the Music
 // corner is against the rest of the game (a full song sits near the voice; one note is softer than a spoken word).
 export const REACH = 4, KNEE = 0.75; // the limiter's curve covers peaks up to REACH and is a straight line below KNEE
-export const MIX = 1.85 / REACH;      // the band into the limiter (music.js turns this down while a line is spoken)
-export const LEVEL = [0.85, 1.45, 1.2, 1.3], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.26, 0.26, 0.17, 0.28];
-export const BEAT_LEVEL = 0.8, OUT = 1.15, MAX_VOICES = 16; // OUT: after the limiter; at full volume the loudest hit stays just under full scale; never more than 16 sounds at once, the beat's tick included
+export const MIX = 1.42 / REACH;      // the band into the limiter (music.js turns this down while a line is spoken)
+export const LEVEL = [0.93, 1.5, 1.33, 1.3], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.26, 0.26, 0.17, 0.22];
+export const BEAT_LEVEL = 0.8, OUT = 1.16, MAX_VOICES = 16; // OUT: after the limiter; at full volume the loudest hit stays just under full scale; never more than 16 sounds at once, the beat's tick included
 
 // How one touch sounds. i: instrument, m: the sound, v: strength 0..1, rnd: a 0..1 random source, n: how many times
 // this pad has been played, has(id): is that take rendered yet. A harder touch is louder and also brighter (a
@@ -70,7 +70,8 @@ export function softClip(knee = KNEE, reach = REACH) {
 // One small wooden room for the whole band, as two plain arrays (left, right). Not single echoes and not a burst of
 // noise (both make some notes boom and swallow others): the sound is passed through six "all-pass" scatterers in
 // a row, which smear it in time into a dense quick wash yet let every pitch through equally. So no note is favoured.
-// It starts after 8 ms, is gone in a third of a second, has no deep bass (no mud) and soft highs (warm).
+// It starts after 8 ms, is gone in a third of a second, has no deep bass (no mud) and soft highs (warm:
+// little above 2.5 kHz comes back).
 // Left and right use different spacings, so the band has width. Gain is 1: a send of 0.2 is a room 14 dB under the band.
 export function roomIR(sr) {
   const n = Math.floor(sr * 0.45), out = [];
@@ -81,8 +82,9 @@ export function roomIR(sr) {
       for (let i = 0; i < n; i++) y[i] = -g * d[i] + (i >= D ? d[i - D] + g * y[i - D] : 0);
       d = y;
     }
-    const kl = 1 - Math.exp((-6.2832 * 4200) / sr), kh = 1 - Math.exp((-6.2832 * 160) / sr); let lp = 0, hp = 0;
-    for (let i = 0; i < n; i++) { lp += kl * (d[i] - lp); hp += kh * (lp - hp); d[i] = (lp - hp) * (i > n - 2000 ? (n - i) / 2000 : 1); }
+    // soft walls: what comes back has lost its top twice over, so a knock or a stick is not smeared into a bright wash
+    const kl = 1 - Math.exp((-6.2832 * 2600) / sr), kh = 1 - Math.exp((-6.2832 * 160) / sr); let lp = 0, l2 = 0, hp = 0;
+    for (let i = 0; i < n; i++) { lp += kl * (d[i] - lp); l2 += kl * (lp - l2); hp += kh * (l2 - hp); d[i] = (l2 - hp) * (i > n - 2000 ? (n - i) / 2000 : 1); }
     out.push(d);
   }
   return out;
@@ -97,7 +99,7 @@ export function envelope(x) { const n = Math.ceil(x.length / 2048), e = new Floa
 // (a voice that has been let go, a damped piano key or a string plucked again, counts for what is left of it: q.off, q.tau)
 const level = (q, t, sr) => q.lv * (q.env[Math.min(q.env.length - 1, Math.floor(((t - q.t0) * sr) / 2048))] || 0) * (t > q.off ? Math.exp(-(t - q.off) / q.tau) : 1);
 export function loudNow(voices, t, sr) { let e = 0; for (const q of voices) { if (t < q.t0 || !q.env) continue; const l = level(q, t, sr); e += l * l; } return Math.sqrt(e); }
-export const blend = (load) => 1 / (1 + 5 * Math.max(0, load - 0.1));
+export const blend = (load) => Math.max(0.75, 1 / (1 + 5 * Math.max(0, load - 0.1))); // (never more than 2.5 dB: her own touch must always be heard)
 export function quietest(voices, t, sr) {
   let best = null, low = Infinity;
   for (const q of voices) { if (t - q.t0 < 0.05 || !q.env) continue; const l = level(q, t, sr); if (l < low) { low = l; best = q; } }
