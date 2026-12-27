@@ -16,6 +16,7 @@ import { propModel } from '../engine/prop-models.js';
 import { sfx } from '../engine/audio.js';
 import { fx } from '../engine/fx.js';
 import { cursor } from '../engine/cursor.js';
+import { inkOutline } from '../engine/toon.js';
 import { setCamera, project, screenRadius } from '../engine/stage.js';
 import { Ease } from '../engine/tween.js';
 import { Ice } from './melt-ice.js';
@@ -397,19 +398,19 @@ export default class MeltLesson extends Lesson {
     const ASIDE = this.party ? this.party.aside : this.lay.freed;
     const s = this.s, u = g.userData, o = u.pose, k = u.baseScale, x0 = g.position.x, z0 = g.position.z, y0 = g.position.y;
     setFace(u.face, 'joy'); u.noLook = true; if (u.head) u.head.rotation.y = 0;
-    await s.anim(0.62, (_, p) => {
+    await s.anim(0.57, (_, p) => {
       const a = p < 0.2 ? 0 : (p - 0.2) / 0.8; const e = a * a * (3 - 2 * a) * 0.35 + a * 0.65; g.position.set(x0 + (ASIDE.x - x0) * e, y0 * (1 - p) + 4 * a * (1 - a) * 1.0, z0 + (ASIDE.z - z0) * e);
       const q = p < 0.2 ? -0.14 * Math.sin((p / 0.2) * Math.PI * 0.5) : -0.14 * (1 - a) ** 3 + 0.06 * Math.sin(a * Math.PI); o.k = q; o.up = 1.0 * Math.sin(Math.min(1, p * 1.3) * Math.PI);
     });
     g.position.y = 0; o.up = 0;
     const top = u.tall || 1.9; let burst = 0;
     this.snd.splash();
-    await s.anim(0.55, (_, p) => {
+    await s.anim(0.42, (_, p) => {
       const e = Math.sin(p * Math.PI) ** 0.6; o.byaw = Math.sin(p * Math.PI * 9) * 0.22 * e; o.hy = -Math.sin(p * Math.PI * 9 - 0.7) * 0.2 * e; o.k = -0.05 * e; o.up = 0.25 * e;
       if (p > burst) { burst += 0.17; this.water.spray(V3(g.position.x, top * (0.5 + 0.35 * Math.random()), g.position.z + 0.2), 7, { up: 1.7, out: 2.1, r: 0.045, front: 0.3 }); }
     });
     o.byaw = o.hy = o.k = o.up = 0;
-    this.thank(g); await s.wait(0.55);
+    this.thank(g); await s.wait(0.46); // (the next block is ready within a second and a half)
   }
   // cuddles the warm thing: it comes to the friend's cheek, on the side the ice was (so it never crosses the face), unless she is holding it (then the friend leans to it)
   async thank(g) {
@@ -525,8 +526,13 @@ export default class MeltLesson extends Lesson {
   }
 }
 const _a = new T.Vector3(), _b = new T.Vector3(), _up = new T.Vector3(0, 1, 0);
-// snow stays cold-looking in any light
-const chill = (o, c) => o.traverse((m) => { if (m.isMesh && !m.userData.outline) { m.material = m.material.clone(); m.material.color.set(c); } });
+// Snow stays white in any light: a cool lift takes out the warm sun's cream, and the line round it is soft blue (an ink line made stones of it).
+let snowInk = null;
+const chill = (o, c) => o.traverse((m) => {
+  if (!m.isMesh) return;
+  if (m.userData.outline) { if (!snowInk) { snowInk = inkOutline(0.02); snowInk.color.set(0x7f93d2); snowInk.userData.shared = true; } m.material = snowInk; return; }
+  m.material = m.material.clone(); m.material.color.set(c); m.material.emissive.set(0x9fb4ff); m.material.emissiveIntensity = 0.3;
+});
 const CALLS = { penguin: 'squeak', seal: 'bark', duck: 'quack', bunny: 'squeak', cat: 'meow', polarbear: 'mmm', owl: 'hoot', fox: 'giggle', bear: 'mmm' };
 export function play(kind) { const f = sfx[CALLS[kind]] || sfx.mmm; f(); }
 export { V3, clamp, smooth };

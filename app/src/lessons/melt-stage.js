@@ -9,7 +9,7 @@ import { makeBonfire, glow } from '../engine/scenery.js';
 // the snow in each light: sunny, pink sunset, night
 export const LOOKS = [
   { base: 0xe6eef9, light: 0xfafcff, shade: 0xc9d8f0, edge: 0xdfe9f7, shadow: 0xa9b9e2, bank: 0xf4f7fd, cold: 0xffffff, tint: 0xffffff, contact: 0x5f86c4, fire: 0.0 },
-  { base: 0xf6e2ec, light: 0xfff3ee, shade: 0xdcc3e2, edge: 0xf0d8e8, shadow: 0xb79fd6, bank: 0xe4dafb, cold: 0xd3d6ff, tint: 0xfff0f2, contact: 0x8268b8, fire: 0.02 },
+  { base: 0xf6e2ec, light: 0xfff3ee, shade: 0xdcc3e2, edge: 0xf0d8e8, shadow: 0xb79fd6, bank: 0xe4dafb, cold: 0xf3f4ff, tint: 0xfff0f2, contact: 0x8268b8, fire: 0.02 },
   { base: 0x9fb2e4, light: 0xc3d2f6, shade: 0x7f92d0, edge: 0x93a6dc, shadow: 0x6a78bc, bank: 0xcfdaf8, cold: 0xeaf0ff, tint: 0xdce8ff, contact: 0x3c4a96, fire: 0.4 },
 ];
 
