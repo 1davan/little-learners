@@ -2,16 +2,17 @@
 import * as T from '../three.js';
 import { mesh, geo, basic } from '../engine/toon.js';
 import { propModel } from '../engine/prop-models.js';
+import { NUT, SADDLE, GY, GZ, gapAt } from './music-instruments.js';
 
 export function icon(_world, _level) {
   const g = new T.Group(), p = propModel('prop_music_guitar');
   if (!p) { const m = mesh(geo.sphere(0.6, 24, 18), 0xff6f5a, { outline: 0.02 }); m.position.y = 0.6; g.add(m); return g; }
   p.userData.model.userData.wear('stand', false);
-  const strings = new T.InstancedMesh(new T.BoxGeometry(5.4, 0.05, 0.05), basic(0xfff0cf), 6), M = new T.Matrix4();
-  for (let i = 0; i < 6; i++) strings.setMatrixAt(i, M.makeTranslation(-0.26, 1.95 + (i - 2.5) * 0.22, 0.46));
+  const strings = new T.InstancedMesh(new T.BoxGeometry(SADDLE - NUT, 0.07, 0.05), basic(0xfff0cf), 6), M = new T.Matrix4();
+  for (let i = 0; i < 6; i++) { const a = (i - 2.5) * gapAt(NUT), b = (i - 2.5) * gapAt(SADDLE); strings.setMatrixAt(i, M.makeRotationZ(Math.atan2(b - a, SADDLE - NUT)).setPosition((NUT + SADDLE) / 2, GY + (a + b) / 2, GZ)); }
   strings.frustumCulled = false;
   const lean = new T.Group();
-  p.add(strings); p.position.set(0.4, -1.95, 0); lean.add(p);
+  p.add(strings); p.position.set(0.1, -GY, 0); lean.add(p);
   lean.scale.setScalar(0.232); lean.rotation.z = -Math.PI / 2 - 0.22; lean.position.set(-0.08, 0.9, 0);
   g.add(lean);
   const note = new T.Group(), ink = 0x6f86ff; // two joined notes
