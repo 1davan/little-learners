@@ -63,6 +63,7 @@ export default class ShopLesson extends Lesson {
 
     this.plan = plan(lv);
     this.friends = this.plan.map((r, i) => new Friend(this, r.who, i));
+    for (const f of this.friends) f.skin();
     this.goods = []; this.coins = []; this.phase = 'open';
     this.held = null; this.trail = null;
     this.taught = new Set(); this.gapT = 0; this.gapMax = 0;
@@ -298,6 +299,7 @@ export default class ShopLesson extends Lesson {
     if (!p) return;
     h.last.copy(o.position);
     if (h.kind === 'good') {
+      h.bagSide = false;
       const hw = u.hw, hh = u.hh;
       let bottom = Math.max(p.y - hh, GLASS), X = clamp(p.x, -3.0 + hw * 0.5, 4.3);
       bottom = Math.min(bottom, 5.35 - hh * 2);
@@ -306,10 +308,12 @@ export default class ShopLesson extends Lesson {
       // it neither jumps aside nor goes through them
       h.behind = o.position.z < -0.7 && ((X - hw < BAG_R && bottom < overBag) || (X + hw > TILL_L && bottom < overTill));
       if (h.behind) { bottom = Math.max(bottom, S.SHELF_Y[0] + 0.01); X = clamp(X, -2.3 + hw, 2.3 - hw); }
-      else if (X - hw < BAG_R && bottom < overBag) { if (bottom > overBag - 0.55 || h.last.y - hh >= overBag - 0.01) bottom = overBag; else X = BAG_R + hw; }
+      else if (X - hw < BAG_R && bottom < overBag) { if (bottom > overBag - 0.55 || h.last.y - hh >= overBag - 0.01) bottom = overBag; else { h.bagSide = p.x < BAG_R - 0.1; X = BAG_R + hw; } }
       if (!h.behind && X + hw > TILL_L && bottom < overTill) { if (bottom > overTill - 0.45 || h.last.y - hh >= overTill - 0.01) bottom = overTill; else X = TILL_L - hw; }
       o.position.x = X; o.position.y = bottom + hh;
       this.beam(h);
+      // pushed against the bag's side: over the top it goes, she needn't lift it
+      if (this.held === h && o.beeped && h.bagSide && o.position.z > -0.7 && h.t > 0.25) { this.held = null; this.lightK = 0.5; cursor.setGrab(false); this.intoBag(o); return; }
       if (this.held === h && o.beeped && Math.abs(X - BAG.x) < 0.62 && bottom < overBag + 0.18 && h.last.y >= o.position.y - 0.001 && h.t > 0.25) this.letGo(false);
     } else if (h.kind === 'coin') {
       o.position.x = clamp(p.x, -3.2, 4.6); o.position.y = Math.max(p.y, RAIL_Y + COIN_R);
@@ -330,8 +334,8 @@ export default class ShopLesson extends Lesson {
     for (let i = 1; i <= n && !inside; i++) { const f = i / n, x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f; inside = Math.abs(x) < w && y < top; }
     const near = 1 - clamp(Math.hypot(b.x / 2.4, Math.max(0, b.y - top) / 2), 0, 1);
     this.lightK = 0.5 + 0.5 * near;
-    if (inside && !h.beam) this.scan(o, h);
-    h.beam = Math.abs(b.x) < w && b.y < top + 0.1;
+    // it beeps on the way in, and not again until it has clearly left the light (a slow finger creeps over the edge)
+    if (inside && !h.beam) { h.beam = true; this.scan(o, h); } else if (h.beam && (Math.abs(b.x) > w + 0.1 || b.y > top + 0.1)) h.beam = false;
   }
   nearSlot(h) {
     const c = project(_v.set(SLOT.x, SLOT.y + 0.12, SLOT.z)), r = screenRadius(_v, 0.62), q = project(h.o.position), l = project(h.last);
@@ -455,12 +459,14 @@ export default class ShopLesson extends Lesson {
     g.state = 'bagging';
     const k1 = Math.min(0.92, 0.72 / (2 * u.hd), 1.08 / (2 * u.hw)), n = b.userData.full++;
     const rim = CT + BAG_H + 0.1, top = Math.max(a.y, rim + u.hh + 0.18), end = CT + 0.08 + u.hh * k1, X = BAG.x + [0, -0.1, 0.1][n % 3];
+    // up beside the bag until it is clear of the rim, across, and down inside
+    const up = clamp((top - a.y) * 0.24, 0.02, 0.3), D = up + 0.62, u0 = u.turn.rotation.z;
     let rus = false;
-    this.move(g, 0.62, (_, p) => {
-      const q = Math.min(1, p / 0.52), r = Math.max(0, (p - 0.52) / 0.48);
+    this.move(g, D, (_, p) => {
+      const t = p * D, rise = Math.min(1, t / up), q = clamp((t - up * 0.72) / 0.34, 0, 1), r = clamp((t - up - 0.24) / 0.36, 0, 1);
       g.position.x = a.x + (X - a.x) * Ease.inOut(q); g.position.z = a.z + (BAG.z - a.z) * q;
-      g.position.y = r > 0 ? top + (end - top) * r * r : a.y + (top - a.y) * Math.sin((q * Math.PI) / 2);
-      g.scale.setScalar(1 + (k1 - 1) * Ease.inOut(q)); u.turn.rotation.z = 0;
+      g.position.y = r > 0 ? top + (end - top) * r * r : a.y + (top - a.y) * Math.sin((rise * Math.PI) / 2);
+      g.scale.setScalar(1 + (k1 - 1) * Ease.inOut(q)); u.turn.rotation.z = u0 * (1 - rise);
       if (r > 0.45 && !rus) { rus = true; snd.rustle(1); }
     }).then((ok) => {
       if (!ok) return;
@@ -629,7 +635,7 @@ export default class ShopLesson extends Lesson {
     if (this.phase === 'open' || this.phase === 'end') this.gapT = 0;
     else if (can) { if (this.gapT > 0.25) { this.gapMax = Math.max(this.gapMax, this.gapT); console.log('GAP ' + Math.round(this.gapT * 1000) + 'ms before ' + this.phase + ' (max ' + Math.round(this.gapMax * 1000) + ')'); } this.gapT = 0; } else this.gapT += dt;
   }
-  anyFree() { return this.phase === 'shop' ? this.goods.some((g) => g.want ? ['shelf', 'wait', 'belt'].includes(g.state) : false) || this.goods.some((g) => g.state === 'belt' || g.state === 'bagging') : this.phase === 'pay' ? this.coins.some((c) => c.state !== 'in') : !!(this.bag && this.bag.userData.free); }
+  anyFree() { return this.phase === 'shop' ? this.goods.some((g) => g.want ? ['shelf', 'wait', 'belt'].includes(g.state) : false) || this.goods.some((g) => g.state === 'belt') : this.phase === 'pay' ? this.coins.some((c) => c.state !== 'in') : !!(this.bag && this.bag.userData.free); }
   // friends in the cosy corner are not drawn while the camera is at the counter
   unseen() {
     const w = innerWidth;

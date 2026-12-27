@@ -24,7 +24,7 @@ export const PENGUIN = new T.Vector3(3.5, 2.12, -1.78);
 export const WALL_Z = -3.6;
 export const CORNER_X = -11.4;               // the cosy corner's middle
 // where happy customers settle, in the order they come (farthest first, so nobody has to squeeze past)
-export const SEATS = [[-2.2, -1.9], [0.75, -2.0], [3.7, -1.9], [-0.75, 0.5], [2.2, 0.5]].map(([x, z]) => [CORNER_X + x, z]);
+export const SEATS = [[-2.7, -1.9], [0.4, -2.0], [3.95, -1.9], [-1.0, 0.5], [1.6, 0.5]].map(([x, z]) => [CORNER_X + x, z]);
 
 const LOOKS = [
   { wall: ['#fff1da', '#ffe7c6'], dot: '#ffffff', sky: ['#6db9ee', '#dff1ff'], hill: ['#ffffff', '#dfeaff', '#c3d6f8'], pine: '#4f9a7c', sun: '#fff0a8', floor: ['#dca468', '#d2975a', '#e3ae74', '#c98c50'],
@@ -135,9 +135,9 @@ export function makeRoom(level) {
   windowAt(g, L, CORNER_X, 4.35, 1.12, drops);
   const rug = scProp('prop_m_rug', {}, { ink: 0.02 });
   const stove = bake('prop_shopk_stove', { ink: 0.022, scale: 1.1, apart: ['fire', 'flame'] });
-  stove.position.set(CORNER_X - 4.05, 0, -2.5); stove.rotation.y = 0.3; g.add(stove);
+  stove.position.set(CORNER_X - 4.5, 0, -2.5); stove.rotation.y = 0.3; g.add(stove);
   for (const k of ['fire', 'flame']) { const m = stove.userData.parts[k]; if (m) { m.material = basic(0xffffff, { vertexColors: true, fog: false }); m.castShadow = false; } }
-  const warm = glowDisc(0xffb35a, 3.4, 0.5); warm.position.set(CORNER_X - 3.7, 1.2, -1.35); g.add(warm);
+  const warm = glowDisc(0xffb35a, 3.4, 0.5); warm.position.set(CORNER_X - 4.1, 1.2, -1.35); g.add(warm);
   // bunting over the corner, and a lamp that hangs over the till
   const lamps = [];
   for (const [x, y, z] of [[5.35, 5.35, -2.3], [-8.05, 5.6, -2.2]]) {

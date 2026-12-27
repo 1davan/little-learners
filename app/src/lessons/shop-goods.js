@@ -102,7 +102,7 @@ export function bake(kind, { ink = 0.02, scale = 1, apart = [] } = {}) {
 export const GOODS = {
   apple: { kind: 'prop_word_apple', say: 'apple', w: 1.02, h: 1.1, use: 'bite' },
   bread: { kind: 'prop_word_bread', say: 'bread', w: 1.3, h: 1.1, use: 'bite' },
-  milk: { kind: 'prop_k_milk', say: 'milk', w: 1.0, h: 1.18, use: 'drink' },
+  milk: { kind: 'prop_k_milk', say: 'milk', w: 1.0, h: 1.18, use: 'hug' },
   banana: { kind: 'prop_m_banana', say: 'banana', w: 1.25, h: 1.1, use: 'bite' },
   cake: { kind: 'prop_word_cake', say: 'cake', w: 1.15, h: 1.2, use: 'bite' },
   ball: { kind: 'prop_word_ball', say: 'ball', w: 1.06, h: 1.06, use: 'toss' },
