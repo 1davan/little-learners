@@ -2,7 +2,7 @@
 // Her fingers and the loops have separate channels per instrument, so a loop can be hushed without touching what she plays.
 // It goes to the engine's clean output (audio.js cleanOut), not through the effects compressor, which would pump the
 // whole song every time the drum is hit.
-import { render } from './music-synth.js';
+import { render, TAKES } from './music-synth.js';
 
 export const GUITAR = 0, PIANO = 1, DRUMS = 2, XYLO = 3;
 export const PADS = ['kick', 'snare', 'tomH', 'tomL', 'hat', 'cymbal'];
@@ -16,13 +16,33 @@ export const soundId = (i, m) => (i === DRUMS ? m : SET[i] + m);
 const uniq = (a) => [...new Set(a)];
 export const SOUNDS = [uniq(CHORDS.flat()).map((m) => 'g' + m), WHITES.map((m) => 'p' + m), PADS, BARS.map((m) => 'x' + m)];
 const BEAT = ['tok', 'tokHi', 'brush'];
-export const MIX = 0.85; // into the soft clip: a full song just reaches its knee
-const LEVEL = [0.62, 0.74, 0.6, 0.5], PAN = [-0.22, 0.14, 0, 0.26], ROOM = [0.2, 0.22, 0.14, 0.24];
+// the other takes of each drum (music-synth.js TAKES): made last, and only used once they are ready
+export const EXTRA = Object.entries(TAKES).flatMap(([id, n]) => Array.from({ length: n - 1 }, (_, k) => id + '.' + (k + 1)));
+
+// ---- levels (all measured: see docs/design/MUSIC-SOUND.md) ----
+// The synth hands every note over at a known loudness, so these set the balance of the band and how loud the Music
+// corner is against the rest of the game (a full song sits near the voice; one note is softer than a spoken word).
+export const REACH = 4;            // the limiter's curve covers peaks up to this
+export const MIX = 2 / REACH;      // the band into the limiter (music.js turns this down while a line is spoken)
+export const LEVEL = [1, 1.3, 1, 1.07], PAN = [-0.3, 0.16, 0, 0.32], ROOM = [0.2, 0.2, 0.14, 0.22];
+export const BEAT_LEVEL = 0.8, OUT = 1.25, MAX_VOICES = 16; // OUT: after the limiter; full volume then just reaches full scale
+
+// How one touch sounds. i: instrument, m: the sound, v: strength 0..1, rnd: a 0..1 random source, n: how many times
+// this pad has been played, has(id): is that take rendered yet. A harder touch is louder and also brighter (a
+// soft one is rounder), and no two touches are quite alike.
+export function voice(i, m, v, rnd = Math.random, n = 0, has = () => true) {
+  let id = soundId(i, m), rate = 1;
+  const wob = rnd() - 0.5;
+  if (i === DRUMS) { const k = TAKES[m] ? n % TAKES[m] : 0; if (k && has(m + '.' + k)) id = m + '.' + k; rate = 1 + wob * 0.012; }
+  else if (i === GUITAR) rate = 1 + wob * 0.0012; // within a cent: the finger never lands in quite the same place
+  const top = i === GUITAR ? 1000 + 9500 * v ** 1.5 : i === PIANO ? 900 + 11500 * v * v : i === DRUMS ? 1500 + 15000 * v ** 1.5 : 2600 + 14000 * v * v;
+  return { id, rate, gain: (0.18 + 0.82 * v ** 1.4) * (1 + 0.07 * (rnd() - 0.5)), lp: top > 11000 && i !== PIANO ? null : { f: Math.min(16000, top * (i === PIANO ? 1 : 0.92 + 0.16 * rnd())), q: 0.4 } }; // (the piano always has one: its damper uses it)
+}
 
 const raw = new Map(); // rendered once per sample rate, kept for the next visit
 let worker = null;
 export function loadSounds(sr, first = 0) {
-  const list = [...SOUNDS[first], ...BEAT, ...SOUNDS.filter((_, i) => i !== first).flat()].filter((id) => !raw.has(id + sr));
+  const list = [...SOUNDS[first], ...BEAT, ...SOUNDS.filter((_, i) => i !== first).flat(), ...EXTRA].filter((id) => !raw.has(id + sr));
   if (!list.length) return Promise.resolve();
   return new Promise((res) => {
     let left = list.length;
@@ -38,41 +58,68 @@ export function loadSounds(sr, first = 0) {
   });
 }
 
-function softClip() { // straight up to 0.72, then eases to just under 1; the input is halved first so peaks up to 2 are caught
-  const n = 4097, c = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 2, a = Math.abs(x); c[i] = Math.sign(x) * (a < 0.72 ? a : 0.72 + 0.26 * Math.tanh((a - 0.72) / 0.26)); }
+// The limiter: a fixed curve, so it can never pump. Straight up to the knee, then it bends over smoothly and never
+// passes 1. Only the first instant of loud hits reaches the bend. In: the signal / reach. knee and reach in signal units.
+export function softClip(knee = 0.6, reach = REACH) {
+  const n = 8193, c = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * reach, a = Math.abs(x); c[i] = Math.sign(x) * (a < knee ? a : knee + (1 - knee) * Math.tanh((a - knee) / (1 - knee))); }
   return c;
 }
-function roomImpulse(ctx) { // a small wooden room: a few early reflections, then a soft tail that darkens.
-  // Kept low: a stronger one cancels some notes and swells others (it did, by up to 16 dB); now every note is within 2 dB.
-  const sr = ctx.sampleRate, n = Math.floor(sr * 0.75), b = ctx.createBuffer(2, n, sr);
-  let a = 9; const rnd = () => ((a = (a * 16807) % 2147483647) / 2147483647) * 2 - 1;
-  for (let c = 0; c < 2; c++) {
-    const d = b.getChannelData(c); let lp = 0, hp = 0;
-    for (let i = Math.floor(sr * 0.011); i < n; i++) { const t = i / sr, k = 0.55 - 0.45 * Math.min(1, t / 0.5); lp += k * (rnd() - lp); hp += 0.03 * (lp - hp); d[i] = (lp - hp) * Math.exp(-t * 8.5) * 0.022; }
-    for (const [ms, g] of c ? [[13, 0.3], [21, 0.22], [34, 0.15]] : [[11, 0.3], [24, 0.2], [31, 0.16]]) d[Math.floor((sr * ms) / 1000)] += g * 0.6;
+// One small wooden room for the whole band, as two plain arrays (left, right). Not single echoes and not a burst of
+// noise (both make some notes boom and swallow others): the sound is passed through six "all-pass" scatterers in
+// a row, which smear it in time into a dense quick wash yet let every pitch through equally. So no note is favoured.
+// It starts after 8 ms, is gone in a third of a second, has no deep bass (no mud) and soft highs (warm).
+// Left and right use different spacings, so the band has width. Gain is 1: a send of 0.2 is a room 14 dB under the band.
+export function roomIR(sr) {
+  const n = Math.floor(sr * 0.45), out = [];
+  for (const ms of [[4.3, 7.9, 12.7, 19.1, 27.7, 37.3], [4.9, 8.3, 13.9, 20.3, 26.1, 39.1]]) {
+    let d = new Float32Array(n); d[Math.floor(sr * 0.008)] = 1;
+    for (const m of ms) { // y[i] = -g x[i] + x[i-D] + g y[i-D]
+      const D = Math.round((sr * m) / 1000), g = 0.5, y = new Float32Array(n);
+      for (let i = 0; i < n; i++) y[i] = -g * d[i] + (i >= D ? d[i - D] + g * y[i - D] : 0);
+      d = y;
+    }
+    const kl = 1 - Math.exp((-6.2832 * 4200) / sr), kh = 1 - Math.exp((-6.2832 * 160) / sr); let lp = 0, hp = 0;
+    for (let i = 0; i < n; i++) { lp += kl * (d[i] - lp); hp += kh * (lp - hp); d[i] = (lp - hp) * (i > n - 2000 ? (n - i) / 2000 : 1); }
+    out.push(d);
   }
-  return b;
+  return out;
+}
+
+// How loud a rendered sound is as it goes by (one number per 2048 samples), and from that, which of the sounding
+// voices is the faintest right now: that is the one that can stop without being missed.
+export function envelope(x) { const n = Math.ceil(x.length / 2048), e = new Float32Array(n + 1); for (let k = 0; k < n; k++) { let s = 0; const a = k * 2048, b = Math.min(x.length, a + 2048); for (let i = a; i < b; i++) s += x[i] * x[i]; e[k] = Math.sqrt(s / (b - a)); } return e; }
+// How much is sounding at time t (the voices' strengths added as power), and how much a new touch gives way to it.
+// A band that is already loud leaves less room, so a note that joins a crowd comes in a little softer, the way
+// players blend. It is decided once, when the note starts: nothing already sounding is turned down, so nothing pumps.
+export function loudNow(voices, t, sr) { let e = 0; for (const q of voices) { const age = t - q.t0; if (age < 0 || !q.env) continue; const l = q.lv * (q.env[Math.min(q.env.length - 1, Math.floor((age * sr) / 2048))] || 0); e += l * l; } return Math.sqrt(e); }
+export const blend = (load) => 1 / (1 + 5 * Math.max(0, load - 0.1));
+export function quietest(voices, t, sr) {
+  let best = null, low = Infinity;
+  for (const q of voices) { const age = t - q.t0; if (age < 0.05 || !q.env) continue; const l = q.lv * (q.env[Math.min(q.env.length - 1, Math.floor((age * sr) / 2048))] || 0); if (l < low) { low = l; best = q; } }
+  return best;
 }
 
 export class Band {
   constructor(ctx, dest) {
     this.ctx = ctx;
-    this.bufs = new Map();
+    this.bufs = new Map(); this.envs = new Map();
     this.voices = new Set();
     this.last = new Map(); // channel + pad -> the voice sounding there (a string can only do one thing at a time)
+    this.hits = new Map(); // channel + pad -> how often it has been played (drums take turns between their takes)
     const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
     this.out = G(1, dest);
-    const shape = ctx.createWaveShaper(); shape.curve = softClip(); shape.connect(this.out);
+    const shape = ctx.createWaveShaper(); shape.curve = softClip(); shape.connect(G(OUT, this.out));
     this.mix = G(MIX, shape);
-    const room = ctx.createConvolver(); room.normalize = false; room.buffer = roomImpulse(ctx); room.connect(this.mix);
+    const ir = roomIR(ctx.sampleRate), irb = ctx.createBuffer(2, ir[0].length, ctx.sampleRate); irb.copyToChannel(ir[0], 0); irb.copyToChannel(ir[1], 1);
+    const room = ctx.createConvolver(); room.normalize = false; room.buffer = irb; room.connect(this.mix);
     this.live = []; this.loop = [];
     for (let i = 0; i < 4; i++) {
       const pan = ctx.createStereoPanner(); pan.pan.value = PAN[i]; pan.connect(this.mix); pan.connect(G(ROOM[i], room));
       const lvl = G(LEVEL[i], pan);
       this.live.push(G(1, lvl)); this.loop.push(G(1, lvl));
     }
-    this.beat = G(0.5, this.mix);
+    this.beat = G(BEAT_LEVEL, this.mix);
   }
   buffer(id) {
     let b = this.bufs.get(id);
@@ -80,7 +127,7 @@ export class Band {
       const sr = this.ctx.sampleRate;
       if (!raw.has(id + sr)) raw.set(id + sr, render(id, sr)); // touched before the worker got to it: make it now
       const x = raw.get(id + sr);
-      b = this.ctx.createBuffer(1, x.length, sr); b.copyToChannel(x, 0); this.bufs.set(id, b);
+      b = this.ctx.createBuffer(1, x.length, sr); b.copyToChannel(x, 0); this.bufs.set(id, b); this.envs.set(id, envelope(x));
     }
     return b;
   }
@@ -89,15 +136,20 @@ export class Band {
     const c = this.ctx, t = Math.max(when, c.currentTime), key = (loop ? 'l' : 'p') + i + '/' + pad;
     const old = this.last.get(key);
     if (old) this.end(old, t, 0.007);
-    const s = c.createBufferSource(), g = c.createGain();
-    s.buffer = this.buffer(soundId(i, m));
-    if (i === DRUMS) s.playbackRate.value = 1 + (Math.random() - 0.5) * 0.012; // no two hits quite alike
-    g.gain.value = 0.18 + 0.82 * v ** 1.4;
-    if (v < 0.85 && i !== XYLO) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.4; f.frequency.value = 900 + 13000 * v * v; s.connect(f); f.connect(g); } // softer is also mellower
+    const room = blend(loudNow(this.voices, t, c.sampleRate));
+    if (this.voices.size >= MAX_VOICES) { const o = quietest(this.voices, t, c.sampleRate); if (o) { this.end(o, t, 0.02); this.voices.delete(o); } } // too many at once: the faintest one bows out
+    const s = c.createBufferSource(), g = c.createGain(), sr = c.sampleRate;
+    const n = (this.hits.get(key) || 0) + 1; this.hits.set(key, n);
+    const w = voice(i, m, v, Math.random, n, (id) => raw.has(id + sr));
+    s.buffer = this.buffer(w.id);
+    s.playbackRate.value = w.rate;
+    g.gain.value = w.gain * room;
+    let f = null;
+    if (w.lp) { f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = w.lp.q; f.frequency.value = w.lp.f; s.connect(f); f.connect(g); } // softer is also mellower
     else s.connect(g);
     g.connect((loop ? this.loop : this.live)[i]);
     s.start(t);
-    const q = { s, g, key };
+    const q = { s, g, key, f, t0: t, lv: w.gain * room, env: this.envs.get(w.id) };
     this.voices.add(q); this.last.set(key, q);
     s.onended = () => { this.voices.delete(q); if (this.last.get(key) === q) this.last.delete(key); g.disconnect(); };
     if (i === PIANO && hold) this.release(q, t + hold);
@@ -105,7 +157,7 @@ export class Band {
   }
   end(q, t, tau) { try { q.g.gain.setTargetAtTime(0, t, tau); q.s.stop(t + tau * 9); } catch (e) { /* already over */ } }
   // a piano key comes up: the felt settles on the strings (a quick poke still sings for a moment)
-  release(q, t) { this.end(q, t + 0.16, 0.11); }
+  release(q, t) { this.end(q, t + 0.16, 0.11); if (q.f) { try { q.f.frequency.setTargetAtTime(500, t + 0.14, 0.09); } catch (e) { /* */ } } } // the felt takes the brightness first
   tick(id, v, when) {
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), q = { s, g };
     s.buffer = this.buffer(id); g.gain.value = v; s.connect(g); g.connect(this.beat); s.start(Math.max(when, c.currentTime));
