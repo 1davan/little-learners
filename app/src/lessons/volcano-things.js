@@ -74,10 +74,11 @@ export function makeHearts(n = 9) {
 }
 
 // ---------- the flowers her breaths grow round him; they stay ----------
-const SPOTS = [[-0.15, 2.85], [-2.1, 2.95], [1.05, -1.0], [-1.1, 3.1], [-3.95, 1.9], [2.1, -1.25], [-3.05, 3.1], [-4.35, -0.4], [3.1, -1.1], [-0.6, 3.8], [-4.7, 1.0], [-1.65, 3.8], [1.6, -2.0], [-3.75, -1.2], [-4.0, 2.75], [2.6, -2.2], [-2.65, 3.7], [3.75, -2.3]];
+// (all inside the picture on a 4:3 screen; the last two are where Levels 2 and 3 put his drink and his friend)
+const SPOTS = [[-0.15, 2.85], [-2.05, 2.95], [1.05, -1.0], [-1.1, 3.05], [2.0, -1.25], [-3.9, -1.1], [2.95, -1.05], [-0.6, 3.75], [1.5, -2.0], [-1.6, 3.75], [4.05, -1.3], [2.5, -2.2], [-4.45, -1.9], [3.5, -2.2], [-3.35, -1.75], [-3.0, 2.0], [-3.5, 1.05]];
 const PETAL = [0xff9fb8, 0xffd66b, 0xffffff, 0xc9a5f2, 0xffb48a, 0x9fd8f5];
-export function makeBlooms() {
-  const n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
+export function makeBlooms(all = true) {
+  const n = SPOTS.length - (all ? 0 : 2), items = SPOTS.slice(0, n).map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
   const plain = items.map(({ x, y, z, s, ry }) => ({ x, y, z, s, ry }));
   const g = new T.Group(), K = 'prop_volcano_bloom', parts = [scInstances(K, K, items, { ink: 0.014 }), scInstances(K, 'eye', plain, { ink: 0 }), scInstances(K, 'stem', plain, { ink: 0.012 })].filter(Boolean);
   for (const p of parts) { p.traverse((o) => { o.frustumCulled = false; }); g.add(p); }
@@ -187,7 +188,7 @@ export function makeBlanket(guy) {
   mesh.matrix.copy(B.matrixWorld).invert().multiply(guy.g.matrixWorld); mesh.matrixAutoUpdate = false; B.add(mesh);
   const b = {
     mesh, p: 0, off: 0, grow: 1, top: Y1,
-    edge(out) { return out.set(0, Y0 + (Y1 - Y0) * b.p, reach(0, Y0 + (Y1 - Y0) * b.p) + 0.1).applyMatrix4(guy.g.matrixWorld); },
+    edge(out, p = b.p) { return out.set(0, Y0 + (Y1 - Y0) * p, reach(0, Y0 + (Y1 - Y0) * p) + 0.1).applyMatrix4(guy.g.matrixWorld); },
     set(p) {
       b.p = p; const yt = Y0 + 0.03 + (Y1 - Y0 - 0.03) * p, rho = (0.06 + 0.17 * Math.sqrt(1 - p)) * b.grow;
       for (let j = 0; j <= rows; j++) for (let i = 0; i <= NU; i++) {
