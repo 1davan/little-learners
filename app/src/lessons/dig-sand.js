@@ -18,7 +18,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 const toX = (i) => (i + 0.5) * CX - W / 2, toZ = (j) => (j + 0.5) * CZ - D / 2;
 
-export function makeSand({ top = 0xf3d394, deep = 0xc4935a, floor = 0xa9774a } = {}) {
+export function makeSand({ top = 0xeabf78, deep = 0xb9844c, floor = 0x9c6a3f } = {}) {
   const H = new Float32Array(N).fill(1);        // now
   const G = new Float32Array(N).fill(1);        // what a refill flows back to
   const S = new Float32Array(N);                // the height when this pass over the cell began
@@ -60,7 +60,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
 { vec2 sl = (sd.rg - 0.50196) * 5.0; normal = normalize(vSx * -sl.x + vSy + vSz * -sl.y); }`);
   };
   mat.customProgramCacheKey = () => 'll-dig-sand';
-  const geo = new T.PlaneGeometry(W, D, 150, 72);
+  const geo = new T.PlaneGeometry(W, D, 112, 54);
   geo.rotateX(-Math.PI / 2);
   // the picture's row 0 is the back of the tray (v = 0 there)
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));

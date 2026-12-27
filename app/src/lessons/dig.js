@@ -21,7 +21,7 @@ import { SPECIES, NAMES, TOYS, boneMesh, boneThing, toyThing, ghostBone, makeSki
 import { dsfx } from './dig-sound.js';
 
 const TILT = 0.42, TRAY = new T.Vector3(0, 1.0, 2.75);   // the sand box, propped up toward her
-const FY = 1.5, FZ = -0.45, S = 1.2;                     // the stone's top, the dinosaur's place on it, its size
+const FY = 1.5, FZ = -0.45, S = 1.35;                    // the stone's top, the dinosaur's place on it, its size
 const BRUSH = 0.38;                                      // her fingertip in the sand
 const canvas = document.getElementById('c');
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -39,7 +39,7 @@ export default class DigLesson extends Lesson {
 
   // ---------------------------------------------------------------- the stage
   build() {
-    const sp = this.sp, root = this.root, night = this.level === 2;
+    const sp = this.sp, root = this.root;
     this.phase = 'dig';
     this.things = []; this.ghosts = {}; this.placed = 0;
     this.total = sp.rounds.flat().length;
@@ -49,7 +49,7 @@ export default class DigLesson extends Lesson {
     const tray = this.tray = new T.Group();
     tray.position.copy(TRAY); tray.rotation.x = TILT;
     tray.add(scMesh('prop_dig_tray', 'prop_dig_tray', { ink: 0.022 }), scMesh('prop_dig_tray', 'pegs', { ink: 0.014 }));
-    const sand = this.sand = makeSand(night ? { top: 0xf0cf98, deep: 0xba8a5c, floor: 0x9c6f4c } : {});
+    const sand = this.sand = makeSand([{}, { top: 0xf2d7a6, deep: 0xc39560, floor: 0xa3764c }, { top: 0xe8c186, deep: 0xb07e50, floor: 0x916443 }][this.level]);
     tray.add(sand.mesh, sand.grains);
     root.add(tray);
     tray.updateMatrixWorld(true);
@@ -58,7 +58,7 @@ export default class DigLesson extends Lesson {
 
     const rock = new T.Group();
     rock.add(scMesh('prop_dig_rock', 'prop_dig_rock', { ink: 0.026 }), scMesh('prop_dig_rock', 'moss', { ink: 0.016 }));
-    rock.position.set(0, FY, FZ); rock.scale.set(1.02, 1, 1.22);
+    rock.position.set(0, FY, FZ); rock.scale.set(1.1, 1, 1.28);
     const shell = scMesh('prop_dig_bones', 'prop_dig_bones', { ink: 0.014 });
     root.add(rock);
     if (shell) { shell.rotation.set(0.1, 0.4, 0); shell.position.set(-1.95, FY + 0.03, FZ + 0.72); shell.scale.setScalar(0.5); root.add(shell); }
@@ -67,7 +67,8 @@ export default class DigLesson extends Lesson {
     frame.position.set(0, FY, FZ); frame.rotation.y = sp.yaw; frame.scale.setScalar(S);
     this.rod = boneMesh(sp.kind, 'rod', 0.012); this.post = boneMesh(sp.kind, 'post', 0.014);
     frame.add(this.rod, this.post);
-    for (const b of sp.bones) { const g = ghostBone(sp.kind, b); this.ghosts[b] = { g, k: 0, a: 0.2 }; frame.add(g); }
+    // (they open lit and fade at once, so that nothing is prepared in the middle of a rub)
+    for (const b of sp.bones) { const g = ghostBone(sp.kind, b); this.ghosts[b] = { g, k: 0.5, a: 0.2 }; frame.add(g); }
     root.add(frame);
     frame.updateMatrixWorld(true);
     this.middle = new T.Box3().setFromObject(frame).getCenter(new T.Vector3());
@@ -78,14 +79,18 @@ export default class DigLesson extends Lesson {
     this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72;
     if (this.level === 2) {
       seat(4.2);
-      const b = this.bucket = propModel('prop_bucket', { tint: 0xff7a5c, size: 0.72 });
+      const b = this.bucket = propModel('prop_dig_pail');
       b.position.set(4.2, FY - 0.12, FZ + 0.1);
-      const h = b.userData.bones?.handle; if (h) h.rotation.x = -1.7;
+      b.rotation.y = -0.25;
       root.add(b);
       this.bucketAt = b.position.clone().add(_v.set(0, 0.78, 0));
     }
     this.fit();
     this.bury(0, true);
+    // the sleeping dinosaur is made (and drawn once, still quite bare) while the scene opens, so waking it never stutters
+    this.skin = makeSkin(sp.kind, sp.dir);
+    this.skin.set(0); frame.add(this.skin.g);
+    this.s.wait(0.2).then(() => { if (this.phase === 'dig') this.skin.g.visible = false; });
 
     const on = (el, ev, fn, opt) => { el.addEventListener(ev, fn, opt); this.offs.push(() => el.removeEventListener(ev, fn, opt)); };
     // (window, capture: this runs before the engine moves a dragged bone, so the bone always gets this event's finger)
@@ -155,10 +160,6 @@ export default class DigLesson extends Lesson {
       for (const t of list) { t.rise = 1; this.poseIn(t, t.y - 0.55); t.obj.visible = false; }
       this.s.wait(0.4).then(() => { for (const t of list) t.obj.visible = true; return this.s.anim(0.45, (e) => { for (const t of list) if (t.state === 'buried') { t.rise = 1 - e; } }, Ease.out); });
     } else for (const t of list) t.rise = 0;
-    if (r === this.totalRounds - 1 && !this.skin) {
-      this.skin = makeSkin(this.sp.kind, this.sp.dir); // on the frame, not to be seen yet: ready the moment it is needed
-      this.skin.set(0); this.frame.add(this.skin.g);
-    }
   }
 
   // ---------------------------------------------------------------- her fingers
@@ -167,6 +168,7 @@ export default class DigLesson extends Lesson {
     if (input.dragging() && this.held) return;
     const f = { x: e.clientX, y: e.clientY, p: null };
     this.fingers.set(e.pointerId, f);
+    this.goPending = false; // she has started: no late Go! badge
     if (this.phase !== 'dig') { this.pet(f, 0); return; }
     f.p = fingerOnSand(this.tray, f.x, f.y);
     if (f.p) this.rub(f.p, f.p);
@@ -282,9 +284,17 @@ export default class DigLesson extends Lesson {
     if (near) { const w = 0.34 * smooth((1.15 - nq) / 0.6); sx = mix(sx, near.sx, w); sy = mix(sy, near.sy, w); }
     const lowY = project(th.home).y, highY = project(this.middle).y;
     const f = smooth((lowY - sy) / Math.max(40, lowY - highY)), z = mix(th.home.z + 0.35, FZ + 1.45, f);
-    const p = screenToPlaneZ(sx, sy, z);
+    // never past the window's edge, and never into the sand: a low finger draws it toward the front of the tray instead
+    const edge = Math.min(screenRadius(th.obj.position, th.reach), innerWidth * 0.12);
+    sx = clamp(sx, edge, innerWidth - edge); sy = clamp(sy, edge, innerHeight - edge * 0.6);
+    const over = (zz) => TRAY.y + (TRAY.z - zz) * Math.tan(TILT) + th.size.y * th.S * 0.5 * th.k + 0.06;
+    let p = screenToPlaneZ(sx, sy, z);
     if (!p) return;
-    p.y = Math.max(p.y, TRAY.y + (TRAY.z - p.z) * Math.tan(TILT) + th.size.y * th.S * 0.5 * th.k + 0.06);
+    if (p.y < over(z)) {
+      let a = z, b = TRAY.z + 1.7;
+      for (let i = 0; i < 8; i++) { const c = (a + b) / 2; if (screenToPlaneZ(sx, sy, c).y < over(c)) a = c; else b = c; }
+      p = screenToPlaneZ(sx, sy, b); p.y = Math.max(p.y, over(b));
+    }
     th.obj.position.copy(p);
     if (dt > 0) { const vx = (this.at.x - th.px) / Math.max(dt, 0.004) / m; th.px = this.at.x; th.lean += (clamp(-vx * 0.16, -0.3, 0.3) - th.lean) * Math.min(1, dt * 9); }
     this.pose(th);
@@ -360,17 +370,21 @@ export default class DigLesson extends Lesson {
     } else {
       const s = TOYS[th.id].sit, b = this.bucket.position, to = new T.Vector3(b.x + s[0], b.y + s[1], b.z + s[2]), over = to.clone(); over.y = b.y + 1.5;
       const q1 = new T.Quaternion().setFromEuler(new T.Euler(s[3], s[4], s[5]));
-      await this.s.anim(0.3, (e) => { o.position.lerpVectors(from, over, e); o.quaternion.copy(q0).slerp(q1, e); this.flat(th, mix(smooth(k0), 1, e)); }, Ease.inOut);
+      await this.s.anim(clamp(0.18 + from.distanceTo(over) * 0.09, 0.26, 0.6), (e) => { o.position.lerpVectors(from, over, e); o.quaternion.copy(q0).slerp(q1, e); this.flat(th, mix(smooth(k0), 1, e)); }, Ease.inOut);
       await this.s.anim(0.2, (e) => o.position.lerpVectors(over, to, e), Ease.in);
       if (this.dead) return;
       dsfx.drop(); this.nudgeBucket();
+      // down in the pail it needs no shadow, and what lies under two others can no longer be seen
+      o.traverse((m) => { m.castShadow = false; });
+      const inside = this.things.filter((t) => !t.bone && t.state === 'placed');
+      if (inside.length > 2) inside[inside.length - 3].obj.visible = false;
     }
     th.state = 'placed';
     for (const t of this.things) if (t.state === 'free') t.choices = this.placesFor(t);
     if (!last) { if (th.bone) this.say(NAMES[th.id], { voice: false }); return; }
     while (this.busy && !this.dead) await this.wait(0.05);
     if (this.dead) return;
-    this.success(o.getWorldPosition(new T.Vector3()), th.bone ? NAMES[th.id] : '', { payoff: this.wait(0.3), still: 0.3 });
+    this.success(o.getWorldPosition(new T.Vector3()), th.bone ? NAMES[th.id] : '', th.r + 1 < this.totalRounds ? { payoff: this.wait(0.3), still: 0.3 } : { payoff: this.wait(0.1), still: 0.1 });
   }
   // the whole frame answers a bone going in
   jolt(a) {
@@ -479,11 +493,12 @@ export default class DigLesson extends Lesson {
   }
 
   // ---------------------------------------------------------------- the dinosaur wakes
-  onFinale() { this.phase = 'wake'; dsfx.sand(0); for (const f of this.fingers.values()) f.p = null; }
+  onFinale() { this.phase = 'wake'; this.skin.g.visible = true; dsfx.sand(0); for (const f of this.fingers.values()) f.p = null; }
   creationView() {
     const h = (this.skin?.g.userData.height || 2.4) * S, cy = FY + h * 0.48, wide = this.level === 2 && this.bucket;
-    const need = Math.max(h * 0.5 / 0.6, (wide ? 3.1 : 2.3) / (camera.aspect * 0.86));
-    const d = need / Math.tan((camera.fov * Math.PI) / 360), x = wide ? 1.0 : 0;
+    // wide enough for Pip on his stone (and the bucket on its own)
+    const need = Math.max(h * 0.5 / 0.6, (wide ? 5.3 : 4.1) / (camera.aspect * 0.97));
+    const d = need / Math.tan((camera.fov * Math.PI) / 360), x = wide ? 0 : -1.0;
     return { pos: new T.Vector3(x, cy + d * 0.12, FZ + d), look: new T.Vector3(x, cy + h * 0.06, FZ), dur: 1.0 };
   }
   async showOff() {
@@ -491,7 +506,7 @@ export default class DigLesson extends Lesson {
     const v = this.creationView(), sk = this.skin, u = sk.g.userData, f = this.frame;
     this.glideCamera(v.pos, v.look, v.dur);
     // the skeleton gives itself a shake
-    await this.wait(0.25);
+    await this.wait(0.1);
     dsfx.rattle();
     for (const t of this.things) if (t.bone) t.wig = 0.7;
     await this.s.anim(0.55, (_, p) => { f.rotation.z = Math.sin(p * Math.PI * 7) * 0.045 * Math.sin(p * Math.PI); });
@@ -532,6 +547,13 @@ export default class DigLesson extends Lesson {
     if (Math.hypot(f.x - c.x, f.y - c.y) > r) return;
     fx.clearHands();
     this.strokeT += d + 1;
+    if (!this.growing && !this.awake) { // still bones: the ones under her finger clatter
+      for (const t of this.things) if (t.bone && t.state === 'placed' && t.wig < 0.1) {
+        t.obj.getWorldPosition(_v);
+        const q = project(_v);
+        if (Math.hypot(f.x - q.x, f.y - q.y) < screenRadius(_v, t.reach)) { t.wig = 0.8; dsfx.lift(); }
+      }
+    }
     this.stroke = Math.min(1, this.stroke + (d / Math.min(innerWidth, innerHeight)) * 2.2 + (d ? 0 : 0.35));
     this.petAt = { x: f.x, y: f.y };
   }
@@ -540,10 +562,9 @@ export default class DigLesson extends Lesson {
     if (this.growing) {
       this.rev = Math.min(1, this.rev + dt * (0.44 + this.stroke * 1.1));
       sk.set(smooth(this.rev) * 0.35 + this.rev * 0.65);
-      if (this.rev > 0.86 && !sk.face.visible) { sk.face.visible = true; setFace(sk.face, 'sleep'); }
       if (this.rev >= 1) this.grown();
     }
-    this.stroke = Math.max(0, this.stroke - dt * 0.85);
+    this.stroke = Math.max(0, this.stroke - dt * 0.55);
     if (!this.awake || this.phase === 'photo') return;
     const o = u.pose, k = this.stroke;
     dsfx.purr(k > 0.08 ? Math.min(1, k + 0.25) : 0);
@@ -560,7 +581,7 @@ export default class DigLesson extends Lesson {
     }
     const want = k > 0.12 ? 'joy' : 'happy', emo = sk.face.userData.emotion;
     if (emo !== 'yawn' && emo !== want && (want === 'joy' || k < 0.02)) setFace(sk.face, want);
-    if (k > 0.35 && t - (this.heartT || 0) > 1.1) { this.heartT = t; fx.float(_v.copy(_p).add(_e.set(0, 0, 0) && new T.Vector3(0.5 - Math.random(), 0.75, 0.3)), '♥', { color: '#ff7a9a', size: 6 }); }
+    if (k > 0.35 && t - (this.heartT || 0) > 1.1) { this.heartT = t; fx.float(_v.set(_p.x + 0.5 - Math.random(), _p.y + 0.75, _p.z + 0.3), '♥', { color: '#ff7a9a', size: 6 }); }
   }
 
   // ---------------------------------------------------------------- the automatic player

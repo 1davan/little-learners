@@ -99,7 +99,7 @@ def skull(HEAD, eye, er, mouth, z0, nose, temple, ticks=(0.2, 0.5, 0.8), wide=0.
 
 
 def add(layer, name, f, tris, voxel=0.03, base=BONE, **k):
-    c.layer_part(layer, name, f, 'body', base, voxel=voxel, tris=tris, **k)
+    c.layer_part(layer, name, f, 'body', base, voxel=voxel, tris=int(tris * 0.7), **k)
 
 
 def rod(kind, line, drops, post, r=0.03):
