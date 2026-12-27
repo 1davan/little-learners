@@ -212,8 +212,7 @@ def chute():
         wall = [(x, y + 0.14) for x, y in pts] + [(x, y - 0.1) for x, y in pts][::-1]
         z0, z1 = (0.56, 0.66) if s_ > 0 else (-0.66, -0.56)
         p.prism(wall, z0, z1, bevel=0.025)
-    # a post under the low end, down to the ground (track -0.8)
-    p.box((0.98, -0.66, 0), (0.07, 0.13, 0.45), bevel=0.03)
+    # (no post: its low end rests on the nest's front-left corner)
     p.paint_fn(lambda q, n: abs(q.z) > 0.55 and n.y < 0.6, WOOD_D)
     p.paint_fn(lambda q, n: abs(q.z) > 0.55 and n.y >= 0.6, WOOD_L)
     done(p, 0.5, 0.022, tint=0xffffff)
