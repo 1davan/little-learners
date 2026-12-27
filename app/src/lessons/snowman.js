@@ -387,7 +387,7 @@ export default class SnowmanLesson extends Lesson {
     this.ptr.x = x; this.ptr.y = y; this.ptr.t = this.clock || 0;
     if (!q) return false;
     this.idle = 0; this.ladder = 0; this.clearHints();
-    for (const o of [...this.balls, ...this.items]) if (o !== q && o.trying) o.trying();     // whatever didn't fit makes room at once
+    for (const o of [...this.balls, ...this.items]) if (o !== q) { if (o.trying) o.trying(); else if (o.state === 'busy') o.hurry = true; }     // whatever doesn't fit makes room at once
     const H = this.hold = { id, x, y, x0: x, y0: y, t0: performance.now(), moved: false, q };
     cursor.setGrab(true);
     if (q.key) {
@@ -439,6 +439,9 @@ export default class SnowmanLesson extends Lesson {
       m.slot(i, _c); const R = m.R[i] + b.r * 0.985; _c.subVectors(p, _c); const d = _c.length();
       if (d < R && d > 1e-4) p.addScaledVector(_c, (R - d) / d);
     }
+    this.clear(b, p);
+  }
+  clear(b, p) {
     for (const n of this.balls) {
       if (n === b || n.state !== 'rest') continue;
       const R = n.r + b.r * 0.985; _c.subVectors(p, n.o.position); const d = _c.length();
@@ -520,9 +523,12 @@ export default class SnowmanLesson extends Lesson {
     const up = Math.max(0, 0.3 - (from.y - to.y)) * (i ? 1 : 0.2), dur = clamp(0.2 + from.distanceTo(to) * 0.07, 0.22, 0.42);
     const Q = right ? _qi : q0;
     this.hideMarks();
+    // a snowball lying where he is going to stand rolls back to where it came from
+    if (!i) for (const o of this.balls) if (o !== b && o.state === 'rest' && Math.hypot(o.o.position.x - to.x, o.o.position.z - to.z) < 2 * Math.sqrt(o.r * b.r) + 0.05) { o.state = 'busy'; o.pull = null; o.v.set(0, 0, 0); this.goHome(o); }
     await this.s.anim(dur, (_, p) => {
       const e = p * p * (3 - 2 * p), f = p * p;
       b.o.position.set(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * f + Math.sin(p * Math.PI) * up, from.z + (to.z - from.z) * e);
+      if (p < 0.9) this.clear(b, b.o.position);
       b.o.quaternion.slerpQuaternions(q0, Q, e);
     });
     snd.pomf(b.r);
@@ -552,8 +558,8 @@ export default class SnowmanLesson extends Lesson {
     m.bump(1.0);
     const p0 = b.o.position.clone(), q0 = b.o.quaternion.clone();
     sfx.nope();
-    const off = new Promise((res) => { b.trying = res; });
-    await Promise.race([off, this.s.anim(0.62, (_, p) => {
+    const off = new Promise((res) => { b.trying = res; }), sec = b.hurry ? 0.16 : 0.62; b.hurry = false;
+    await Promise.race([off, this.s.anim(sec, (_, p) => {
       if (!b.trying) return;
       const a = Math.sin(p * Math.PI * 4) * 0.2 * (1 - p * 0.4);
       b.o.quaternion.copy(q0).premultiply(_q.setFromAxisAngle(_z, a)); b.o.position.x = p0.x - a * b.r * 0.55;
@@ -577,7 +583,7 @@ export default class SnowmanLesson extends Lesson {
       b.speed = 3;
       this.moveBall(b, p);
     });
-    b.state = 'rest';
+    b.state = 'rest'; b.hurry = false;
   }
   freeHome(b) {        // its old place, unless another ball has rolled there
     const p = b.home.clone(); p.y = b.r * SINK;
@@ -774,8 +780,8 @@ export default class SnowmanLesson extends Lesson {
     // it doesn't fit, and she can see it; a small shake of the head, and it goes back to the sledge
     this.wrong(fits > 1 ? 'Too big!' : 'Too small!');
     m.shake(); m.bump(fits > 1 ? 1.2 : 0.4); m.feel('surprise', this.s, 0.9); sfx.nope();
-    const off = new Promise((res) => { it.trying = res; });
-    await Promise.race([off, this.s.anim(0.85, () => { if (!it.trying) return; land(); o.position.copy(p); o.quaternion.copy(q); })]);
+    const off = new Promise((res) => { it.trying = res; }), sec = it.hurry ? 0.25 : 0.85; it.hurry = false;
+    await Promise.race([off, this.s.anim(sec, () => { if (!it.trying) return; land(); o.position.copy(p); o.quaternion.copy(q); })]);
     it.trying = null; if (m.claim[key] === it) m.claim[key] = null;
     m.feel('joy', this.s, 0.8);
     await this.backToSled(it, 0.55, 0.7);
@@ -790,7 +796,7 @@ export default class SnowmanLesson extends Lesson {
       o.position.lerpVectors(p0, it.p, e); o.position.y += Math.sin(k * Math.PI) * arc; o.position.z += Math.sin(k * Math.PI) * arc * 0.5;
       o.quaternion.slerpQuaternions(q0, q1, e); o.scale.setScalar(s0 + (it.s - s0) * e);
     });
-    it.settle(); it.state = 'rest'; snd.lift();
+    it.settle(); it.state = 'rest'; it.hurry = false; snd.lift();
     if (this.dressed && !this.hold) this.dressed();
   }
   partOn(it, m, key) {

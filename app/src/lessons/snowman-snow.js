@@ -8,8 +8,8 @@ import * as T from '../three.js';
 import { propModel } from '../engine/prop-models.js';
 import { toonUnique } from '../engine/toon.js';
 
-export const SNOW = [0xe6edff, 0xe0e8ff, 0xd3ddfb];
-export const GLOW = [0, 0x20205c, 0];                   // sunset light is so yellow that snow needs a little sky blue of its own
+export const SNOW = [0xe6edff, 0xe8ecff, 0xd3ddfb];
+export const GLOW = [0, 0x181848, 0];                   // sunset light is so yellow that snow needs a little sky blue of its own
 const LIP = [0xffffff, 0xfff6f2, 0xc6d2f8], DEEP = [0x8fa4de, 0xa983cf, 0x4d62b0];
 
 // ---------------------------------------------------------------- tracks
