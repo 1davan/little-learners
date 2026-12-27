@@ -21,10 +21,11 @@ export const SPECIES = [
     rounds: [[['back', -1.4, 0, 0.1], ['shell', 1.6, 0, 0.3]], [['welly', -1.7, 0, -0.4], ['legB', 1.4, 0, 0.12]], [['tail', -1.4, 0, -0.1], ['ball', 1.6, 0, 0.2]], [['duck', -1.6, 0, 0.3], ['arms', 1.5, 0, 0.1]], [['skull', -1.2, 0, 0.08], ['car', 1.7, 0, -0.25]]] },
 ];
 export const NAMES = { back: 'The back!', legB: 'The back legs!', legF: 'The front legs!', tail: 'The tail!', skull: 'The head!', arms: 'The arms!', platesF: 'Little plates!', platesM: 'Big plates!', platesB: 'Back plates!' };
-// other things in the sand: model, tint, size, and how each sits in the bucket (x, y, z, turns)
+// other things in the sand: model, tint, size, how each sits in the bucket (x, y, z, turns), and where it rests, up at the
+// rim, until the next thing lands on it (top)
 export const TOYS = {
-  shell: { model: 'prop_seashell', size: 0.78, sit: [0, 0.3, 0.05, -1.2, 0.3, 0.1] },
-  welly: { model: 'prop_welly', size: 0.86, sit: [0.06, 0.46, -0.1, 0.1, -0.5, -0.45] },
+  shell: { model: 'prop_seashell', size: 0.78, sit: [0, 0.3, 0.05, -1.2, 0.3, 0.1], top: [0, 0.98, 0.02, -0.45, 0.2, 0.12] },
+  welly: { model: 'prop_welly', size: 0.86, sit: [0.06, 0.46, -0.1, 0.1, -0.5, -0.45], top: [0.02, 1.02, -0.04, 0.1, 0.5, -0.3] },
   ball: { model: 'prop_word_ball', size: 0.66, sit: [0.21, 0.9, 0.2, 0, 0, 0] },
   duck: { model: 'prop_duckie', size: 0.74, sit: [-0.24, 0.98, 0.06, 0, 0.35, 0.08] },
   car: { model: 'prop_m_car', size: 0.78, sit: [0.1, 1.28, -0.16, 0.05, 0.5, -0.12] },

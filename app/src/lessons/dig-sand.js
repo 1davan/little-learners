@@ -60,7 +60,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
 { vec2 sl = (sd.rg - 0.50196) * 5.0; normal = normalize(vSx * -sl.x + vSy + vSz * -sl.y); }`);
   };
   mat.customProgramCacheKey = () => 'll-dig-sand';
-  const geo = new T.PlaneGeometry(W, D, 112, 54);
+  const geo = new T.PlaneGeometry(W, D, 100, 48);
   geo.rotateX(-Math.PI / 2);
   // the picture's row 0 is the back of the tray (v = 0 there)
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));

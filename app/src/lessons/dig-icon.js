@@ -11,7 +11,7 @@ export function icon(_world, _level) {
   const skull = new T.Group(), m = scMesh('prop_dig_bones', 'trike_skull', { ink: 0.02 });
   box.setFromObject(m).getCenter(mid); m.position.sub(mid);
   skull.add(m); skull.scale.setScalar(0.82);
-  skull.position.set(-0.12, 0.62, 0.5); skull.rotation.set(-0.12, 0.42, 0.1);
+  skull.position.set(-0.12, 0.62, 0.5); skull.rotation.set(-0.08, 0.86, 0.06);
   g.add(skull);
   return g;
 }

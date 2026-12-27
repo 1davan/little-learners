@@ -357,7 +357,7 @@ export default class DigLesson extends Lesson {
     if (last && th.r + 1 < this.totalRounds) this.bury(th.r + 1);
     if (th.bone) {
       const to = this.frame.localToWorld(th.centre.clone()), q1 = new T.Quaternion().setFromAxisAngle(Y, this.sp.yaw), d = from.distanceTo(to);
-      await this.s.anim(clamp(0.2 + d * 0.06, 0.24, 0.5), (e, p) => {
+      await this.s.anim(clamp(0.2 + d * 0.085, 0.24, 0.65), (e, p) => {
         o.position.lerpVectors(from, to, e); o.position.z += Math.sin(p * Math.PI) * 0.25;
         o.quaternion.copy(q0).slerp(q1, Math.min(1, e * 1.2));
         this.flat(th, mix(smooth(k0), 1, Math.min(1, e * 1.5)));
@@ -368,16 +368,17 @@ export default class DigLesson extends Lesson {
       dsfx.click(i, this.total);
       this.jolt(0.03);
     } else {
-      const s = TOYS[th.id].sit, b = this.bucket.position, to = new T.Vector3(b.x + s[0], b.y + s[1], b.z + s[2]), over = to.clone(); over.y = b.y + 1.5;
+      const s = TOYS[th.id].top || TOYS[th.id].sit, b = this.bucket.position, to = new T.Vector3(b.x + s[0], b.y + s[1], b.z + s[2]), over = to.clone(); over.y = b.y + 1.5;
       const q1 = new T.Quaternion().setFromEuler(new T.Euler(s[3], s[4], s[5]));
-      await this.s.anim(clamp(0.18 + from.distanceTo(over) * 0.09, 0.26, 0.6), (e) => { o.position.lerpVectors(from, over, e); o.quaternion.copy(q0).slerp(q1, e); this.flat(th, mix(smooth(k0), 1, e)); }, Ease.inOut);
+      await this.s.anim(clamp(0.18 + from.distanceTo(over) * 0.11, 0.26, 0.8), (e) => { o.position.lerpVectors(from, over, e); o.quaternion.copy(q0).slerp(q1, e); this.flat(th, mix(smooth(k0), 1, e)); }, Ease.inOut);
+      this.sinkOld(0.3);
       await this.s.anim(0.2, (e) => o.position.lerpVectors(over, to, e), Ease.in);
       if (this.dead) return;
       dsfx.drop(); this.nudgeBucket();
-      // down in the pail it needs no shadow, and what lies under two others can no longer be seen
+      // down in the pail it needs no shadow; the shell and the boot are out of sight once two things lie on them
       o.traverse((m) => { m.castShadow = false; });
       const inside = this.things.filter((t) => !t.bone && t.state === 'placed');
-      if (inside.length > 2) inside[inside.length - 3].obj.visible = false;
+      inside.slice(0, -1).forEach((t) => { if (t.sunk) t.obj.visible = false; });
     }
     th.state = 'placed';
     for (const t of this.things) if (t.state === 'free') t.choices = this.placesFor(t);
@@ -385,6 +386,14 @@ export default class DigLesson extends Lesson {
     while (this.busy && !this.dead) await this.wait(0.05);
     if (this.dead) return;
     this.success(o.getWorldPosition(new T.Vector3()), th.bone ? NAMES[th.id] : '', th.r + 1 < this.totalRounds ? { payoff: this.wait(0.3), still: 0.3 } : { payoff: this.wait(0.1), still: 0.1 });
+  }
+  // what rested at the pail's rim settles down inside as the next thing lands
+  sinkOld(sec) {
+    for (const t of this.things) if (!t.bone && t.state === 'placed' && TOYS[t.id].top && !t.sunk) {
+      t.sunk = true;
+      const s = TOYS[t.id].sit, b = this.bucket.position, p0 = t.obj.position.clone(), p1 = new T.Vector3(b.x + s[0], b.y + s[1], b.z + s[2]), q0 = t.obj.quaternion.clone(), q1 = new T.Quaternion().setFromEuler(new T.Euler(s[3], s[4], s[5]));
+      this.s.anim(sec, (e) => { t.obj.position.lerpVectors(p0, p1, e); t.obj.quaternion.copy(q0).slerp(q1, e); }, Ease.inOut);
+    }
   }
   // the whole frame answers a bone going in
   jolt(a) {
@@ -426,7 +435,7 @@ export default class DigLesson extends Lesson {
   // a touch that is not on a loose bone: a place she taps, a bone that is already up, or someone to poke
   pokeAt(x, y) {
     if (this.dead) return false;
-    if (this.phase !== 'dig') return this.awake ? true : super.pokeAt(x, y);
+    if (this.phase !== 'dig') return this.awake && this.onDino(x, y) ? true : super.pokeAt(x, y); // (stroking is its answer)
     if (fingerOnSand(this.tray, x, y, 0.1)) return true;
     const loose = this.things.filter((t) => t.state === 'free');
     if (loose.length && !input.locked()) {
@@ -443,7 +452,7 @@ export default class DigLesson extends Lesson {
       const c = project(_v), d = Math.hypot(c.x - x, c.y - y) / Math.max(24, screenRadius(_v, t.reach));
       if (d < hd) { hd = d; hit = t; }
     }
-    if (hit) { hit.wig = 1; dsfx.lift(); return true; }
+    if (hit) { if (hit.bone) hit.wig = 1; else this.nudgeBucket(); dsfx.lift(); return true; }
     return super.pokeAt(x, y);
   }
 
@@ -540,11 +549,11 @@ export default class DigLesson extends Lesson {
     this.phase = 'photo'; dsfx.purr(0);
     await this.wait(0.3);
   }
+  onDino(x, y) { const c = project(this.middle); return Math.hypot(x - c.x, y - c.y) < screenRadius(this.middle, 1.9); }
   // Her finger on the dinosaur (or on the skeleton while its skin grows): d = pixels moved.
   pet(f, d) {
     if (this.phase === 'photo') return;
-    const c = project(this.middle), r = screenRadius(this.middle, 1.9);
-    if (Math.hypot(f.x - c.x, f.y - c.y) > r) return;
+    if (!this.onDino(f.x, f.y)) return;
     fx.clearHands();
     this.strokeT += d + 1;
     if (!this.growing && !this.awake) { // still bones: the ones under her finger clatter
