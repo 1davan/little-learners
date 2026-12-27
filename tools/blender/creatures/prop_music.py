@@ -43,6 +43,7 @@ class Tagged(list):
 
     def append(self, x):
         self.tags.append((self.owner.col, self.owner.bone_now, self.owner.flat))
+        self.owner.segs.setdefault(self.owner._cur, []).append(self.owner.bevel_segs)
         super().append(x)
 
 
@@ -51,7 +52,7 @@ class MProp(SProp):
     bleeds: a key moves as a key. Flat faces stay flat, bevels and round things stay smooth."""
     def __init__(self, kind, outline=0.022):
         super().__init__(kind, base=0xffffff)
-        self.col, self.bone_now, self.flat = 0xffffff, 'body', True
+        self.col, self.bone_now, self.flat, self.bevel_segs, self.segs = 0xffffff, 'body', True, 1, {}
         self.extras['outline'] = outline
         self.bone('body', (0, 0, 0), (0, 1, 0))
 
@@ -64,18 +65,27 @@ class MProp(SProp):
             L['psegs'] = 2
         return L['prims']
 
-    def use(self, col=None, bone=None, flat=True):
-        """colour and bone for what follows. bone: a name, or fn(game point) -> {bone: weight}"""
+    def _metaballs(self):
+        objs = super()._metaballs()
+        for ob, n in zip(objs, self.segs[self._cur]):
+            for m in ob.modifiers:
+                m.segments = n
+        return objs
+
+    def use(self, col=None, bone=None, flat=True, segs=1):
+        """colour and bone for what follows. bone: a name, or fn(game point) -> {bone: weight}. segs: how round its bevels
+        are: 1 for nearly everything (the shading is smoothed across them), 2 for the big edges she sees close up"""
         if col is not None:
             self.col = col
         if bone is not None:
             self.bone_now = bone
-        self.flat = flat
+        self.flat, self.bevel_segs = flat, segs
         return self
 
-    def disc(self, pos, r, h, rot=(0, 0, 0), bevel=0.02, seg=40, rings=1):
+    def disc(self, pos, r, h, rot=(0, 0, 0), bevel=0.02, seg=32, rings=1):
         """a round slab standing on pos; rings > 1 gives the top inner circles, so it can dent"""
-        prof = [(0, 0)] + rounded([(0, 0), (r, 0), (r, h), (r * 0.9, h)], bevel, n=2)[1:]
+        b = min(bevel, h * 0.9)
+        prof = [(r, 0), (r, h - b), (r - b, h)] if b else [(r, 0), (r, h)]
         for i in range(rings - 1, -1, -1):
             prof.append((r * 0.9 * i / rings, h))
         self.lathe(prof, pos=pos, rot=rot, seg=seg)
@@ -152,21 +162,24 @@ def tilt(deg):
 
 
 # ---------------------------------------------------------------- guitar
-G_NUT, G_SADDLE = -2.95, 2.42          # where the strings start and end (x)
-G_Y, G_Z = 1.95, 0.46                  # their middle height and depth
-G_PADS = (-2.42, -1.42, -0.42)         # chord spots
-HOLE = 1.02
+# A child's guitar: a short wide neck and strings far enough apart for a small finger to pick out one.
+G_NUT, G_SADDLE = -2.5, 2.35           # where the strings start and end (x)
+G_Y, G_Z = 2.2, 0.46                   # their middle height and depth
+G_GAP = (0.432, 0.505)                   # from one string to the next, at the nut and at the saddle
+G_PADS = (-2.05, -1.19, -0.33)         # chord spots
+HOLE = 1.1
+gap_at = lambda x: G_GAP[0] + (x - G_NUT) / (G_SADDLE - G_NUT) * (G_GAP[1] - G_GAP[0])
 
 
 def outline_guitar(grow=0.0):
     """the body, seen from the front: small shoulders, a waist, a wide round bottom (to the right)"""
-    P = [(-0.05, 0.0), (0.02, 0.72), (0.3, 1.06), (0.72, 1.1), (1.12, 0.93), (1.5, 0.93), (1.95, 1.22), (2.5, 1.46), (3.05, 1.36), (3.45, 0.9), (3.6, 0.0)]
+    P = [(-0.45, 0.0), (-0.38, 0.86), (-0.08, 1.42), (0.42, 1.64), (0.95, 1.52), (1.4, 1.53), (1.85, 1.76), (2.38, 1.96), (2.92, 1.82), (3.26, 1.2), (3.36, 0.0)]
     pts = P + [(x, -y) for x, y in P[-2:0:-1]]
     n, out = len(pts), []
     for i in range(n):
         p0, p1, p2, p3 = (Vector(pts[(i + k) % n]) for k in (-1, 0, 1, 2))
-        for s in range(4):
-            t = s / 4
+        for s in range(3):
+            t = s / 3
             out.append(0.5 * ((2 * p1) + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
     if grow:
         m = len(out)
@@ -181,60 +194,58 @@ def outline_guitar(grow=0.0):
 def guitar():
     p = MProp('prop_music_guitar')
     at = (0, G_Y, 0)
-    p.use(0x8e4f2a).prism(outline_guitar(), -0.42, 0.22, bevel=0.09, at=at)          # sides and back
+    p.use(0x8e4f2a, segs=2).prism(outline_guitar(), -0.36, 0.22, bevel=0.09, at=at)  # sides and back
     p.use(CREAM).prism(outline_guitar(0.012), 0.17, 0.25, bevel=0.02, at=at)         # the pale binding round the top
-    p.use(0xd98436).prism(outline_guitar(-0.055), 0.2, 0.275, bevel=0, at=at)     # the top: burnt edge...
-    p.use(0xf2ae52).prism(outline_guitar(-0.24), 0.2, 0.284, bevel=0, at=at)     # ...glowing middle
+    p.use(0xd98436).prism(outline_guitar(-0.06), 0.24, 0.275, bevel=0, at=at)     # the top: burnt edge...
+    p.use(0xf2ae52).prism(outline_guitar(-0.25), 0.26, 0.284, bevel=0, at=at)     # ...glowing middle
     # sound hole and rosette
     q = lambda x, y, z: (x, G_Y + y, z)
     face = (90, 0, 0)
-    p.use(0x7a3f22).disc(q(HOLE, 0, 0.24), 0.86, 0.062, rot=face, bevel=0.012, seg=36)
-    p.use(0xffe2a6).disc(q(HOLE, 0, 0.24), 0.8, 0.07, rot=face, bevel=0.008, seg=36)
-    p.use(0x3aa79a).disc(q(HOLE, 0, 0.24), 0.75, 0.076, rot=face, bevel=0.008, seg=36)
-    p.use(0xffe2a6).disc(q(HOLE, 0, 0.24), 0.69, 0.082, rot=face, bevel=0.008, seg=36)
-    p.use(0x3b1f22).disc(q(HOLE, 0, 0.24), 0.65, 0.086, rot=face, bevel=0.006, seg=36)
+    for c, r, h in ((0x7a3f22, 1.0, 0.062), (0xffe2a6, 0.945, 0.07), (0x3aa79a, 0.9, 0.076), (0xffe2a6, 0.83, 0.082), (0x3b1f22, 0.79, 0.086)):
+        p.use(c).disc(q(HOLE, 0, 0.24), r, h, rot=face, bevel=0, seg=40)
     # bridge, saddle and pins
-    p.use(0x5d3324).box(q(2.52, 0, 0.32), (0.17, 0.92, 0.07), bevel=0.05)
-    p.use(IVORY).box(q(G_SADDLE + 0.0, 0, 0.39), (0.035, 0.76, 0.05), bevel=0.02)
+    p.use(0x5d3324, segs=2).box(q(2.47, 0, 0.32), (0.19, 1.45, 0.07), bevel=0.05)
+    p.use(IVORY).box(q(G_SADDLE, 0, 0.39), (0.04, 1.35, 0.05), bevel=0.02)
     for i in range(6):
-        p.use(IVORY, flat=False).lathe(dome_profile(0.05, 0.06, n=4), pos=q(2.6, (i - 2.5) * 0.27, 0.385), rot=face, seg=12)
+        p.use(IVORY, flat=False).lathe(dome_profile(0.06, 0.06, n=2), pos=q(2.55, (i - 2.5) * G_GAP[1], 0.385), rot=face, seg=8)
     # neck and fingerboard, widening toward the body like the strings do
-    p.use(0xb06a38).prism([(-3.0, -0.56), (0.2, -0.7), (0.2, 0.7), (-3.0, 0.56)], 0.02, 0.3, bevel=0.06, at=at)
-    p.use(0x54303a).prism([(-3.0, -0.6), (0.36, -0.76), (0.36, 0.76), (-3.0, 0.6)], 0.27, 0.365, bevel=0.03, at=at)
-    half = lambda x: 0.6 + (x + 3.0) / 3.36 * 0.16
-    for x in (-1.92, -0.92, 0.1):                                                        # frets, between the chord spots
-        p.use(STEEL).box(q(x, 0, 0.372), (0.022, half(x) - 0.03, 0.022), bevel=0.012)
-    p.use(IVORY).box(q(G_NUT, 0, 0.39), (0.05, 0.6, 0.06), bevel=0.025)
+    half = lambda x: gap_at(x) * 2.5 + 0.17
+    x0, x1 = G_NUT - 0.05, 0.2
+    p.use(0xb06a38).prism([(x0, -half(x0) + 0.05), (0.1, -half(0.1) + 0.05), (0.1, half(0.1) - 0.05), (x0, half(x0) - 0.05)], 0.02, 0.3, bevel=0.06, at=at)
+    p.use(0x54303a).prism([(x0, -half(x0)), (x1, -half(x1)), (x1, half(x1)), (x0, half(x0))], 0.27, 0.365, bevel=0.03, at=at)
+    for x in (-1.62, -0.76, 0.1):                                                        # frets, between the chord spots
+        p.use(STEEL).box(q(x, 0, 0.372), (0.024, half(x) - 0.03, 0.022), bevel=0.012)
+    p.use(IVORY).box(q(G_NUT, 0, 0.39), (0.05, half(G_NUT), 0.06), bevel=0.025)
     for i, (x, c) in enumerate(zip(G_PADS, (0xff6b5e, 0xffc93c, 0x4aa8ff))):
-        p.use(0x3d2029, 'body').disc(q(x, 0, 0.33), 0.44, 0.045, rot=face, bevel=0.012, seg=40)
-        p.use(c, f'pad{i + 1}').disc(q(x, 0, 0.32), 0.385, 0.085, rot=face, bevel=0.03, seg=40)
+        p.use(0x3d2029, 'body').disc(q(x, 0, 0.33), 0.41, 0.045, rot=face, bevel=0.012, seg=32)
+        p.use(c, f'pad{i + 1}').disc(q(x, 0, 0.32), 0.36, 0.085, rot=face, bevel=0.03, seg=32)
         p.bone(f'pad{i + 1}', q(x, 0, 0.3), q(x, 0.3, 0.3))
     # headstock with six gold tuners
-    head = rounded([(-2.96, -0.56), (-3.28, -0.66), (-4.12, -0.78), (-4.34, -0.4), (-4.24, 0), (-4.34, 0.4), (-4.12, 0.78), (-3.28, 0.66), (-2.96, 0.56)], 0.14, n=3)
-    p.use(0x8e4f2a, 'body').prism(head, 0.04, 0.24, bevel=0.05, at=at)
-    p.use(0xd98436).prism([(x * 0.93 - 0.25, y * 0.8) for x, y in head], 0.2, 0.262, bevel=0.015, at=at)
+    head = rounded([(-2.5, -1.08), (-2.78, -1.16), (-3.42, -1.24), (-3.56, -0.64), (-3.44, 0), (-3.56, 0.64), (-3.42, 1.24), (-2.78, 1.16), (-2.5, 1.08)], 0.16, n=3)
+    p.use(0x8e4f2a, 'body', segs=2).prism(head, 0.04, 0.24, bevel=0.05, at=at)
+    p.use(0xd98436).prism([(x * 0.9 - 0.31, y * 0.86) for x, y in head], 0.2, 0.262, bevel=0.015, at=at)
     for s in (-1, 1):
-        for x in (-3.36, -3.68, -4.0):
-            p.use(GOLD, flat=False).lathe(rounded([(0, 0), (0.075, 0), (0.06, 0.15), (0, 0.17)], 0.02), pos=q(x, s * 0.42, 0.22), rot=face, seg=14)
-            p.use(GOLD_D).cyl(q(x, s * 0.62, 0.12), 0.035, 0.22, rot=(0 if s > 0 else 180, 0, 0), bevel=0, seg=10)
-            p.use(IVORY, flat=False).blobby(q(x, s * 0.94, 0.12), (0.1, 0.13, 0.07))
+        for x in (-2.84, -3.08, -3.32):
+            p.use(GOLD, flat=False).lathe([(0.085, 0), (0.07, 0.13), (0.045, 0.16), (0, 0.17)], pos=q(x, s * (0.52 + (x + 3.08) * 0.9 * -1), 0.22), rot=face, seg=10)
+            p.use(GOLD_D).tube([q(x, s * 1.1, 0.12), q(x, s * 1.3, 0.12)], 0.035, rseg=6)
+            p.use(IVORY, flat=False).blobby(q(x, s * 1.4, 0.12), (0.1, 0.13, 0.07))
     p.layer('stand')
-    # the cradle: a rail with two padded rests, so the guitar stands at her height and nothing floats
-    p.use(WOOD_D).box((0.2, 0.09, 0), (2.7, 0.09, 0.62), bevel=0.05)
-    p.use(WOOD).box((0.2, 0.2, 0), (2.5, 0.05, 0.5), bevel=0.04)
-    for x, top in ((-1.9, 1.42), (2.45, 0.56)):
-        p.use(WOOD).box((x, top / 2, -0.12), (0.2, top / 2, 0.24), bevel=0.06)
-        p.use(0xd8483e).box((x, top - 0.04, -0.06), (0.34, 0.08, 0.36), bevel=0.06)
+    # a low cradle: a rail and two padded rests, so it stands on the floor and all the height is guitar
+    p.use(WOOD_D).box((0.1, 0.07, 0), (2.6, 0.07, 0.42), bevel=0.05)
+    for x, top in ((-1.75, G_Y - half(-1.75) + 0.05), (2.4, 0.3)):
+        if top > 0.5:
+            p.use(WOOD).box((x, top / 2, -0.1), (0.2, top / 2, 0.22), bevel=0.06)
+        p.use(0xd8483e).box((x, top - 0.05, -0.06), (0.34, 0.08, 0.33), bevel=0.06)
     p.layer('skin')
     p.build()
 
 
 def blobby(self, pos, size):
     """a smooth egg"""
-    n = 6
+    n = 4
     prof = [(size[0] * math.sin(math.pi * i / n), -size[1] * math.cos(math.pi * i / n)) for i in range(n + 1)]
     prof[0], prof[-1] = (0, -size[1]), (0, size[1])
-    self.lathe(prof, pos=pos, seg=10, scale=(1, size[2] / size[0]))
+    self.lathe(prof, pos=pos, seg=8, scale=(1, size[2] / size[0]))
 MProp.blobby = blobby
 
 
@@ -257,20 +268,20 @@ def piano():
     for s in (-1, 1):
         x0 = s * (W / 2 + 0.04)
         x1 = s * (W / 2 + 0.32)
-        p.use(LAC).prism(side, min(x0, x1), max(x0, x1), bevel=0.05, axis='x')
+        p.use(LAC, segs=2).prism(side, min(x0, x1), max(x0, x1), bevel=0.05, axis='x')
         for z in (P_ZB - 0.12, zb - 0.6):                                             # turned feet, on the floor
-            p.use(GOLD, flat=False).lathe(rounded([(0, 0), (0.16, 0), (0.2, 0.12), (0.1, 0.24), (0.15, 0.44), (0, 0.44)], 0.05), pos=(s * (W / 2 + 0.18), 0, z), seg=18)
+            p.use(GOLD, flat=False).lathe(rounded([(0.14, 0), (0.2, 0.1), (0.1, 0.24), (0.15, 0.44)], 0.05, n=2), pos=(s * (W / 2 + 0.18), 0, z), seg=12)
     # the cabinet behind the keys, with a panel, a curved top and a music rest
     p.use(LAC_D).box((0, 1.95, zb - 0.52), (W / 2 + 0.06, 1.55, 0.4), bevel=0.04)
-    top = [(-HW - 0.12, 3.62)] + [(-HW - 0.12 + (2 * HW + 0.24) * i / 24, 3.78 + 0.34 * math.sin(math.pi * i / 24)) for i in range(25)] + [(HW + 0.12, 3.62)]
-    p.use(LAC_L).prism(top[::-1], zb - 1.06, zb + 0.04, bevel=0.06)
+    top = [(-HW - 0.12, 3.62)] + [(-HW - 0.12 + (2 * HW + 0.24) * i / 14, 3.78 + 0.34 * math.sin(math.pi * i / 14)) for i in range(15)] + [(HW + 0.12, 3.62)]
+    p.use(LAC_L, segs=2).prism(top[::-1], zb - 1.06, zb + 0.04, bevel=0.06)
     p.use(LAC).box((0, 3.0, zb - 0.1), (W / 2 - 0.1, 0.52, 0.05), bevel=0.04)
     p.use(GOLD).box((0, 2.5, zb - 0.05), (W / 2 - 0.02, 0.035, 0.05), bevel=0.02)
     p.use(LAC_L).box((0, 2.56, zb + 0.06), (1.3, 0.05, 0.14), bevel=0.03)
     p.use(IVORY).box((-0.46, 3.02, zb + 0.0), (0.45, 0.44, 0.02), rot=(-8, 0, 2), bevel=0.012)
     p.use(IVORY).box((0.46, 3.02, zb + 0.0), (0.45, 0.44, 0.02), rot=(-8, 0, -2), bevel=0.012)
     for x, y, c in ((-0.66, 3.14, 0xff6b5e), (-0.42, 3.0, 0xffc93c), (-0.2, 3.18, 0x4aa8ff), (0.24, 2.98, 0x57c785), (0.5, 3.16, 0xff6b5e), (0.72, 3.04, 0x4aa8ff)):
-        p.use(c).disc((x, y, zb + 0.02 + (y - 3.02) * -0.14), 0.085, 0.025, rot=(82, 0, 0), bevel=0.01, seg=18)
+        p.use(c).disc((x, y, zb + 0.02 + (y - 3.02) * -0.14), 0.085, 0.025, rot=(82, 0, 0), bevel=0.01, seg=12)
         p.use(0x4a3a4e).box((x + 0.07, y + 0.13, zb + 0.028 - 0.018), (0.012, 0.13, 0.01), rot=(-8, 0, 0), bevel=0)
     # the key bed under the keys, the front rail, and a strip of red felt where they meet the cabinet
     p.use(LAC_D).box(S(0, KEY_L / 2, -0.34), (W / 2 + 0.05, 0.17, KEY_L / 2 + 0.1), rot=R, bevel=0.04)
@@ -283,12 +294,12 @@ def piano():
         x = (i - 3.5) * KEY_W
         nm = f'w{i + 1}'
         p.bone(nm, hinge(x), tuple(a + b for a, b in zip(hinge(x), (0, 0.4, 0))))
-        p.use(IVORY, nm).box(S(x, KEY_L / 2 - 0.02, -0.02), (KEY_W / 2 - 0.016, 0.13, KEY_L / 2 - 0.03), rot=R, bevel=0.055)
+        p.use(IVORY, nm, segs=2).box(S(x, KEY_L / 2 - 0.02, -0.02), (KEY_W / 2 - 0.016, 0.13, KEY_L / 2 - 0.03), rot=R, bevel=0.055)
     for k, i in enumerate((0, 1, 3, 4, 5)):
         x = (i - 3) * KEY_W
         nm = f'b{k + 1}'
         p.bone(nm, hinge(x), tuple(a + b for a, b in zip(hinge(x), (0, 0.4, 0))))
-        p.use(0x35304a, nm).box(S(x, KEY_L - 0.68, 0.15), (0.215, 0.15, 0.62), rot=R, bevel=0.06)
+        p.use(0x35304a, nm, segs=2).box(S(x, KEY_L - 0.68, 0.15), (0.215, 0.15, 0.62), rot=R, bevel=0.06)
         p.use(0x57507a, nm).box(S(x, KEY_L - 0.7, 0.3), (0.14, 0.012, 0.5), rot=R, bevel=0.01)
     p.build()
 
@@ -309,15 +320,16 @@ def drums():
         R = (lean, 0, 0)
         up = tuple(M @ Vector((0, 1, 0)))
         shell = {'snare': 0xf4f0e6}.get(name, RED)
-        p.use(shell, 'body').lathe([(0, 0), (r * 0.97, 0), (r * 0.97, dep), (r * 0.93, dep), (r * 0.9, dep - 0.34), (0, dep - 0.34)], pos=at(-dep - 0.02), rot=R, seg=32)  # hollow on top: room for the skin to dent
+        p.use(shell, 'body').lathe([(r * 0.97, 0), (r * 0.97, dep), (r * 0.93, dep), (r * 0.9, dep - 0.34)], pos=at(-dep - 0.02), rot=R, seg=28)  # hollow on top: room for the skin to dent
         band = {'snare': 0x4aa8ff}.get(name, 0xffd9a0)
-        p.use(band).lathe([(r * 0.95, 0), (r * 0.985, 0), (r * 0.985, 0.1), (r * 0.95, 0.1)], pos=at(-dep / 2 - 0.07), rot=R, seg=32, closed=True)
+        p.use(band).lathe([(r * 0.94, 0), (r * 0.985, 0.0), (r * 0.985, 0.1)], pos=at(-dep / 2 - 0.07), rot=R, seg=28, closed=True)
         hoop = WOOD_L if name == 'kick' else GOLD
-        for d in (-0.1, -dep - 0.02):
-            p.use(hoop, flat=False).lathe(rounded([(r * 0.93, 0), (r * 1.06, 0), (r * 1.06, 0.13), (r * 0.93, 0.13)], 0.04, n=1, closed=True), pos=at(d), rot=R, seg=32, closed=True)
+        p.use(hoop, flat=False).lathe([(r * 0.93, 0), (r * 1.06, 0), (r * 1.06, 0.09), (r * 1.0, 0.13)], pos=at(-0.1), rot=R, seg=36, closed=True)
+        if name != 'kick':                                                             # (behind the bass drum it never shows)
+            p.use(hoop, flat=False).lathe([(r * 0.93, 0), (r * 1.06, 0.02), (r * 1.06, 0.13)], pos=at(-dep - 0.02), rot=R, seg=28, closed=True)
         for k in range(8):                                                             # lugs
             a = TAU * (k + 0.5) / 8
-            p.use(GOLD_D, flat=False).tube([at(-0.06, a, r * 1.03), at(-min(dep, 0.62) + 0.1, a, r * 1.03)], 0.034, rseg=6)
+            p.use(GOLD_D, flat=False).tube([at(-0.06, a, r * 1.03), at(-min(dep, 0.62) + 0.1, a, r * 1.03)], 0.034, rseg=5)
         # the skin: dents in the middle, still at the rim
         c = Vector((x, y, z))
         def w(q, c=c, r=r, name=name):
@@ -325,15 +337,15 @@ def drums():
             k = max(0.0, 1 - d * d) ** 1.5
             return {name: k, 'body': 1 - k}
         p.bone(name, (x, y, z), tuple(c + Vector(up) * 0.4))
-        p.use(0xfff6e4, w).disc(at(-0.06), r * 0.95, 0.07, rot=R, bevel=0.02, seg=32, rings=4)
+        p.use(0xfff6e4, w).disc(at(-0.06), r * 0.95, 0.07, rot=R, bevel=0.02, seg=32, rings=3)
         if name == 'kick':                                                             # a big friendly star on the bass drum
             star = [(a * 1.0, b * 1.0) for a, b in star_poly(0.62, inner=0.56)]
             p.use(0xffc93c, w).prism(star, z + 0.012, z + 0.024, bevel=0.0, at=(x, y, 0))
         else:
-            p.use({'snare': 0xd9ecff, 'tomH': 0xffe0c2, 'tomL': 0xffe0c2}[name], w).disc(at(0.004), r * 0.42, 0.012, rot=R, bevel=0, seg=24, rings=2)
+            p.use({'snare': 0xd9ecff, 'tomH': 0xffe0c2, 'tomL': 0xffe0c2}[name], w).disc(at(0.004), r * 0.42, 0.012, rot=R, bevel=0, seg=24)
     p.use(GOLD, 'body')
     # legs and stands: everything reaches the floor
-    leg = lambda a, b, r=0.055, c=STEEL: p.use(c, 'body', flat=False).tube([a, b], r, rseg=7)
+    leg = lambda a, b, r=0.055, c=STEEL: p.use(c, 'body', flat=False).tube([a, b], r, rseg=6)
     foot = lambda x, z: p.use(0x4a4058, 'body', flat=False).blobby((x, 0.07, z), (0.1, 0.075, 0.1))
     for s in (-1, 1):
         leg((s * 0.95, 0.95, 0.2), (s * 1.3, 0.05, 0.62)); foot(s * 1.3, 0.62)
@@ -358,13 +370,13 @@ def drums():
             e = (bx + 0.55 * math.sin(a), 0.05, -0.75 + 0.5 * math.cos(a))
             leg((bx, 0.68, -0.75), e, 0.045); foot(e[0], e[2])
         p.bone(name, tuple(c), tuple(c + ax * 0.4))
-        prof = [(0, 0.2), (0.1, 0.19), (0.17, 0.13), (0.24, 0.075), (r * 0.6, 0.035), (r, -0.03), (r, -0.055), (r * 0.6, 0.0), (0.24, 0.03), (0, 0.06)]
+        prof = [(0, 0.2), (0.1, 0.19), (0.17, 0.13), (0.24, 0.075), (r * 0.6, 0.035), (r, -0.03), (r, -0.055), (0, 0.03)]
         if name == 'hat':
-            p.use(0xd8a02c, 'body', flat=False).lathe([(a, -b - 0.12) for a, b in prof], pos=tuple(c), rot=(lean, 0, 0), seg=32)
+            p.use(0xd8a02c, 'body', flat=False).lathe([(a, -b - 0.12) for a, b in prof], pos=tuple(c), rot=(lean, 0, 0), seg=28)
         p.use(0xf5c542, name, flat=False).lathe(prof, pos=tuple(c), rot=(lean, 0, 0), seg=36)
         for rr in (0.46, 0.76):                                                 # turned rings that catch the light
             h = 0.075 + (0.035 - 0.075) * (rr * r - 0.24) / (r * 0.36) if rr < 0.6 else 0.035 - 0.065 * (rr - 0.6) / 0.4
-            p.use(0xdfa62f, name, flat=False).ring(tuple(c + ax * (h + 0.0)), r * rr, 0.013, rot=(lean, 0, 0), seg=32, rseg=4)
+            p.use(0xdfa62f, name, flat=False).ring(tuple(c + ax * (h + 0.0)), r * rr, 0.013, rot=(lean, 0, 0), seg=24, rseg=3)
         p.use(0x6a5a80, 'body', flat=False).blobby(tuple(c + ax * 0.24), (0.075, 0.075, 0.075))
     p.build()
 
@@ -396,9 +408,9 @@ def xylo():
         nm = f'k{i + 1}'
         c = S(x, 0, 0)
         p.bone(nm, c, (c[0], c[1] + 0.3, c[2]))
-        p.use(RAINBOW[i], nm).box(c, (X_W, 0.085, L / 2), rot=R, bevel=0.05)
+        p.use(RAINBOW[i], nm, segs=2).box(c, (X_W, 0.085, L / 2), rot=R, bevel=0.05)
         for s in (-1, 1):                                                              # brass pins at the still points
-            p.use(GOLD, nm, flat=False).lathe(dome_profile(0.07, 0.05, n=4), pos=S(x, s * L * 0.29, 0.075), rot=R, seg=14)
+            p.use(GOLD, nm, flat=False).lathe(dome_profile(0.07, 0.05, n=2), pos=S(x, s * L * 0.29, 0.075), rot=R, seg=10)
     p.build()
 
 
@@ -406,7 +418,7 @@ def mallet():
     p = MProp('prop_music_mallet', outline=0.016)
     p.use(WOOD_L, flat=False).tube([(0, 0.1, 0), (0, 1.9, 0)], [0.045, 0.055], rseg=10)
     p.use(0xd8483e, flat=False).tube([(0, 1.5, 0), (0, 1.86, 0)], 0.068, rseg=10)
-    p.use(0xe5493f, flat=False).blobby((0, 0, 0), (0.17, 0.17, 0.17))
+    p.use(0xe5493f, flat=False).lathe([(0.17 * math.sin(math.pi * i / 7), -0.17 * math.cos(math.pi * i / 7)) if 0 < i < 7 else (0, 0.17 if i else -0.17) for i in range(8)], seg=14)
     p.use(IVORY, flat=False).ring((0, 0.0, 0), 0.165, 0.022, seg=24, rseg=6)
     p.build()
 
@@ -421,20 +433,20 @@ def loop():
     M = rot_m(R)
     at = lambda d, a=0, r=0: tuple(Vector((0, L_Y, L_Z)) + M @ Vector((r * math.sin(a), d, r * math.cos(a))))
     # turned stand
-    p.use(WOOD, flat=False).lathe(rounded([(0, 0), (0.72, 0), (0.74, 0.12), (0.4, 0.26), (0.2, 0.42), (0.17, 0.8), (0.26, 0.95), (0.2, 1.1), (0, 1.14)], 0.07), pos=(0, 0, 0), seg=32)
-    p.use(GOLD, flat=False).ring((0, 0.42, 0), 0.215, 0.045, seg=28, rseg=8)
+    p.use(WOOD, flat=False).lathe(rounded([(0, 0), (0.72, 0), (0.74, 0.12), (0.4, 0.26), (0.2, 0.42), (0.17, 0.8), (0.26, 0.95), (0.2, 1.1), (0, 1.14)], 0.07, n=2)[1:], pos=(0, 0, 0), seg=24)
+    p.use(GOLD, flat=False).ring((0, 0.42, 0), 0.215, 0.045, seg=20, rseg=5)
     # dish: a wooden round with a cream face and a dark ring where the eight lamps sit
-    p.use(WOOD_D).disc(at(-0.3), 1.2, 0.24, rot=R, bevel=0.08, seg=52)
-    p.use(0x4b3a5c).disc(at(-0.09), 1.13, 0.05, rot=R, bevel=0.02, seg=52)
-    p.use(GOLD, flat=False).ring(at(-0.03), 0.72, 0.04, rot=R, seg=48, rseg=8)
+    p.use(WOOD_D).disc(at(-0.3), 1.2, 0.24, rot=R, bevel=0.06, seg=48)
+    p.use(0x4b3a5c).disc(at(-0.09), 1.13, 0.05, rot=R, bevel=0.02, seg=48)
+    p.use(GOLD, flat=False).ring(at(-0.03), 0.72, 0.04, rot=R, seg=40, rseg=5)
     p.bone('cap', at(0), tuple(Vector(at(0)) + M @ Vector((0, 0.4, 0))))
-    p.use(CREAM, 'cap').disc(at(-0.06), 0.66, 0.24, rot=R, bevel=0.09, seg=48)
+    p.use(CREAM, 'cap', flat=False).lathe([(0.66, 0), (0.66, 0.15), (0.634, 0.214), (0.57, 0.24), (0, 0.24)], pos=at(-0.06), rot=R, seg=40)
     p.layer('dot')
-    p.use(0xffffff, 'cap', flat=False).lathe(rounded([(0, 0), (0.36, 0), (0.33, 0.09), (0, 0.13)], 0.05), pos=at(0.17), rot=R, seg=40)
+    p.use(0xffffff, 'cap', flat=False).lathe([(0.36, 0), (0.355, 0.05), (0.31, 0.09), (0.17, 0.12), (0, 0.13)], pos=at(0.17), rot=R, seg=32)
     p.layer('arrow')                                                                    # going round and round
-    N, th = 30, 0.085
+    N, th = 22, 0.085
     path = [at(0.21, math.radians(40 + 262 * i / N), 0.33) for i in range(N + 1)]
-    p.use(0xffffff, 'cap', flat=False).tube(path, th, rseg=10)
+    p.use(0xffffff, 'cap', flat=False).tube(path, th, rseg=7)
     a1 = math.radians(40)
     tip = [(0.33 + 0.2, a1 + 0.0), (0.33 - 0.2, a1 + 0.0), (0.33, a1 - 0.92)]
     V = [at(d, a, r) for d in (0.15, 0.27) for r, a in tip]
@@ -446,10 +458,10 @@ def loop():
 def record():
     p = MProp('prop_music_record', outline=0.014)
     F = (90, 0, 0)
-    p.use(0x3a3350, flat=False).lathe(rounded([(0, -0.03), (0.5, -0.03), (0.5, 0.03), (0, 0.03)], 0.02), rot=F, seg=40)
+    p.use(0x3a3350, flat=False).lathe([(0.48, -0.03), (0.5, -0.012), (0.5, 0.012), (0.48, 0.03), (0, 0.03)], rot=F, seg=36)
     for r in (0.46, 0.41):
-        p.use(0x5b5278, flat=False).ring((0, 0, 0.031), r, 0.006, rot=F, seg=40, rseg=5)
-    p.use(CREAM).disc((0, 0, 0.0), 0.36, 0.04, rot=F, bevel=0.01, seg=36)
+        p.use(0x5b5278, flat=False).ring((0, 0, 0.031), r, 0.006, rot=F, seg=36, rseg=3)
+    p.use(CREAM).disc((0, 0, 0.0), 0.36, 0.04, rot=F, bevel=0.01, seg=28)
     p.build()
 
 
@@ -464,8 +476,8 @@ def rack():
     for j in range(3):
         y = 0.42 + H / 2 + (1 - j) * S
         for i in (-0.5, 0.5):
-            p.use(0xc58a4e).disc((i * S, y, 0.09), 0.52, 0.026, rot=(90, 0, 0), bevel=0.008, seg=36)   # a round seat for each record
-            p.use(GOLD, flat=False).lathe(dome_profile(0.06, 0.07, n=4), pos=(i * S, y, 0.11), rot=(90, 0, 0), seg=14)
+            p.use(0xc58a4e).disc((i * S, y, 0.09), 0.52, 0.026, rot=(90, 0, 0), bevel=0.008, seg=32)   # a round seat for each record
+            p.use(GOLD, flat=False).lathe(dome_profile(0.06, 0.07, n=2), pos=(i * S, y, 0.11), rot=(90, 0, 0), seg=10)
     p.build()
 
 

@@ -5,9 +5,9 @@ import * as T from '../three.js';
 import { propModel } from '../engine/prop-models.js';
 import { toonUnique } from '../engine/toon.js';
 import { camera, setCamera, project } from '../engine/stage.js';
+import { STEP_Y } from './music-paths.js';
 
 export const CAM = { pos: new T.Vector3(0, 8, 15.5), look: new T.Vector3(0, 2.36, 0) };
-export const STEP_Y = 2.2;
 export const COL = [0xff9a3c, 0x6f86ff, 0xf2554c, 0x35bfae]; // guitar, piano, drums, xylophone
 const CURTAIN = [0x58b7b0, 0xd9705f, 0x4a5aa8];
 const _p = new T.Vector3();
@@ -45,6 +45,13 @@ export function place(box, { cx, w, h, y = 0, z = null, bottom = 0.965 }) {
     if (b.w > w || b.h > h) hi = s; else lo = s;
   }
   return { pos, s: lo, b: bounds(box, lo, pos) };
+}
+// The room a friend takes up: its solid parts as a box in its own units (no outline, no soft shadow).
+export function solidBox(o) {
+  const all = new T.Box3(), b = new T.Box3(), s = o.scale.x, p = o.position;
+  o.updateWorldMatrix(true, true);
+  o.traverse((m) => { if (m.isMesh && !m.isInstancedMesh && !m.userData.outline && !m.material.transparent && m.material.side !== T.BackSide) all.union(b.setFromObject(m)); });
+  return [all.min.x - p.x, all.max.x - p.x, all.min.y - p.y, all.max.y - p.y, all.min.z - p.z, all.max.z - p.z].map((v) => v / s);
 }
 export function aimCamera() { setCamera(CAM.pos, CAM.look); camera.updateProjectionMatrix(); }
 
@@ -149,4 +156,5 @@ export function makeRecord(song) {
 }
 export const rackSpot = (k, out) => out.set((k % 2 ? 0.5 : -0.5) * 1.12, 0.42 + 1.8 + (1 - Math.floor(k / 2)) * 1.12, 0.17);
 export const RACK_BOX = [-1.28, 1.28, 0, 4.05, -0.4, 0.42];
+export const STAR_BODY = [-0.6, 0.6, -0.8, 0.85, -0.2, 0.2]; // (its points, without the empty corners)
 export const STAR_BOX = [-0.85, 0.85, -0.8, 0.85, -0.2, 0.2];

@@ -1,5 +1,6 @@
 // Music corner: the mixer. Takes the rendered sounds (music-synth.js) and plays them on the audio clock.
-// Her fingers and the loops have separate channels per instrument, so a loop can be hushed without touching what she plays.
+// Her fingers and the loops have separate channels per instrument. A loop is hushed by taking its notes back (drop), never by
+// closing its channel: nothing can be left shut by mistake.
 // It goes to the engine's clean output (audio.js cleanOut), not through the effects compressor, which would pump the
 // whole song every time the drum is hit.
 import { render, TAKES } from './music-synth.js';
@@ -98,12 +99,14 @@ export function envelope(x) { const n = Math.ceil(x.length / 2048), e = new Floa
 // players blend. It is decided once, when the note starts: nothing already sounding is turned down, so nothing pumps.
 // (a voice that has been let go, a damped piano key or a string plucked again, counts for what is left of it: q.off, q.tau)
 const level = (q, t, sr) => q.lv * (q.env[Math.min(q.env.length - 1, Math.floor(((t - q.t0) * sr) / 2048))] || 0) * (t > q.off ? Math.exp(-(t - q.off) / q.tau) : 1);
-export function loudNow(voices, t, sr) { let e = 0; for (const q of voices) { if (t < q.t0 || !q.env) continue; const l = level(q, t, sr); e += l * l; } return Math.sqrt(e); }
+export function loudNow(voices, t, sr) { let e = 0; for (const q of voices) { if (!q.env || !sounding(q, t)) continue; const l = level(q, t, sr); e += l * l; } return Math.sqrt(e); }
 export const blend = (load) => Math.max(0.75, 1 / (1 + 5 * Math.max(0, load - 0.1))); // (never more than 2.5 dB: her own touch must always be heard)
+// Is it sounding at time t? Loop notes wait in the list up to 0.8 s before they begin: those are not in anyone's way yet.
+export const sounding = (q, t) => q.t0 <= t && t < q.t1 && !q.cut && !(t > q.off + 6 * q.tau);
 export function quietest(voices, t, sr) {
   let best = null, low = Infinity;
   for (const q of voices) { if (t - q.t0 < 0.05 || !q.env) continue; const l = level(q, t, sr); if (l < low) { low = l; best = q; } }
-  return best || voices.values().next().value || null; // (all brand new: then the oldest)
+  return best || [...voices].find((q) => q.env) || null; // (all brand new: then the oldest)
 }
 
 export class Band {
@@ -155,22 +158,36 @@ export class Band {
     else s.connect(g);
     g.connect((loop ? this.loop : this.live)[i]);
     s.start(t);
-    const q = { s, g, key, f, t0: t, lv: w.gain * room, env: this.envs.get(w.id) };
+    // t0..t1: when it sounds (loop notes are handed over ahead of time). of: whose loop it belongs to, for drop()
+    const q = { s, g, key, f, t0: t, t1: t + s.buffer.duration / w.rate, of: loop ? i : null, lv: w.gain * room, env: this.envs.get(w.id) };
     this.voices.add(q); this.last.set(key, q);
     s.onended = () => { this.voices.delete(q); if (this.last.get(key) === q) this.last.delete(key); g.disconnect(); };
     if (i === PIANO && hold) this.release(q, t + hold);
     return q;
   }
   // too many at once: the faintest one bows out (in 20 ms, so it makes no click)
-  makeRoom(t) { if (this.voices.size >= MAX_VOICES) { const o = quietest(this.voices, t, this.ctx.sampleRate); if (o) { this.end(o, t, 0.02); this.voices.delete(o); } } }
+  // (it stays in the list until it is over, so a loop note that has not begun can still be taken back)
+  makeRoom(t) {
+    const on = [...this.voices].filter((q) => sounding(q, t));
+    if (on.length >= MAX_VOICES) { const o = quietest(on, t, this.ctx.sampleRate); if (o) { this.end(o, t, 0.02); o.cut = true; } }
+  }
   end(q, t, tau) { if (!(q.off <= t)) { q.off = t; q.tau = tau; } try { q.g.gain.setTargetAtTime(0, t, tau); q.s.stop(t + tau * 9); } catch (e) { /* already over */ } }
   // a piano key comes up: the felt settles on the strings (a quick poke still sings for a moment)
   release(q, t) { this.end(q, t + 0.16, 0.11); if (q.f) { try { q.f.gain.setTargetAtTime(-24, t + 0.14, 0.09); q.f.frequency.setTargetAtTime(400, t + 0.14, 0.09); } catch (e) { /* */ } } } // the felt takes the brightness first
   tick(id, v, when) {
-    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), q = { s, g };
-    this.makeRoom(Math.max(when, c.currentTime)); // (the beat counts as a voice too)
-    s.buffer = this.buffer(id); g.gain.value = v; s.connect(g); g.connect(this.beat); s.start(Math.max(when, c.currentTime));
+    const c = this.ctx, t = Math.max(when, c.currentTime), s = c.createBufferSource(), g = c.createGain();
+    this.makeRoom(t); // (the beat counts as a voice too)
+    s.buffer = this.buffer(id); g.gain.value = v; s.connect(g); g.connect(this.beat); s.start(t);
+    const q = { s, g, t0: t, t1: t + s.buffer.duration, of: -1 };
     this.voices.add(q); s.onended = () => { this.voices.delete(q); g.disconnect(); };
+  }
+  // Take back what was handed out for instrument i's loop (-1: the soft beat) from time `from` on. quiet: what is already
+  // ringing fades as well, like a hand laid on the strings.
+  drop(i, from, quiet = false) {
+    for (const q of this.voices) {
+      if (q.of !== i) continue;
+      if (q.t0 > from) { try { q.s.stop(0); } catch (e) { /* already over */ } this.voices.delete(q); if (this.last.get(q.key) === q) this.last.delete(q.key); } else if (quiet) this.end(q, this.ctx.currentTime, 0.05);
+    }
   }
   fade(node, v, tau = 0.03) { const g = node.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(v, t, tau); }
   // Everything stops, at once (10 ms, so there is no click). open(): sound may flow again.
