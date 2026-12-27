@@ -6,7 +6,7 @@
 import * as T from '../three.js';
 import { glow } from '../engine/scenery.js';
 
-const REST = 0.62, FULL = 1.05, LIGHTS = 26, GULP = 0.3, LEAST = 0.1;      // (GULP: the little breath a quick tap gives; LEAST: what every press is worth, however hurried; a long hold is worth more)
+const REST = 0.8, FULL = 1.12, LIGHTS = 26, GULP = 0.3, LEAST = 0.1;      // (GULP: the little breath a quick tap gives; LEAST: what every press is worth, however hurried; a long hold is worth more)
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const HOME = new T.Vector3(1.95, 1.62, 1.5);
 
@@ -27,11 +27,11 @@ void main() {
   vec3 N = normalize(vN), V = normalize(-vP);
   float nv = clamp(dot(N, V), 0.0, 1.0), f = pow(1.0 - nv, 2.0);
   float a = atan(N.y, N.x) + nv * 2.2 + uT * 0.35;
-  vec3 pink = vec3(1.0, 0.62, 0.76), peach = vec3(1.0, 0.83, 0.62), mint = vec3(0.62, 0.93, 0.9), lilac = vec3(0.78, 0.72, 1.0);
+  vec3 pink = vec3(1.0, 0.52, 0.72), peach = vec3(1.0, 0.77, 0.52), mint = vec3(0.50, 0.90, 0.92), lilac = vec3(0.72, 0.62, 1.0);
   vec3 c = mix(mix(pink, peach, 0.5 + 0.5 * sin(a)), mix(mint, lilac, 0.5 + 0.5 * cos(a * 0.7 + 1.0)), 0.5 + 0.5 * sin(a * 1.6 + 2.0));
-  float al = 0.34 + 0.08 * uAir + 0.55 * f;
+  c = mix(c, vec3(1.0, 0.98, 0.99), 0.22 * nv); float al = 0.72 - 0.16 * uAir + 0.28 * f;
   float edge = smoothstep(0.90, 0.985, 1.0 - nv);
-  c = mix(c, vec3(0.80, 0.36, 0.55), edge * 0.55); al = max(al, edge * 0.85);
+  c = mix(c, vec3(0.80, 0.36, 0.55), edge * 0.7); al = max(al, edge * 0.95);
   float s1 = smoothstep(0.955, 0.975, dot(N, normalize(vec3(-0.42, 0.58, 0.70))));
   float s2 = smoothstep(0.988, 0.994, dot(N, normalize(vec3(-0.60, 0.28, 0.75))));
   float s3 = smoothstep(0.86, 0.97, dot(N, normalize(vec3(0.55, -0.62, 0.56)))) * 0.35;
@@ -47,11 +47,11 @@ export function makeBubble() {
   const mat = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uAir: { value: 0 }, uGlow: { value: 0 }, uWob: { value: 0.02 }, uDent: { value: new T.Vector3(0, 0, 1) }, uDentK: { value: 0 } } });
   const ball = new T.Mesh(new T.SphereGeometry(1, 48, 34), mat); ball.renderOrder = 60; ball.frustumCulled = false; g.add(ball);
   // the ring of little lights that shows how big a full breath is: they come on one after the other as it fills
-  const ring = new T.InstancedMesh(new T.SphereGeometry(0.055, 10, 8), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }), LIGHTS);
+  const ring = new T.InstancedMesh(new T.SphereGeometry(0.07, 10, 8), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }), LIGHTS);
   ring.renderOrder = 59; ring.frustumCulled = false; ring.position.copy(HOME);
   const halo = glow(0xffe2a0, 3.7, 0); halo.material.depthTest = false;      // (or the ground would cut it off in a line)
   halo.renderOrder = 58; halo.position.z = -0.4; g.add(halo);
-  const M = new T.Matrix4(), OFF = new T.Color(0xffd9e4), ON = new T.Color(0xffb52e), C = new T.Color();
+  const M = new T.Matrix4(), OFF = new T.Color(0xffc4d8), ON = new T.Color(0xffb52e), C = new T.Color();
   const R = FULL + 0.12;
   const pos = new T.Vector3(), aim = new T.Vector3(), off = new T.Vector3(), dent = new T.Vector3(0, 0, 1), v = new T.Vector3();
   let held = false, own = false, here = 0, want = 0, sq = 0, sqv = 0, dentK = 0, gulp = 0, rate = 0, tDown = 0, full = 0, sway = 0, leave = null, floor = 0;
@@ -76,7 +76,7 @@ export function makeBubble() {
         aim.copy(p).add(off);
         // she may take it for a little walk; near the edges it grows heavy instead of leaving the screen or his face
         const lim = (q, lo, hi) => (q < lo ? lo - 0.35 * (1 - Math.exp((q - lo) / 0.6)) : q > hi ? hi + 0.35 * (1 - Math.exp((hi - q) / 0.6)) : q);
-        aim.x = lim(aim.x, 1.3, 2.35); aim.y = lim(aim.y, 1.25, 2.1); aim.z = HOME.z;
+        aim.x = lim(aim.x, 1.45, 2.2); aim.y = lim(aim.y, 1.25, 2.1); aim.z = HOME.z;
         g.position.copy(aim);
       }
       dent.copy(p).sub(g.position); dent.z = Math.max(0.35, b.radius * 0.9); dent.normalize();

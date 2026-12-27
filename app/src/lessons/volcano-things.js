@@ -28,29 +28,59 @@ export function makePuffs(n = 44) {
       m.setColorAt(i, C.set(color)); m.instanceColor.needsUpdate = true;
     },
     update(dt) {
+      let any = false;
       for (let i = 0; i < n; i++) {
         const q = list[i]; if (!q.on) continue;
-        q.t += dt; const k = q.t / q.life;
+        any = true; q.t += dt; const k = q.t / q.life;
         if (k >= 1) { q.on = false; m.setMatrixAt(i, HIDE); continue; }
         q.v.multiplyScalar(Math.max(0, 1 - dt * 1.3)); q.v.y += dt * 0.35; q.p.addScaledVector(q.v, dt);
         const s = q.r * smooth(0, q.open, k) * (1 - smooth(Math.max(0.55, q.open), 1, k));
         m.setMatrixAt(i, M.compose(q.p, Q.identity(), S.set(s, s * q.sq, s)));
       }
+      m.visible = any;
       m.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// ---------- his breath: soft see-through air, never a solid ball, blown toward her bubble ----------
+export function makeBreath(n = 30) {
+  const geo = new T.InstancedBufferGeometry(), quad = new T.PlaneGeometry(2, 2); geo.index = quad.index; geo.setAttribute('position', quad.attributes.position); geo.instanceCount = n;
+  const at = new T.InstancedBufferAttribute(new Float32Array(n * 4), 4), look = new T.InstancedBufferAttribute(new Float32Array(n * 2), 2); geo.setAttribute('at', at); geo.setAttribute('look', look);
+  const mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uCol: { value: new T.Color(1, 1, 1) } },
+    vertexShader: 'attribute vec4 at; attribute vec2 look; varying vec2 vQ; varying float vA; void main() { float c = cos(look.y), s = sin(look.y); vec2 q = mat2(c, s, -s, c) * (position.xy * vec2(1.0, 0.78)); vQ = position.xy; vA = look.x; vec4 mv = modelViewMatrix * vec4(at.xyz, 1.0); mv.xy += q * at.w; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 uCol; varying vec2 vQ; varying float vA; void main() { float r = length(vQ); float a = smoothstep(1.0, 0.1, r); gl_FragColor = vec4(uCol, a * a * vA); }' });
+  const m = new T.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = 57; m.visible = false;
+  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), v: new T.Vector3(), t: 0, life: 1, r: 0.3, a: 0 })); let next = 0;
+  return {
+    g: m, color: mat.uniforms.uCol.value,
+    add(from, vx, vy, vz, r, life) { const q = list[next = (next + 1) % n]; q.on = true; q.p.copy(from); q.v.set(vx, vy, vz); q.r = r; q.life = life; q.t = 0; q.a = rnd(-0.6, 0.6); },
+    update(dt) {
+      let any = false;
+      for (let i = 0; i < n; i++) {
+        const q = list[i]; let s = 0, a = 0;
+        if (q.on) { q.t += dt; const k = q.t / q.life; if (k >= 1) q.on = false; else { any = true; q.v.multiplyScalar(Math.max(0, 1 - dt * 1.1)); q.p.addScaledVector(q.v, dt); s = q.r * (0.22 + 0.78 * Math.sqrt(k)); a = 0.62 * smooth(0, 0.12, k) * (1 - smooth(0.35, 1, k)); } }
+        at.setXYZW(i, q.p.x, q.p.y, q.p.z, s); look.setXY(i, a, q.a + q.t * 0.4);
+      }
+      m.visible = any; at.needsUpdate = look.needsUpdate = true;
     },
   };
 }
 
 // ---------- smoke hearts: they float up out of his crater and she can pop them ----------
 export const HEART = [0xffc2d1, 0xffd3bd, 0xf7c5ec, 0xffb3c0, 0xffe0c9];
+const PLACES = [[-1.2, 3.78], [0.42, 2.85], [2.4, 2.72], [-2.7, 2.78], [1.45, 2.12], [3.25, 1.95], [-3.5, 2.12]];
 export function makeHearts(n = 9) {
   const g = scInstances('prop_volcano_heart', 'prop_volcano_heart', Array.from({ length: n }, (_, i) => ({ s: 0, col: HEART[i % HEART.length] })), { ink: 0.02 });
-  g.traverse((o) => { o.frustumCulled = false; o.renderOrder = 41; });
-  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), t: 0, s: 0.4, x0: 0, ph: 0, pop: -1, top: 4, life: 10 })), it = { x: 0, y: 0, z: 0, s: 1, rz: 0, ry: 0 };
+  // (drawn after the dusk, in their own paint, so they stay bright at night)
+  g.traverse((o) => { o.frustumCulled = false; o.renderOrder = o.userData.outline ? 57 : 58; if (o.isMesh) { const was = o.material, m = o.material = was.clone(); m.onBeforeCompile = was.onBeforeCompile; m.customProgramCacheKey = was.customProgramCacheKey; m.userData = {}; m.transparent = true; } });
+  const list = Array.from({ length: n }, () => ({ on: false, p: new T.Vector3(), t: 0, s: 0.4, x0: 0, ph: 0, pop: -1, top: 4, life: 10, slot: -1, from: new T.Vector3() })), it = { x: 0, y: 0, z: 0, s: 1, rz: 0, ry: 0 };
   let next = 0;
   const h = {
     g, list,
-    add(from, s = 0.42, { top = 4.3, dx = 0, life = 10 } = {}) { const q = list[next = (next + 1) % n]; q.on = true; q.p.copy(from); q.x0 = from.x + dx; q.t = 0; q.s = s; q.ph = rnd(0, 6); q.pop = -1; q.top = top; q.life = life; return q; },
+    add(from, s = 0.42, { top = 4.3, dx = 0, life = 10, slot = -1 } = {}) { const q = list[next = (next + 1) % n]; q.slot = slot; q.from.copy(from); q.on = true; q.p.copy(from); q.x0 = from.x + dx; q.t = 0; q.s = s; q.ph = rnd(0, 6); q.pop = -1; q.top = top; q.life = life; return q; },
+    // at the end each heart has a place of its own in the sky, apart from the others and from the stars
+    free() { const f = []; for (let i = 0; i < PLACES.length; i++) if (!list.some((q) => q.on && q.slot === i)) f.push(i); return f.length ? f[Math.floor(rnd(0, f.length))] : -1; },
     thin() { for (const q of list) if (q.on) q.life = Math.min(q.life, q.t + 0.6); },      // (they fade, to clear the sky)
     count() { let c = 0; for (const q of list) if (q.on && q.pop < 0) c++; return c; },
     update(dt) {
@@ -59,7 +89,12 @@ export function makeHearts(n = 9) {
         if (q.on) {
           q.t += dt;
           if (q.pop >= 0) { q.pop += dt / 0.16; s = q.s * (1 + 0.35 * q.pop); if (q.pop >= 1) { q.on = false; s = 0; } }
-          else {
+          else if (q.slot >= 0) {
+            // (out of the crater, up, and over to its place)
+            const k = smooth(0, 2.6, q.t), [px, py] = PLACES[q.slot], up = Math.max(q.from.y, py) + 0.35, u = 1 - k;
+            q.p.set(u * u * q.from.x + 2 * u * k * (q.from.x * 0.6 + px * 0.4) + k * k * px + Math.sin(q.t * 1.1 + q.ph) * 0.07 * k, u * u * q.from.y + 2 * u * k * up + k * k * py + Math.sin(q.t * 0.9 + q.ph) * 0.06 * k, q.from.z);
+            s = q.s * smooth(0, 0.7, q.t) * (1 - smooth(q.life - 0.6, q.life + 0.4, q.t)); if (q.t > q.life + 0.4) q.on = false;
+          } else {
             // (rises, then hangs swaying where she can reach it before it thins away)
             q.p.y += dt * 0.75 * (1 - smooth(q.top - 0.8, q.top, q.p.y)) + dt * 0.03; q.p.x += (q.x0 + Math.sin(q.t * 1.1 + q.ph) * 0.24 - q.p.x) * Math.min(1, dt * 1.6);
             s = q.s * smooth(0, 0.7, q.t) * (1 - smooth(q.life - 0.6, q.life + 0.4, q.t)); if (q.t > q.life + 0.4) q.on = false;
@@ -68,16 +103,17 @@ export function makeHearts(n = 9) {
         it.x = q.p.x; it.z = q.p.z; it.s = s; it.y = q.p.y - 0.6 * s; it.rz = Math.sin(q.t * 1.4 + q.ph) * 0.16; it.ry = Math.sin(q.t * 0.9 + q.ph) * 0.35;
         g.userData.place(i, it);
       }
-      g.userData.commit();
+      g.userData.commit(); g.visible = list.some((q) => q.on);
     },
   };
   return h;
 }
 
 // ---------- the flowers her breaths grow round him; they stay ----------
-// (whole inside the picture from 4:3 to wide; in Levels 2 and 3 his cup and his friend have the left side)
+// (whole inside the picture from 4:3 to wide. In Levels 2 and 3 the right side is for the things she gives him, so the
+// flowers keep to his left and far behind, and his friend and his cup have the front)
 const RING = [[-0.15, 2.85], [-2.0, 2.95], [1.05, -1.0], [-1.08, 3.0], [2.0, -1.25], [-3.9, -1.1], [2.95, -1.05], [0.8, 2.25], [1.67, -2.2], [-2.85, 2.6], [4.05, -1.3], [2.73, -2.2], [-4.45, -1.9], [3.8, -2.2], [-3.65, 0.75]];
-const SHARED = [[-0.15, 2.85], [-1.08, 3.0], [4.05, -1.3], [1.05, -1.0], [2.95, -1.05], [2.0, -1.25], [3.8, -2.2], [1.67, -2.2], [2.73, -2.2]];
+const SHARED = [[-0.95, 3.02], [-4.0, -0.7], [-1.55, 3.1], [-4.65, -1.5], [-0.35, 3.0], [-4.05, -2.2], [-5.2, -2.6], [-4.7, -3.2]];
 const PETAL = [0xff9fb8, 0xffd66b, 0xffffff, 0xc9a5f2, 0xffb48a, 0x9fd8f5];
 export function makeBlooms(all = true) {
   const SPOTS = all ? RING : SHARED, n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
@@ -107,7 +143,7 @@ export function makeBlooms(all = true) {
 // ---------- rain under her cloud ----------
 export function makeRain(n = 46) {
   const geo = new T.SphereGeometry(0.055, 8, 6); geo.scale(0.72, 1.7, 0.72);
-  const m = new T.InstancedMesh(geo, new T.MeshBasicMaterial({ color: 0x8fd0f5 }), n); m.frustumCulled = false;
+  const m = new T.InstancedMesh(geo, new T.MeshBasicMaterial({ color: 0x6fbdf2 }), n); m.frustumCulled = false; m.visible = false;
   const list = Array.from({ length: n }, () => ({ on: false, x: 0, y: 0, z: 0, v: 0, end: 0 })); let acc = 0, next = 0;
   for (let i = 0; i < n; i++) m.setMatrixAt(i, HIDE);
   return {
@@ -115,15 +151,47 @@ export function makeRain(n = 46) {
     // on: raining from `from`, w wide; stop(x) says how low a drop falls there
     update(dt, on, from, w, stop, land) {
       if (on) for (acc += dt * 34; acc >= 1; acc--) { const q = list[next = (next + 1) % n]; q.on = true; q.x = from.x + rnd(-w, w); q.y = from.y; q.z = from.z + rnd(-0.25, 0.25); q.v = 2.4; q.end = stop(q.x); }
+      m.visible = on;
       for (let i = 0; i < n; i++) {
         const q = list[i]; if (!q.on) continue;
-        q.v += dt * 7; q.y -= q.v * dt;
+        m.visible = true; q.v += dt * 7; q.y -= q.v * dt;
         if (q.y <= q.end) { q.on = false; m.setMatrixAt(i, HIDE); land(q); continue; }
         m.setMatrixAt(i, M.makeTranslation(q.x, q.y, q.z));
       }
       m.instanceMatrix.needsUpdate = true;
     },
   };
+}
+
+// ---------- a drizzle that always falls from her rain cloud, so it can only be a rain cloud ----------
+function makeDrizzle(w, n = 11) {
+  const geo = new T.SphereGeometry(0.06, 8, 6); geo.scale(0.75, 1.6, 0.75);
+  const m = new T.InstancedMesh(geo, new T.MeshBasicMaterial({ color: 0x4fa9ee }), n); m.frustumCulled = false;
+  const X = Array.from({ length: n }, (_, i) => ({ x: (((i * 0.618) % 1) - 0.5) * w, z: ((i * 0.37) % 1 - 0.5) * 0.3, t: (i * 0.77) % 1 })); let k = 0;
+  return { g: m, update(dt, on) {
+    k += ((on ? 1 : 0) - k) * Math.min(1, dt * 7); m.visible = k > 0.02;
+    for (let i = 0; i < n; i++) { const q = X[i]; q.t = (q.t + dt * 1.15) % 1; const s = k * smooth(0, 0.18, q.t) * (1 - smooth(0.75, 1, q.t)); m.setMatrixAt(i, M.compose(P.set(q.x, -0.26 - 0.85 * q.t * (0.6 + 0.4 * q.t), q.z), Q.identity(), S.setScalar(s))); }
+    m.instanceMatrix.needsUpdate = true;
+  } };
+}
+
+// ---------- sweat: beads that well up on his brow, run down his skin and drip off ----------
+export function makeSweat(guy) {
+  const geo = new T.SphereGeometry(0.085, 12, 9), a = geo.attributes.position; for (let i = 0; i < a.count; i++) { const y = a.getY(i) / 0.085; if (y > 0) { const q = 1 - 0.55 * y * y; a.setXYZ(i, a.getX(i) * q, a.getY(i) * 1.7, a.getZ(i) * q); } } geo.computeVertexNormals();
+  // (down the temples and the cheeks, round his eyes)
+  const LINES = [[[-0.5, 2.12], [-0.72, 1.7], [-0.92, 1.3], [-1.0, 1.12]], [[0.52, 2.1], [0.74, 1.7], [0.94, 1.3], [1.02, 1.12]], [[0.06, 2.12], [0.05, 1.96], [0.05, 1.82]], [[-0.36, 2.2], [-0.62, 1.86], [-0.74, 1.5], [-0.78, 1.2]], [[0.4, 2.18], [0.66, 1.84], [0.76, 1.5], [0.8, 1.2]]];
+  const paths = LINES.map((l) => guy.trail(l)), n = LINES.length, m = new T.InstancedMesh(geo, toonUnique(0x8fd8ff, { emissive: 0x3f9ee0, emissiveIntensity: 0.25 }), n), ink = new T.InstancedMesh(geo, inkOutline(0.012), n);
+  ink.instanceMatrix = m.instanceMatrix; ink.userData.outline = true; m.add(ink); m.frustumCulled = ink.frustumCulled = false; m.visible = false;
+  const T0 = LINES.map((_, i) => (i * 0.43) % 1), A = new T.Vector3(), B = new T.Vector3(); let k = 0;
+  return { g: m, k: 0, update(dt, on) {
+    k += ((on ? 1 : 0) - k) * Math.min(1, dt * 4); m.visible = k > 0.03; if (!m.visible) return;
+    for (let i = 0; i < n; i++) {
+      T0[i] += dt / (1.9 + 0.25 * i); if (T0[i] >= 1) T0[i] -= 1; const t = T0[i], L = paths[i], g = smooth(0.32, 1, t) * 0.999 * (L.length - 1), j = Math.min(L.length - 2, g | 0);
+      guy.spot(L[j], A); guy.spot(L[j + 1], B); A.lerp(B, g - j); A.z += 0.05;
+      m.setMatrixAt(i, M.compose(A, Q.identity(), S.setScalar(k * smooth(0, 0.3, t) * (1 - smooth(0.88, 1, t)))));
+    }
+    m.instanceMatrix.needsUpdate = true;
+  } };
 }
 
 // ---------- the things she can give him: a holder whose origin is the middle of the thing ----------
@@ -137,7 +205,7 @@ const MAKE = {
   blanket: () => still('prop_volcano_roll'),
   ball: () => (hasCreature('prop_word_ball') ? makeCreature('prop_word_ball') : new T.Group()),
 };
-let rainy = null; const RAINY = () => rainy || (rainy = Object.assign(toonUnique(0xb4d6ff, { vertexColors: true }), { userData: { shared: true } }));
+let rainy = null; const RAINY = () => rainy || (rainy = Object.assign(toonUnique(0x9cc6ff, { vertexColors: true, emissive: 0x3f74c8, emissiveIntensity: 0.16 }), { userData: { shared: true } }));
 const WIDE = { rain: 1.45, smog: 1.5, sun: 1.3, drink: 0.8, friend: 1.0, blanket: 1.2, ball: 0.95 };
 export function makeThing(kind, k = 1) {
   const g = new T.Group(), m = MAKE[kind](); g.add(m); m.updateMatrixWorld(true);
@@ -148,7 +216,8 @@ export function makeThing(kind, k = 1) {
   if (kind === 'drink' || kind === 'blanket') m.traverse((o) => { if (o.isMesh && !o.userData.outline) o.castShadow = true; });      // (they stand on the ground)
   g.userData.thing = kind; g.userData.model = m;
   const lift = size.y * s / 2, floats = kind === 'rain' || kind === 'sun';
-  return { kind, g, m, s, lift, half: size.x * s / 2, floats, home: new T.Vector3(), scale: 1, bob: rnd(0, 6), busy: false, gone: false, offset: new T.Vector3(-mid.x * s, -mid.y * s, -mid.z * s) };
+  let drizzle = null; if (kind === 'rain') { drizzle = makeDrizzle(size.x * s * 0.62); g.add(drizzle.g); }
+  return { kind, g, m, s, drizzle, lift, half: size.x * s / 2, floats, home: new T.Vector3(), scale: 1, bob: rnd(0, 6), busy: false, gone: false, offset: new T.Vector3(-mid.x * s, -mid.y * s, -mid.z * s) };
 }
 
 // ---------- the leaf blanket: it unrolls up over him, following her finger ----------
@@ -191,16 +260,16 @@ export function makeBlanket(guy) {
   const B = guy.g.userData.bones.body; guy.toRest();
   mesh.matrix.copy(B.matrixWorld).invert().multiply(guy.g.matrixWorld); mesh.matrixAutoUpdate = false; B.add(mesh);
   const b = {
-    mesh, p: 0, off: 0, grow: 1, top: Y1,
+    mesh, p: 0, wide: 1, rho: 0.18,      // wide: how much of it has rolled out to either side
     edge(out, p = b.p) { return out.set(0, Y0 + (Y1 - Y0) * p, reach(0, Y0 + (Y1 - Y0) * p) + 0.1).applyMatrix4(guy.g.matrixWorld); },
     set(p) {
-      b.p = p; const yt = Y0 + 0.03 + (Y1 - Y0 - 0.03) * p, rho = (0.06 + 0.12 * Math.sqrt(1 - p)) * b.grow;
+      b.p = p; const yt = Y0 + 0.03 + (Y1 - Y0 - 0.03) * p, rho = 0.06 + 0.12 * Math.sqrt(1 - p);
       for (let j = 0; j <= rows; j++) for (let i = 0; i <= NU; i++) {
-        const u = i / NU * 2 - 1, a = u * WIDTH, k = (j * (NU + 1) + i), end = 1 - Math.pow(Math.abs(u), 10) * 0.5; let y, r, v;
+        const u = i / NU * 2 - 1, a = u * WIDTH * b.wide, k = (j * (NU + 1) + i), end = 1 - Math.pow(Math.abs(u), 10) * 0.5; let y, r, v;
         const top = yt + 0.25 * smooth(0.45, 1.15, Math.abs(a)) * p;     // (tucked up over his shoulders)
         if (j <= NV) { y = Y0 + (top - Y0) * (j / NV); r = reach(a, y) + 0.09; v = ((y - Y0) / (Y1 - Y0)); }
         else { const f = Math.PI * (1 - 2.05 * (j - NV) / (NR + 1)), R = rho * end; y = top + Math.sin(f) * R; r = reach(a, top) + 0.09 + R + Math.cos(f) * R; v = (top - Y0) / (Y1 - Y0) + (j - NV) * 0.02; }
-        pos[k * 3] = Math.sin(a) * r; pos[k * 3 + 1] = y; pos[k * 3 + 2] = Math.cos(a) * r; uv[k * 2] = i / NU; uv[k * 2 + 1] = v;
+        pos[k * 3] = Math.sin(a) * r; pos[k * 3 + 1] = y; pos[k * 3 + 2] = Math.cos(a) * r; uv[k * 2] = 0.5 + u * b.wide * 0.5; uv[k * 2 + 1] = v;
       }
       geo.attributes.position.needsUpdate = geo.attributes.uv.needsUpdate = true; geo.computeVertexNormals();
     },
