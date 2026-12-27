@@ -9,16 +9,18 @@
 import * as T from '../three.js';
 import { propModel } from '../engine/prop-models.js';
 import { makeFace, setFace, blink } from '../engine/faces.js';
-import { SNOW } from './snowman-snow.js';
+import { SNOW, GLOW } from './snowman-snow.js';
 
 const SIZES = [1.0, 0.77, 0.6];                         // big, middle, small for k = 1
 const SIT = 0.93;                                        // how much of its radius the big ball stands above the snow
 export const KEYS = ['eyeL', 'eyeR', 'nose', 'armL', 'armR', 'scarf', 'hat'];
+const ARM = 0.35;                                        // his arms are held up this much, so neighbours' twigs stay apart
 const EYE = 1.28;                                        // his eyes are a little bigger than plain coal: cuter, easier to see
 
 export function makeBall(level = 0) {
   const b = propModel('prop_snowman_ball', { tint: SNOW[level] });
   b.userData.snowball = true;
+  if (GLOW[level]) b.traverse((o) => { if (o.isMesh && o.material.isMeshToonMaterial) o.material.emissive.setHex(GLOW[level]); });      // (the material is this tint's own)
   return b;
 }
 export function makePart(kind, { look = 1, tint } = {}) {
@@ -75,9 +77,9 @@ export class Snowman {
     if (key === 'nose') return { on: this.neck, p: [0, h - 0.045 * R, R * 0.965], r: [0, 0, 0], s };
     if (key === 'armL' || key === 'armR') {
       const d = key === 'armL' ? -1 : 1, a = 0.16;
-      return { on: this.waist, p: [d * Math.cos(a) * Rm * 0.985, this.mids[1][1] + Math.sin(a) * Rm, 0.12 * Rm], r: [0, d * -0.16, 0], s };
+      return { on: this.waist, p: [d * Math.cos(a) * Rm * 0.985, this.mids[1][1] + Math.sin(a) * Rm, 0.12 * Rm], r: [0, d * -0.16, d * ARM], s };
     }
-    if (key === 'scarf') return { on: this.waist, p: [0, this.neck.position.y, 0], r: [0, 0, 0], s };
+    if (key === 'scarf') return { on: this.waist, p: [0, this.neck.position.y - 0.075 * s, 0.01 * s], r: [0.07, 0, 0], s };
     return { on: this.neck, p: [0, h + 0.3 * s, 0], r: [-0.05, 0, 0.05], s };
   }
   spot(key, out = new T.Vector3()) { const q = this.place(key); q.on.updateWorldMatrix(true, false); return out.set(...q.p).applyMatrix4(q.on.matrixWorld); }
@@ -159,12 +161,12 @@ export class Snowman {
     for (let i = 0; i < 2; i++) {
       const a = this.parts[i ? 'armR' : 'armL'];
       if (!a) continue;
-      let r = Math.sin(t * 1.25 + this.ph + i) * 0.03 * live;
+      let r = ARM + Math.sin(t * 1.25 + this.ph + i) * 0.03 * live;
       if (this.wave[i] !== null) {
         this.wave[i] += dt;
         const p = this.wave[i] / 1.25;
         if (p >= 1) this.wave[i] = null;
-        else if (p > 0) { const e = Math.min(1, p / 0.2) * Math.min(1, (1 - p) / 0.25), k = e * e * (3 - 2 * e); r += k * (0.42 + Math.sin(p * Math.PI * 5.2) * 0.24); }
+        else if (p > 0) { const e = Math.min(1, p / 0.2) * Math.min(1, (1 - p) / 0.25), k = e * e * (3 - 2 * e); r += k * (0.36 + Math.sin(p * Math.PI * 5.2) * 0.28); }
       }
       a.rotation.z = (i ? 1 : -1) * r;
     }

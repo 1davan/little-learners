@@ -8,7 +8,8 @@ import * as T from '../three.js';
 import { propModel } from '../engine/prop-models.js';
 import { toonUnique } from '../engine/toon.js';
 
-export const SNOW = [0xffffff, 0xfff0ee, 0xd3ddfb];
+export const SNOW = [0xe6edff, 0xe0e8ff, 0xd3ddfb];
+export const GLOW = [0, 0x20205c, 0];                   // sunset light is so yellow that snow needs a little sky blue of its own
 const LIP = [0xffffff, 0xfff6f2, 0xc6d2f8], DEEP = [0x8fa4de, 0xa983cf, 0x4d62b0];
 
 // ---------------------------------------------------------------- tracks
@@ -90,7 +91,7 @@ void main() {
 const N = 72;
 export function makePuffs(level = 0) {
   const g = new T.IcosahedronGeometry(1, 1);
-  const m = new T.InstancedMesh(g, toonUnique(SNOW[level]), N);
+  const m = new T.InstancedMesh(g, toonUnique(SNOW[level], { emissive: GLOW[level] }), N);
   m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false; m.userData.noPoke = true;
   const P = Array.from({ length: N }, () => ({ x: 0, y: -9, z: 0, vx: 0, vy: 0, vz: 0, r: 0, t: 9, life: 1 }));
   const M = new T.Matrix4();
