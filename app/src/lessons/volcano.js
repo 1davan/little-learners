@@ -22,7 +22,7 @@ const HIM = -1.35;                                  // he sits a little left, so
 const CAM = { pos: new T.Vector3(0, 2.9, 8.8), look: new T.Vector3(0, 1.75, 0) }, BACK = 0.75;      // (BACK: how much further off on a nearly square screen)
 const CARRY = 1.95;                                 // things in her hand move on this plane, just in front of his tummy
 const SIDE = -0.78, SNUG = 2.26, PATH = 2.18, ROOM = 2.6, FRIEND = 0.82;      // his friend: which side (angle from the front), how close he sits, how close he walks past, how far off while the blanket goes round, his size there
-const CUP = [-0.93, 2.84], CUPK = 0.72;              // where the empty cup stays (x from him, z), and how big: outside the way his friend walks
+const CUP = [-0.4, 2.9], CUPK = 0.72;              // where the empty cup stays (x from him, z), and how big: outside the way his friend walks
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -60,7 +60,7 @@ export default class VolcanoLesson extends Lesson {
     const far = this.meadow.children.find((o) => Math.abs(o.position.z + 28.5) < 0.01 && Math.abs(o.position.x - 8.6) < 0.01);
     if (far) far.visible = false;
     // (Pip watches from behind on the right: clear of the bubble's lights, whole on a narrow screen and on a wide one)
-    const pz = tall ? -6 : -4, halfW = (CAM.pos.z + this.back - pz) * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect; this.pip.position.set(Math.min(6.9, halfW - (tall ? 0.9 : 1.15)), 0, pz); if (tall) this.pip.scale.multiplyScalar(0.85); this.pip.rotation.y = -0.4; this.pip.scale.multiplyScalar(0.85);
+    const pz = tall ? -6 : -4, halfW = (CAM.pos.z + this.back - pz) * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect; this.pip.position.set(Math.min(6.9, halfW - (tall ? 0.78 : 1.15)), 0, pz); if (tall) this.pip.scale.multiplyScalar(0.76); this.pip.rotation.y = -0.4; this.pip.scale.multiplyScalar(0.85);
     this.guy = makeVolcanoGuy(); this.guy.g.position.set(HIM, 0, 0);
     this.bubble = makeBubble(); this.puffs = makePuffs(); this.air = makeBreath(); this.sweat = makeSweat(this.guy); this.hearts = makeHearts(); this.blooms = makeBlooms(this.level === 0); this.rain = makeRain(); this.dusk = makeDusk();
     this.root.add(this.guy.g, this.bubble.g, this.bubble.ring, this.puffs.g, this.air.g, this.sweat.g, this.hearts.g, this.blooms.g, this.rain.g, this.dusk.m);
@@ -242,7 +242,7 @@ export default class VolcanoLesson extends Lesson {
     this.allCalm();
   }
   flowers(n, k) { for (let i = 0; i < n; i++) this.s.wait(i * 0.16).then(() => { const j = this.blooms.grow(k); vsfx.bloom(j < 0 ? 0 : j); }); }
-  heart(s, dx = rnd(-1.3, 1.5)) { return this.hearts.add(this.crater(), s, { dx: this.thought ? Math.min(dx, 0.5) : dx, top: rnd(3.3, 3.85), life: this.phase === 'sleep' ? 14 : 4.5, slot: this.phase === 'sleep' ? this.hearts.free() : -1 }); }
+  heart(s, dx = rnd(-1.3, 1.5)) { return this.hearts.add(this.crater(), s, { dx: this.thought ? Math.min(dx, 0.5) : dx, top: rnd(3.3, 3.85), life: this.phase === 'sleep' ? 14 : 4.5, slot: this.phase === 'sleep' || this.stars ? this.hearts.free() : -1 }); }
   // smoke and hearts leave from behind his curl, never through it
   crater() { const p = this.guy.at('crater', this.tmp); p.x += 0.1; p.z -= 0.34; return p; }
   grumpPuff(n) { for (let i = 0; i < n; i++) this.puffs.add(this.crater(), rnd(-0.6, 0.6), rnd(0.8, 1.5), rnd(-0.1, 0.3), rnd(0.14, 0.26), rnd(0.8, 1.3), 0xb6a3ad); }
@@ -350,7 +350,7 @@ export default class VolcanoLesson extends Lesson {
   beside(th, p) {
     if (th.kind === 'rain') { p.y = Math.max(p.y, 3.3); return p; }
     if (th.kind !== 'sun') return p;
-    const cx = HIM, cy = 1.55, rx = 0.86 + th.half, ry = 0.95 + th.lift; let dx = (p.x - cx) / rx, dy = (p.y - cy) / ry, d = Math.hypot(dx, dy); if (d >= 1) return p;
+    const cx = HIM, cy = 1.55, rx = 1.08 + th.half, ry = 0.95 + th.lift; let dx = (p.x - cx) / rx, dy = (p.y - cy) / ry, d = Math.hypot(dx, dy); if (d >= 1) return p;
     const side = dx < -0.12 ? -1 : 1; let a = Math.atan2(dy, Math.abs(dx) + 0.25); a = clamp(a, -0.1, 1.25); p.x = cx + side * Math.cos(a) * rx; p.y = cy + Math.sin(a) * ry; return p;
   }
   reaches(th) {
@@ -396,7 +396,7 @@ export default class VolcanoLesson extends Lesson {
         j.done = g.cooled() / 0.86;
       } else if (th.kind === 'sun') {
         const c = project(p), h = project(this.tmp.set(HIM, 1.4, 1)), near = clamp(1.6 - Math.hypot(c.x - h.x, c.y - h.y) / screenRadius(this.tmp, 1.9), 0, 1);
-        if (on && near > 0) { sun = near; g.wipe(c.x, c.y, c.x + 1, c.y, screenRadius(p, 1.5), dt * 1.8 * near); g.coolAll(dt * 0.3 * near); }
+        if (on && near > 0) { sun = near; g.wipe(c.x, c.y, c.x + 1, c.y, screenRadius(p, 1.5), dt * 2.6 * near); g.coolAll(dt * 0.5 * near); }
         j.done = g.cooled() / 0.9; g.shiver = (1 - clamp(j.done)) * (on ? 0.5 : 1);
       } else if (th.kind === 'drink') {
         const near = p.distanceTo(this.sipSpot(th, this.tmp2)) < 0.16;       // (the straw is at his mouth)
@@ -404,7 +404,7 @@ export default class VolcanoLesson extends Lesson {
         if (sip) this.sips(dt * 0.36);
         const d = th.g.userData.model.userData.parts?.drink; if (d) { d.userData.y0 ??= d.position.y + 0.045; const q = 1 - clamp(j.done); d.position.y += (d.userData.y0 - 0.27 * (1 - q) - d.position.y) * Math.min(1, dt * 8); const w = 0.55 + 0.45 * Math.sqrt(q); d.scale.set(w, 1, w); }
       }
-      if (this.phase === 'job' && !g.special) g.mood = Math.max(g.mood, this.mood0 + 0.45 * clamp(j.done));
+      if (this.phase === 'job' && !g.special) { const d = clamp(j.done); g.mood = Math.max(g.mood, this.mood0 + (0.85 - this.mood0) * d); if (g.worry) g.worry = Math.max(0.01, 1 - d); if (g.boiling) g.boiling = Math.max(0.01, 1 - d); }      // (she sees it help)
       if (j.done >= 1) this.jobDone(th);
     }
     vsfx.rain(raining ? 1 : 0); vsfx.warm(sun);
@@ -446,7 +446,7 @@ export default class VolcanoLesson extends Lesson {
     const a0 = Math.atan2(o.position.x - HIM, o.position.z), d0 = Math.max(PATH, Math.hypot(o.position.x - HIM, o.position.z)), way = [], len = [0];
     for (let i = 0; i <= 48; i++) { const k = i / 48, q = a0 + (SIDE - a0) * k, near = clamp(k * 2.2), d = d0 + (PATH - d0) * near * near * (3 - 2 * near) + (SNUG - PATH) * clamp((k - 0.8) / 0.2); way.push([HIM + Math.sin(q) * d, Math.cos(q) * d]); if (i) len.push(len[i - 1] + Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1])); }
     const L = len[48], y0 = o.position.y, y1 = th.lift * FRIEND, k0 = o.scale.x, fall = y0 > y1 + 0.05 ? clamp(Math.sqrt((y0 - y1) / 3.2), 0.16, 0.5) : 0, dur = Math.max(0.7, L / 1.5), from = th.home.y > 0 ? o.position.clone() : null;
-    this.s.wait(Math.min(0.9, fall + dur * 0.5)).then(() => { g.worry = 0; g.heat = 0; this.heat0 = 0; g.mood = Math.max(g.mood, 0.8); g.feel('happy'); this.afterJob(); this.s.wait(2.2).then(() => { if (g.special === 'happy') g.feel(null); }); });
+    this.s.wait(this.level === 2 ? 0.45 : Math.min(0.9, fall + dur * 0.5)).then(() => { g.worry = 0; g.heat = 0; this.heat0 = 0; g.mood = Math.max(g.mood, 0.8); g.feel('happy'); this.afterJob(); this.s.wait(2.2).then(() => { if (g.special === 'happy') g.feel(null); }); });
     (async () => {
       if (fall) await this.s.anim(fall, (e, p) => { o.position.set(from.x + (way[0][0] - from.x) * p, y0 + (y1 - y0) * p * p, from.z + (way[0][1] - from.z) * p); }, (p) => p);
       let r0 = o.rotation.y; o.rotation.z = 0;
@@ -543,7 +543,7 @@ export default class VolcanoLesson extends Lesson {
     this.breathing(dt); this.stroking(dt); this.smogging(dt); this.working(dt); this.tucking(dt); this.snuggling(dt);
     // crater smoke: dark little puffs while he is cross, pale ones as he settles, hearts when he sleeps
     this.smoke += dt; const m = g.special === 'sleep' ? 1 : g.mood;
-    if (this.phase === 'sleep') { g.sleep = Math.min(1, g.sleep + dt * 0.8); this.sinceHeart += dt; if (this.sinceHeart > 0.85 && this.hearts.count() < 6 && this.hearts.free() >= 0) { this.sinceHeart = 0; this.heart(rnd(0.42, 0.56), rnd(-1.9, 1.9)); this.snoreN = (this.snoreN || 0) + 1; if (this.snoreN % 4 === 1) vsfx.snore(); } }
+    if (this.phase === 'sleep') { g.sleep = Math.min(1, g.sleep + dt * 0.8); this.sinceHeart += dt; if (this.sinceHeart > 0.85 && this.hearts.count() < 6 && this.hearts.free() >= 0) { this.sinceHeart = 0; this.heart(rnd(0.5, 0.62), rnd(-1.9, 1.9)); this.snoreN = (this.snoreN || 0) + 1; if (this.snoreN % 4 === 1) vsfx.snore(); } }
     else if (this.smoke > 0.32 + m * 1.3) { this.smoke = 0; this.puffs.add(this.crater(), rnd(-0.15, 0.15), rnd(0.5, 0.9) * (1.3 - 0.5 * m), rnd(0, 0.15), rnd(0.12, 0.2), rnd(1, 1.6), m > 0.6 ? 0xfff0f3 : m > 0.3 ? 0xd9cdd4 : 0xb6a3ad); }
     if (m < 0.25 && !g.special && !g.worry && !g.boiling && !this.bubble.held && this.bubble.air < 0.05 && !this.busy) { this.huffT = (this.huffT || 0) + dt; if (this.huffT > 2.6) { this.huffT = 0; g.huff(0.7); vsfx.huff(0.55); this.grumpPuff(3); } }
     g.update(dt, t); this.puffs.update(dt); this.air.update(dt); this.hearts.update(dt); this.blooms.update(dt, t); if (this.stars) this.stars.update(dt, t); this.dusk.update(dt);

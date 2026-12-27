@@ -110,10 +110,10 @@ export function makeHearts(n = 9) {
 }
 
 // ---------- the flowers her breaths grow round him; they stay ----------
-// (whole inside the picture from 4:3 to wide. In Levels 2 and 3 the right side is for the things she gives him, so the
-// flowers keep to his left and far behind, and his friend and his cup have the front)
+// (whole inside the picture from 4:3 to wide. In Levels 2 and 3 they are a small bed at his feet, clear
+// of the way his friend walks and of the cup, and much smaller than the things she can pick up)
 const RING = [[-0.15, 2.85], [-2.0, 2.95], [1.05, -1.0], [-1.08, 3.0], [2.0, -1.25], [-3.9, -1.1], [2.95, -1.05], [0.8, 2.25], [1.67, -2.2], [-2.85, 2.6], [4.05, -1.3], [2.73, -2.2], [-4.45, -1.9], [3.8, -2.2], [-3.65, 0.75]];
-const SHARED = [[-0.95, 3.02], [-4.0, -0.7], [-1.55, 3.1], [-4.65, -1.5], [-0.35, 3.0], [-4.05, -2.2], [-5.2, -2.6], [-4.7, -3.2]];
+const SHARED = [[-0.5, 3.0], [0.05, 3.02], [-0.22, 2.74], [0.6, 2.98], [0.33, 2.7], [0.88, 2.72], [-0.95, 3.02], [-0.72, 2.74]];
 const PETAL = [0xff9fb8, 0xffd66b, 0xffffff, 0xc9a5f2, 0xffb48a, 0x9fd8f5];
 export function makeBlooms(all = true) {
   const SPOTS = all ? RING : SHARED, n = SPOTS.length, items = SPOTS.map(([x, z], i) => ({ x, y: 0, z, s: 0, ry: rnd(-0.5, 0.5), col: PETAL[i % PETAL.length] }));
@@ -125,7 +125,7 @@ export function makeBlooms(all = true) {
   return {
     g, get count() { return count; }, spots: SPOTS,
     // the next flower opens, its size is the size of her breath (0..1). Returns its number, or -1 when the ring is full
-    grow(k) { if (count >= n) { const i = Math.floor(rnd(0, n)); st[i].nod = 1; return -1; } st[count].big = 0.8 + 0.75 * k; st[count].v = 1.5; show(++count); return count - 1; },
+    grow(k) { if (count >= n) { const i = Math.floor(rnd(0, n)); st[i].nod = 1; return -1; } st[count].big = (0.8 + 0.75 * k) * (all ? 1 : 0.68); st[count].v = 1.5; show(++count); return count - 1; },
     poke(x, y, project) { let hit = -1, bd = 46; for (let i = 0; i < count; i++) { const q = project(P.set(SPOTS[i][0], 0.36 * st[i].big, SPOTS[i][1])), d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; hit = i; } } if (hit >= 0) st[hit].nod = 1; return hit; },
     update(dt, t) {
       const h = Math.min(dt, 1 / 30);
@@ -283,6 +283,7 @@ export function makeThought(kind) {
   const g = new T.Group(), c = still('prop_volcano_think', { dot1: {}, dot2: {} }); g.add(c); c.position.y = -1.2;
   const th = makeThing(kind, 1); th.g.scale.setScalar(0.95 / Math.max(th.half, th.lift) * 0.5); th.g.position.set(0, 0, 0.42); g.add(th.g);
   g.userData.icon = th.g;
+  g.traverse((o) => { o.castShadow = false; });      // (a thought throws no shadow)
   return g;
 }
 
