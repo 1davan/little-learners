@@ -8,6 +8,9 @@ painted white and grey (tinted in game).
   tuft       arching leaves for the edge of the mud, about 1.6 wide and 0.8 tall (tinted)
   vein       that leaf's raised veins, both sides (tinted); same origin
   collar     a low ruff of small leaves round the foot of the bud, radius 0.8 to 1.5 (hides where the big ones grow)
+  foot_<kind>  flat footprints for rex, trike, stego, longneck, dinobaby, bear, bunny and duck, toes toward +z, about 0.7
+             long: a round heel with the toes set apart from it, so they never read as arrows. About 200 triangles each
+             (two dozen lie in every trail; prop_dino_prints' are three times that)
   bloom      a five-petal flower, 0.5 wide, facing up (petals tinted); bloomeye: its yellow heart"""
 import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
@@ -181,6 +184,91 @@ for i in range(5):
 p.paint_fn(lambda q, n: math.hypot(q.x, q.z) < 0.13, 0xe2d2dc)
 p.layer('bloomeye', base=0xffd65a).soft()
 p.shell(lambda b, t: (0.075 * math.sin(t * math.pi) * math.sin(b), 0.13 + 0.055 * math.cos(t * math.pi), 0.075 * math.sin(t * math.pi) * math.cos(b)), 10, 6)
+
+# ---- footprints ----
+def pad(ring):
+    """one flat pad from its outline (x, z): a low bevelled edge, then nearly level"""
+    n, cx, cz = len(ring), sum(q[0] for q in ring) / len(ring), sum(q[1] for q in ring) / len(ring)
+    verts, faces = [], []
+    for inset, y in ((0.0, 0.0), (0.016, 0.014)):
+        for x, z in ring:
+            d = math.hypot(x - cx, z - cz) or 1
+            verts.append((x - (x - cx) / d * inset, y, z - (z - cz) / d * inset))
+    verts.append((cx, 0.016, cz))
+    for i in range(n):
+        a, b = i, (i + 1) % n
+        faces += [(a, b, b + n, a + n), (n + a, n + b, 2 * n)]
+    p.mesh(verts, faces)
+
+
+def oval(x, z, rx, rz, deg=0.0, n=14, egg=0.0, dent=0.0):
+    """egg > 0: narrower at its far (+z) end; dent: how far the near end is pushed in"""
+    a, out = math.radians(deg), []
+    for i in range(n):
+        t = TAU * i / n
+        u, v = rx * math.sin(t) * (1 - egg * math.cos(t)), rz * math.cos(t) + dent * math.exp(-(math.sin(t) / 0.45) ** 2) * (math.cos(t) < 0)
+        out.append((x + u * math.cos(a) + v * math.sin(a), z - u * math.sin(a) + v * math.cos(a)))
+    pad(out)
+
+
+def pair(x, z, rx, rz, deg=0.0, n=10, egg=0.0):
+    for sd in (1, -1):
+        oval(sd * x, z, rx, rz, sd * deg, n, egg)
+
+
+def foot(name, draw):
+    p.layer('foot_' + name, base=0xffffff).soft()
+    draw()
+    p.paint_fn(lambda q, n: q.y < 0.004, 0xb8b8b8)
+
+
+def rex():
+    oval(0, -0.215, 0.165, 0.135, n=18)
+    oval(0, 0.075, 0.088, 0.15, egg=0.16); pair(0.215, 0.0, 0.08, 0.135, 36, 14, 0.16)
+    oval(0, 0.3, 0.036, 0.055, n=8, egg=0.3); pair(0.355, 0.178, 0.034, 0.05, 36, 8, 0.3)
+
+
+def dinobaby():
+    oval(0, -0.085, 0.125, 0.1, n=18)
+    oval(0, 0.115, 0.056, 0.068, n=12, egg=0.08); pair(0.135, 0.06, 0.05, 0.062, 32, 12, 0.08)
+
+
+def trike():
+    oval(0, -0.09, 0.215, 0.185, n=22)
+    oval(0, 0.2, 0.072, 0.066, n=12); pair(0.19, 0.125, 0.066, 0.062, 34, 12)
+
+
+def stego():
+    oval(0, -0.075, 0.165, 0.2, n=20, egg=-0.08)
+    pair(0.09, 0.225, 0.068, 0.078, 14, 12)
+
+
+def longneck():
+    oval(0, -0.045, 0.27, 0.255, n=24)
+    oval(0, 0.29, 0.05, 0.042); pair(0.135, 0.262, 0.046, 0.04, 26); pair(0.25, 0.185, 0.042, 0.038, 52)
+
+
+def bear():
+    oval(0, -0.12, 0.27, 0.15, n=26, dent=0.07)
+    oval(0, 0.17, 0.066, 0.08, n=12); pair(0.155, 0.135, 0.062, 0.076, 14, 12); pair(0.315, 0.045, 0.054, 0.066, 34)
+
+
+def bunny():
+    oval(0, -0.1, 0.13, 0.25, n=22, egg=-0.12)
+    pair(0.052, 0.235, 0.044, 0.064, 4); pair(0.145, 0.16, 0.041, 0.058, 20)
+
+
+def duck():
+    """a web hung between three long toes"""
+    A = 0.66
+    key = [(0, 0.37), (0.1, 0.355), (0.2, 0.3), (A * 0.52, 0.265), (A - 0.2, 0.3), (A - 0.09, 0.37), (A, 0.39), (A + 0.09, 0.355), (A + 0.22, 0.25), (1.35, 0.165), (1.9, 0.14), (2.5, 0.155), (math.pi, 0.165)]
+    ring = [(r * math.sin(a), r * math.cos(a) - 0.09) for a, r in key] + [(-r * math.sin(a), r * math.cos(a) - 0.09) for a, r in key[-2:0:-1]]
+    pad(ring)
+    oval(0, 0.345, 0.028, 0.042, n=8, egg=0.25); pair(0.455 * math.sin(A), 0.455 * math.cos(A) - 0.09, 0.028, 0.042, math.degrees(A), 8, 0.25)
+
+
+for f in (rex, dinobaby, trike, stego, longneck, bear, bunny, duck):
+    foot(f.__name__, f)
 
 p.layer('skin')
 p.extras['outline'] = 0.02

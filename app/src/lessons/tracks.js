@@ -23,7 +23,7 @@ import { talk } from '../engine/faces.js';
 import { basic } from '../engine/toon.js';
 import { scInstances } from '../engine/scenery.js';
 import { LEVELS, Path, cellAt, SHEET } from './tracks-paths.js';
-import { makeSheet, Prints, PRINT_SIZE, Ribbon, MudMarks } from './tracks-ground.js';
+import { makeSheet, Prints, PRINT_SIZE, Ribbon, MudMarks, HALF } from './tracks-ground.js';
 import { Bush } from './tracks-bush.js';
 import { WHO, KEYS } from './tracks-walks.js';
 import { tsfx } from './tracks-sound.js';
@@ -91,12 +91,14 @@ export default class TracksLesson extends Lesson {
   makeCell(d, i) {
     const o = cellAt(i), L = this.look, color = COLORS[this.level][i], path = new Path(d.pts, o);
     // footprints: left, right, left... a little to each side, toes the way it went
-    const items = [], n = Math.max(3, Math.round((path.L - 0.7) / GAP)), size = PRINT_SIZE[d.who];
+    // (where the line crosses itself or runs back beside itself, a print that would lie on an earlier one is left out)
+    const items = [], n = Math.max(3, Math.round((path.L - 0.7) / GAP)), size = PRINT_SIZE[d.who] * (this.level === 2 ? 0.86 : 0.94);
     for (let k = 0; k <= n; k++) {
       const s = 0.35 + ((path.L - 0.7) * k) / n, side = k % 2 ? 1 : -1;
       path.at(s, _a);
       const h = path.heading(s), nx = -Math.cos(h), nz = Math.sin(h);
-      items.push({ s, x: _a.x + nx * 0.13 * side, z: _a.z + nz * 0.13 * side, ry: h - side * 0.1, size });
+      const it = { s, x: _a.x + nx * 0.15 * side, z: _a.z + nz * 0.15 * side, ry: h - side * 0.1, size };
+      if (k === n || !items.some((q) => s - q.s > GAP * 1.5 && Math.hypot(q.x - it.x, q.z - it.z) < 0.78)) items.push(it);
     }
     const prints = new Prints(d.who, items, L, color), ribbon = new Ribbon(path, color, L);
     const line = new T.Group(); line.add(ribbon.mesh, prints.group); this.root.add(line);
@@ -110,12 +112,13 @@ export default class TracksLesson extends Lesson {
       c.friend.g.visible = false;
       // Pip stands to the side, clear of the leaves that fold down, and watches
       const side = d.bush[1] < -0.5 ? -1 : -Math.sign(d.bush[0]);
-      c.stand = V(c.bush.pos.x + side * 3.0, 0, c.bush.pos.z + (d.bush[1] < -0.5 ? -0.2 : 1.55));
+      c.stand = d.bush[1] < -0.5 ? V(c.bush.pos.x + side * 3.0, 0, c.bush.pos.z - 0.2) : V(c.bush.pos.x + side * 2.7, 0, c.bush.pos.z + 2.5);
     } else {
       // the last footprint is a big one, and its owner waits behind it with the others, each beside its own small print
       const kinds = [...d.among]; kinds.splice(d.at, 0, d.who);
-      const cx = _a.x + (kinds.length === 3 ? 2.15 : 1.95), gap = kinds.length === 3 ? 2.15 : 2.5, row = o.z - 1.7;
+      const cx = _a.x + (kinds.length === 3 ? 2.15 : 1.95), gap = kinds.length === 3 ? 2.15 : 2.5;
       c.spot = path.at(path.L + BIG, V(0, 0, 0));
+      const row = c.spot.z - 2.45; // close behind it, clear of its toes
       c.big = new Prints(d.who, [{ s: 0, x: c.spot.x, z: c.spot.z, ry: path.heading(path.L), size: PRINT_SIZE[d.who] * 1.75 }], L, color);
       this.root.add(c.big.group);
       c.cast = kinds.map((k, j) => {
@@ -127,7 +130,7 @@ export default class TracksLesson extends Lesson {
         return f;
       });
       c.friend = c.cast.find((f) => f.right);
-      c.stand = V(c.spot.x + 2.0, 0, c.spot.z + 0.25);
+      c.stand = V(c.spot.x + 2.2, 0, Math.max(c.spot.z + 0.4, o.z + 1.3)); // clear of every foot she may tap
     }
     return c;
   }
@@ -219,6 +222,8 @@ export default class TracksLesson extends Lesson {
     this.cell = this.cells[r];
     this.phase = 'trace'; this.reach = REACH; this.lost = 0;
     this.pipOn = first;
+    // the Go! badge keeps to the side where the round does not start and nobody stands
+    const P = this.cell.path; this.goSide = this.cell.cast.length || P.z[0] > P.z[P.n - 1] + 0.5 ? 'left' : 'right';
     if (first) {
       // one look at the island, then down to the footprints
       const v = this.view('trace');
@@ -345,7 +350,7 @@ export default class TracksLesson extends Lesson {
       this.lost = 0; this.reach = Math.max(REACH, this.errorlessOn ? REACH * 1.6 : 0);
       if (window.__tk) window.__tk.log.push(['head', s, performance.now()]);
       if (c.head > c.path.L - 0.5) this.arrive();
-    }
+    } else if (s > c.head - 0.04 && c.head > 0.1) c.ribbon.drawTo(c.head, x, z); // sideways: the tip stays with her
     return true;
   }
   // she touched somewhere else: the print to go on from shows itself (and after a few tries it comes to meet her)
@@ -439,7 +444,7 @@ export default class TracksLesson extends Lesson {
       g.rotation.y = yaw0 + (yaw1 - yaw0) * e;
     }).then(() => { g.position.y = 0; g.userData.noWalk = false; f.busy = false; tsfx.stamp(); this.walkBack(c, f, c.bush ? 0 : BIG); });
     this.show('trace', 1.0);
-    this.payoffP = go.then(() => this.wait(0.75));
+    this.payoffP = go.then(() => this.wait(0.6));
     this.success(null, `It was ${f.w.name}!`, { still: 0, watch: false });
     this.pipJoy(1.6);
   }
@@ -485,7 +490,7 @@ export default class TracksLesson extends Lesson {
       if (q.drawn < q.head) {
         q.drawn = q.jump ? Math.min(q.head, q.drawn + dt * (12 + 5 * (q.head - q.drawn))) : q.head;
         if (q.drawn >= q.head) q.jump = false;
-        q.ribbon.head(Math.min(q.path.L, q.drawn + 0.42));
+        q.ribbon.head(Math.min(q.path.L, q.drawn + HALF)); // (its round end is centred under her finger)
         const list = q.prints.items;
         for (let i = 0; i < list.length; i++) if (!list[i].on && list[i].s < q.drawn + 0.22) { q.prints.fill(i); sfx.step(i, list.length, { vol: 0.13, soft: true }); }
       }
@@ -623,7 +628,7 @@ export default class TracksLesson extends Lesson {
     // every print it steps on answers
     for (let i = 0; i < prints.items.length; i++) if (i !== w.last && Math.abs(prints.items[i].s - w.s) < 0.12) { w.last = i; prints.bounce(i); }
     if (done && w.amt === 0) {
-      if (w.again) { w.dir = -w.dir; w.end = w.dir > 0 ? path.L + 0.1 : -0.75; w.last = -1; return; }
+      if (w.again) { w.dir = -w.dir; w.end = w.dir > 0 ? path.L - 0.7 : -0.75; w.last = -1; return; }
       if (u.pose && !u.poking) for (const k of KEYS) u.pose[k] = 0;
       f.walk = null;
       setFace(u.face, 'happy');
@@ -643,14 +648,15 @@ export default class TracksLesson extends Lesson {
       c.bush?.light(); c.prints.lip.visible = false;
       this.s.wait(0.5 + c.i * 0.25).then(() => {
         if (f.walk) { f.walk.again = true; return; }
-        f.walk = { c, s: -0.75, dir: 1, t: 0, last: -1, end: c.path.L + 0.1, v: 0, again: true, slow: 0.8 };
+        f.walk = { c, s: -0.75, dir: 1, t: 0, last: -1, end: c.path.L - 0.7, v: 0, again: true, slow: 0.8 };
       });
     }
     this.pipTo(V(SHEET.x + 1.2, 0, SHEET.z + SHEET.d / 2 - 0.9));
     this.finaleRain = false;
-    // up there her lines are drawn bolder, and no mist lies over them
+    // up there her lines are drawn bolder, everyone is a little bigger, and no mist lies over them
+    const size = (g, k) => { g.scale.setScalar(k); g.userData.baseScale = k; };
     const fog = scene.fog, near = fog.near, far = fog.far;
-    this.s.anim(1.4, (e) => { fog.near = near + 60 * e; fog.far = far + 90 * e; for (const c of this.cells) { c.ribbon.bold(e); c.prints.bold(e); } });
+    this.s.anim(1.4, (e) => { fog.near = near + 60 * e; fog.far = far + 90 * e; for (const c of this.cells) { c.ribbon.bold(e); c.prints.bold(e); size(c.friend.g, c.friend.w.size * (1 + 0.55 * e)); } size(this.pip, PIP * (1 + 0.8 * e)); });
     this.offs.push(() => { if (scene.fog === fog) { fog.near = near; fog.far = far; } });
   }
   // poke a line: a light runs along it, its prints hop one after another, and its friend jumps

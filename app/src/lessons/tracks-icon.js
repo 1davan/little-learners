@@ -2,7 +2,7 @@
 // prints leading up to a leafy bush, and a baby dinosaur peeping out of it. About 1.9 wide, standing on y = 0, facing +z.
 import * as T from '../three.js';
 import { scMesh, scInstances } from '../engine/scenery.js';
-import { makeAnimal, makeDinoPrint } from '../engine/actors.js';
+import { makeAnimal } from '../engine/actors.js';
 
 const LEAF = [[0x6cbc58, 0x57aa56, 0x80c865], [0x9db24a, 0x82a64a, 0xb3bf58], [0x58ab8c, 0x4c9c86, 0x69b896]];
 const VEIN = [0xb9e08a, 0xdfe08c, 0xa4dcc0];
@@ -24,8 +24,8 @@ export function icon(_world, level = 0) {
   baby.scale.setScalar(0.68); baby.userData.baseScale = 0.68; baby.position.set(0.24, 0.3, -0.2);
   g.add(baby);
   [[-0.72, 0.18, 0.5], [-0.56, 0.52, 0.75], [-0.18, 0.62, 1.35], [0.16, 0.7, 1.7]].forEach(([x, z, h], i) => {
-    const p = makeDinoPrint('dinobaby', COLS[i]);
-    p.position.set(x, 0.302, z); p.rotation.y = h; p.scale.set(0.72, 1, 0.72);
+    const p = new T.Group(); p.add(scMesh('prop_tracks', 'foot_dinobaby', { tint: COLS[i], ink: 0 }));
+    p.position.set(x, 0.302, z); p.rotation.y = h; p.scale.set(0.95, 1, 0.95);
     g.add(p);
   });
   return g;

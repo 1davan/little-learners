@@ -30,7 +30,10 @@ export class Bush {
     const collar = scMesh('prop_tracks', 'collar', { tint: look.collar, ink: 0.016 });
     if (collar) { collar.castShadow = false; g.add(collar); }
     // the snug hollow the friend sits in
-    const nest = new T.Mesh(new T.CircleGeometry(0.98, 28), basic(new T.Color(look.leaves[2]).multiplyScalar(0.5).getHex()));
+    const pit = new T.CircleGeometry(0.98, 28), shade = new Float32Array(pit.attributes.position.count * 3).fill(1);
+    shade.fill(0.42, 0, 3); // (deepest in the middle)
+    pit.setAttribute('color', new T.BufferAttribute(shade, 3));
+    const nest = new T.Mesh(pit, basic(new T.Color(look.leaves[2]).multiplyScalar(0.62).getHex(), { vertexColors: true }));
     nest.rotation.x = -Math.PI / 2; nest.position.y = 0.021; nest.renderOrder = -2; g.add(nest);
     [[1.3, 0.66], [1.36, -0.95]].forEach(([r, a], j) => {
       const f = new T.Group(), b = scMesh('prop_tracks', 'bloom', { tint: look.bloom[(i + j) % look.bloom.length], ink: 0.012 }), y = scMesh('prop_tracks', 'bloomeye', { ink: 0 });

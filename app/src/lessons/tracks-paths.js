@@ -14,15 +14,15 @@ export const SHEET = { x: 0, z: 5.6 + CELL[1] / 2, w: CELL[0] * 3, d: CELL[1] * 
 const fn = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 const line = (x0, y0, x1, y1) => fn(24, (t) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
 const arch = (x0, x1, y0, h, n = 1) => fn(60, (t) => [x0 + (x1 - x0) * t, y0 + h * Math.sin(t * Math.PI * n)]);
-// a pen that loops as it runs along: n loops, b big, `run` further on each time, with a straight way in and out
-const loops = (x0, y0, n, b, run, { under = 1, lead = 0.7, tail = 0.8 } = {}) => {
-  const a = run / (Math.PI * 2), pts = fn(n * 40, (t) => { const w = t * n * Math.PI * 2; return [x0 + lead + a * w + b * 0.92 * Math.sin(w), y0 - under * b * (Math.cos(w) - 1)]; });
+// a pen that loops as it runs along: n loops, wide and tall each, `run` further on each time, with a straight way in and out
+const loops = (x0, y0, n, wide, tall, run, { under = 1, lead = 0.7, tail = 0.8 } = {}) => {
+  const a = run / (Math.PI * 2), pts = fn(n * 48, (t) => { const w = t * n * Math.PI * 2; return [x0 + lead + a * w + wide * Math.sin(w), y0 - under * (tall / 2) * (Math.cos(w) - 1)]; });
   const e = pts[pts.length - 1];
   return [...fn(5, (t) => [x0 + lead * t * 0.9, y0]), ...pts, ...fn(5, (t) => [e[0] + 0.15 + tail * t, y0])];
 };
-// from the middle outward, then away to the right
+// from the middle outward, leaving along the bottom to the right
 const spiral = (cx, cy, r0, r1, turns, x1) => {
-  const pts = fn(90, (t) => { const w = Math.PI * 0.5 + t * turns * Math.PI * 2, r = r0 + (r1 - r0) * t; return [cx + r * Math.cos(w), cy + r * Math.sin(w)]; });
+  const pts = fn(90, (t) => { const w = -Math.PI * 0.5 - (1 - t) * turns * Math.PI * 2, r = r0 + (r1 - r0) * t; return [cx + r * Math.cos(w), cy + r * Math.sin(w)]; });
   const e = pts[pts.length - 1];
   return [...pts, ...fn(12, (t) => [e[0] + 0.12 + (x1 - e[0] - 0.12) * t, e[1]])];
 };
@@ -42,8 +42,8 @@ const curve = (pts) => new T.CatmullRomCurve3(pts.map(([x, y]) => new T.Vector3(
 // seen); or among: she finds the owner of the big last print among these.
 export const LEVELS = [
   [
-    { say: 'Follow the feet!', who: 'duck', pts: line(-4.2, 0, 2.3, 0), bush: [1, 0] },
-    { say: 'Now go down!', who: 'bear', pts: line(-0.4, 2.9, -0.4, -1.0), bush: [0, -1] },
+    { say: 'Follow the feet!', who: 'bear', pts: line(-4.2, 0, 2.3, 0), bush: [1, 0] },
+    { say: 'Now go down!', who: 'duck', pts: line(-0.4, 2.9, -0.4, -1.0), bush: [0, -1] },
     { say: 'Go over the hill!', who: 'rex', pts: arch(-4.2, 2.3, -1.3, 2.7), bush: [1, 0] },
     { say: 'Go down and up!', who: 'bunny', pts: arch(-4.2, 2.3, 1.2, -2.7), bush: [1, 0] },
     { say: 'Slide down!', who: 'dinobaby', pts: line(-4.1, 1.9, 2.1, -1.1), bush: [1, -0.25] },
@@ -58,12 +58,12 @@ export const LEVELS = [
     { say: 'Round, then round!', who: 'dinobaby', pts: curve([[3.0, 1.5], [1.9, 2.2], [0.4, 2.0], [-0.1, 1.0], [0.9, 0.2], [2.1, -0.3], [2.6, -1.3], [1.7, -2.2], [0.2, -2.2], [-1.2, -1.9]]), bush: [-1, 0] },
   ],
   [
-    { say: 'Loop under!', who: 'rex', pts: loops(-5.2, 0.35, 1, 1.4, 3.9, { under: -1, lead: 0.8, tail: 0.9 }), among: ['longneck', 'bunny'], at: 1 },
-    { say: 'Go round the loop!', who: 'stego', pts: loops(-4.4, -1.6, 1, 1.75, 4.7), bush: [1, 0] },
-    { say: 'Round and round!', who: 'longneck', pts: spiral(-2.6, -0.45, 0.35, 2.25, 2, 1.2), among: ['duck', 'trike'], at: 2, middle: true },
-    { say: 'Two big loops!', who: 'bear', pts: loops(-4.5, -1.4, 2, 1.45, 2.75, { lead: 0.6, tail: 0.6 }), bush: [1, 0] },
-    { say: 'Loop, loop, loop!', who: 'trike', pts: loops(-5.2, -2.0, 3, 1.12, 1.72, { lead: 0.5, tail: 0.6 }), among: ['rex', 'bear'], at: 0 },
-    { say: 'Start in the middle!', who: 'dinobaby', pts: spiral(-1.6, 0.35, 0.35, 2.7, 2.5, 2.3), bush: [1, 0], middle: true },
+    { say: 'Go round the loop!', who: 'rex', pts: loops(-4.9, -1.7, 1, 2.15, 3.5, 3.0, { tail: 1.7 }), among: ['longneck', 'bunny'], at: 1 },
+    { say: 'Loop under!', who: 'stego', pts: loops(-4.4, 1.7, 1, 2.1, 3.4, 3.0, { under: -1, lead: 1.0, tail: 1.1 }), bush: [1, 0] },
+    { say: 'Round and round!', who: 'longneck', pts: spiral(-2.7, 0.2, 0.5, 2.2, 1.5, 1.0), among: ['duck', 'trike'], at: 2 },
+    { say: 'Two big loops!', who: 'bear', pts: loops(-4.6, -1.6, 2, 1.8, 3.1, 2.75, { lead: 0.8, tail: 0.6 }), bush: [1, 0] },
+    { say: 'Make a big eight!', who: 'trike', pts: curve([[-5.1, -2.1], [-3.9, -2.2], [-2.3, -2.25], [-1.2, -1.9], [-0.85, -1.15], [-1.3, -0.4], [-2.3, 0.15], [-3.25, 0.7], [-3.55, 1.4], [-3.15, 2.05], [-2.3, 2.3], [-1.45, 2.05], [-1.05, 1.4], [-1.35, 0.7], [-2.3, 0.15], [-3.3, -0.4], [-3.75, -1.15], [-3.4, -1.9], [-2.3, -2.25], [-0.9, -2.2], [1.0, -2.1]]), among: ['rex', 'bear'], at: 0 },
+    { say: 'Start in the middle!', who: 'dinobaby', pts: spiral(-1.5, 0.3, 0.45, 2.75, 2, 2.2), bush: [1, 0] },
   ],
 ];
 

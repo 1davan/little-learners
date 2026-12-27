@@ -5,7 +5,7 @@
 //   new MudMarks(look)       bare mud under her finger: a groove that slowly closes again
 import * as T from '../three.js';
 import { toonUnique, basic } from '../engine/toon.js';
-import { makeDinoPrint } from '../engine/actors.js';
+import { scMesh } from '../engine/scenery.js';
 import { STEP, SHEET } from './tracks-paths.js';
 
 const NOISE = `
@@ -96,9 +96,8 @@ let printMat = null;
 export class Prints {
   // items: [{ x, z, ry, size }]
   constructor(kind, items, look, color) {
-    const src = makeDinoPrint(kind);
-    src.updateMatrixWorld(true);
-    const mesh = src.userData.mesh;
+    const mesh = scMesh('prop_tracks', 'foot_' + kind, { ink: 0 }); // toes toward +z
+    mesh?.updateMatrixWorld(true);
     this.local = mesh ? mesh.matrixWorld.clone() : new T.Matrix4();
     const geometry = mesh ? mesh.geometry : new T.CircleGeometry(0.3, 16);
     if (!printMat) { printMat = toonUnique(0xffffff, { vertexColors: true }); printMat.userData.shared = true; }
@@ -150,17 +149,20 @@ export class Prints {
     this.dirty = false;
     for (const m of [this.top, this.lip]) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
   }
-  bold(k) { this.grow = 1 + 0.3 * k; for (let i = 0; i < this.items.length; i++) this.draw(i); }
+  bold(k) { this.grow = 1 + 0.12 * k; for (let i = 0; i < this.items.length; i++) this.draw(i); }
   dispose() { this.top.dispose(); this.lip.dispose(); }
 }
 
 // ---------- her line ----------
-const HALF = 0.5, WIDE = 0.82, OFF = 0.55; // its half width (and in the last picture); how far it can follow her off the middle of the prints
+const HALF = 0.29, BOLD = 0.4, WIDE = 0.48; // half its width (and in the last picture), half the strip it is painted on
+const OFF = 1.0, STEEP = 1.3;              // how far it can follow her off the middle of the prints; how sharply it may turn to do so
+export { HALF };
 export class Ribbon {
   constructor(path, color, look) {
     this.path = path;
     const n = this.n = path.n, V = this.pos = new Float32Array(n * 6), U = new Float32Array(n * 4), idx = [];
     this.off = new Float32Array(n); this.set = 0;
+    this.cx = new Float32Array(n); this.cz = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       U.set([-1, i * STEP, 1, i * STEP], i * 4);
       if (i < n - 1) { const a = i * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
@@ -181,39 +183,51 @@ export class Ribbon {
   float d = v * ${WIDE.toFixed(2)};
   if (back < half_) d = length(vec2(d, half_ - back));
   if (s < half_) d = max(d, length(vec2(v * ${WIDE.toFixed(2)}, half_ - s)));
-  d += (wNoise(vW.xz * 4.5) - 0.5) * 0.075;
+  d += (wNoise(vW.xz * 4.5) - 0.5) * 0.05;
   a = 1.0 - smoothstep(half_ - 0.07, half_ - 0.035, d);
-  c = mix(uColor, uDeep, smoothstep(half_ - 0.17, half_ - 0.06, d) * 0.6);
+  c = mix(uColor, uDeep, smoothstep(half_ - 0.13, half_ - 0.05, d) * 0.6);
   c = mix(c, vec3(1.0), smoothstep(0.6, 0.85, wNoise(vW.xz * vec2(1.3, 5.0))) * 0.12);
   c = mix(c, vec3(1.0), exp(-pow((s - uShine) / 0.7, 2.0)) * 0.6);
   if (back < 0.0) a = 0.0;`);
     this.mesh = new T.Mesh(g, m);
     this.mesh.position.y = 0.019; this.mesh.renderOrder = -3; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.visible = false;
-    for (let i = 0; i < n; i++) this.place(i);
+    this.place(0, n - 1);
   }
-  place(i) {
-    const p = this.path, nx = -p.tz[i], nz = p.tx[i], o = this.off[i], V = this.pos, k = i * 6;
-    const cx = p.x[i] + nx * o, cz = p.z[i] + nz * o;
-    V[k] = cx - nx * WIDE; V[k + 2] = cz - nz * WIDE; V[k + 3] = cx + nx * WIDE; V[k + 5] = cz + nz * WIDE;
+  // lay the strip along the middle line between samples a and b
+  place(a, b) {
+    const p = this.path, n = this.n, X = this.cx, Z = this.cz, V = this.pos;
+    for (let i = a; i <= b; i++) { X[i] = p.x[i] - p.tz[i] * this.off[i]; Z[i] = p.z[i] + p.tx[i] * this.off[i]; }
+    for (let i = Math.max(0, a - 3), e = Math.min(n - 1, b + 3); i <= e; i++) {
+      const j = Math.max(0, i - 3), k = Math.min(n - 1, i + 3), dx = X[k] - X[j], dz = Z[k] - Z[j], l = Math.hypot(dx, dz) || 1, nx = -dz / l * WIDE, nz = dx / l * WIDE, q = i * 6;
+      V[q] = X[i] - nx; V[q + 2] = Z[i] - nz; V[q + 3] = X[i] + nx; V[q + 5] = Z[i] + nz;
+    }
   }
-  // her finger is at (x, z), which is s along the path: everything between the last place and here bends to pass under it
+  // Her finger is at (x, z), which is s along the path: the line's tip goes exactly there, and what was drawn just before
+  // it bends only as much as it must to reach.
   drawTo(s, x, z) {
-    const p = this.path, i1 = Math.min(this.n - 1, Math.round(s / STEP)), i0 = Math.min(this.set, i1);
+    const p = this.path, off = this.off, i1 = Math.min(this.n - 1, Math.round(s / STEP)), i0 = Math.min(this.set, i1);
     const o = Math.max(-OFF, Math.min(OFF, (x - p.x[i1]) * -p.tz[i1] + (z - p.z[i1]) * p.tx[i1]));
-    const was = this.off[i0], span = Math.max(1, i1 - i0), soft = Math.max(span, 7);
-    for (let i = i0; i <= i1; i++) this.off[i] = was + (o - was) * Math.min(1, (i - i0) / soft);
+    const was = off[i0], span = Math.max(1, i1 - i0), give = STEEP * STEP;
+    for (let i = i0 + 1; i <= i1; i++) off[i] = was + ((o - was) * (i - i0)) / span;
+    off[i1] = o;
+    let a = i1;
+    for (let i = i1 - 1, k = give; i >= 0; i--, k += give) {
+      const v = Math.max(o - k, Math.min(o + k, off[i]));
+      if (v === off[i] && i < i0) break;
+      off[i] = v; a = i;
+    }
     // the way ahead starts from where she is now and eases back to the prints
-    const end = this.off[i1], ahead = Math.min(this.n - 1, i1 + 16);
-    for (let i = i1 + 1; i <= ahead; i++) this.off[i] = end * (1 - (i - i1) / 16);
+    const ahead = Math.min(this.n - 1, i1 + 16);
+    for (let i = i1 + 1; i <= ahead; i++) off[i] = o * (1 - (i - i1) / 16);
     // round the wobble off a little, well behind her finger, where nobody sees it change
-    const a = Math.max(1, i0 - 14), b = i1 - 6;
-    for (let i = a; i < b; i++) this.off[i] = (this.off[i - 1] + this.off[i] * 2 + this.off[i + 1]) / 4;
-    for (let i = Math.max(0, a - 1); i <= ahead; i++) this.place(i);
+    const r = Math.max(1, i0 - 14);
+    for (let i = r; i < i1 - 6; i++) off[i] = (off[i - 1] + off[i] * 2 + off[i + 1]) / 4;
+    this.place(Math.max(0, Math.min(a, r) - 1), ahead);
     this.set = i1;
     this.attr.needsUpdate = true;
   }
   // seen from high up: a bold stroke
-  bold(k) { this.u.uHalf.value = HALF + (WIDE - HALF) * k; }
+  bold(k) { this.u.uHalf.value = HALF + (BOLD - HALF) * k; }
   head(s) { this.mesh.visible = s > 0.02; this.u.uHead.value = s; }
   offsetAt(s) { return this.off[Math.max(0, Math.min(this.n - 1, Math.round(s / STEP)))]; }
   dispose() { this.geo.dispose(); }
