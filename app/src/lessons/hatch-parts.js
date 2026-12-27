@@ -103,7 +103,7 @@ export function makeEgg() {
   put('whole', undefined, 0.024); put('top', 'shell_top', 0.02); put('bottom', 'shell_bottom', 0.02);
   for (let i = 1; i <= 3; i++) { const c = put('crack' + i, 'crack' + i, 0); if (c) c.castShadow = false; }
   for (const k of ['whole', 'top', 'bottom']) if (part[k]) part[k].material = mat;
-  const halo = glow(0xffc46a, 2.1, 0); halo.position.set(0, 0.5, 0); halo.visible = false; g.add(halo);
+  const halo = glow(0xffb95a, 1.7, 0); halo.position.set(0, 0.52, -0.42); halo.visible = false; g.add(halo);
   const show = (whole, cracks, halves) => {
     if (part.whole) part.whole.visible = whole;
     for (let i = 1; i <= 3; i++) if (part['crack' + i]) part['crack' + i].visible = whole && i <= cracks;
@@ -128,7 +128,7 @@ export function makeBank(level) {
   add(g, SET, 'turf', { tint: turf, ink: 0.02 }, false); add(g, SET, 'sprout', { tint: fern, ink: 0 }, false);
   return g;
 }
-export function makeNest() { const g = new T.Group(); add(g, 'prop_hatch_nest', undefined, { ink: 0.018 }); return g; }
+export function makeNest() { const g = new T.Group(); add(g, 'prop_hatch_nest', undefined, { ink: 0.018 }); add(g, SET, 'straws', { ink: 0 }, false); return g; }
 export function makeBasket() { const g = new T.Group(); add(g, SET, 'basket', { ink: 0.017 }); add(g, SET, 'bed', { ink: 0 }, false); return g; }
 // a straw cup on its own material, so it can glow when an egg comes near
 export function makeCup() {
@@ -155,8 +155,8 @@ export function makeSign() {
   const S = { n: 0, lit: 0, row: false, pop: 0 }; // pop: the newest dot swells for a moment
   const dot = (px, py, r, on) => {
     x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2);
-    x.fillStyle = on ? '#ff8a3c' : '#eadfc6'; x.fill();
-    x.lineWidth = 6; x.strokeStyle = on ? '#8a3d1c' : '#cbbb9b'; x.stroke();
+    x.fillStyle = on ? '#ff8a3c' : '#f1e3c3'; x.fill();
+    x.lineWidth = 7; x.strokeStyle = on ? '#8a3d1c' : '#a98e63'; x.stroke();
     if (on) { x.beginPath(); x.ellipse(px - r * 0.3, py - r * 0.38, r * 0.3, r * 0.2, -0.6, 0, Math.PI * 2); x.fillStyle = 'rgba(255,240,210,.85)'; x.fill(); }
   };
   const draw = () => {

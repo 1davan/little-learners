@@ -54,13 +54,14 @@ export default class HatchLesson extends Lesson {
     mum.position.set(this.mumX, this.top, this.bankZ + 0.1); mum.rotation.y = -0.42;
     this.root.add(this.bank, this.sign, mum);
 
+    this.setVolcano();
     this.live = []; // every baby that has hatched
     this.chips = makeChips(); this.root.add(this.chips);
 
     if (big) {
       const n = makeNest(); n.scale.setScalar(0.95); this.root.add(n);
       this.nests = [{ g: n, x: 0, z: 0, y: 0.125, s: 0.95, slots: [[0, 0]], eggs: [] }];
-      this.row = [0, 1, 2, 3, 4].map((i) => V(-2.72 + i * 1.27, this.top, this.bankZ + 0.78));
+      this.row = [0, 1, 2, 3, 4].map((i) => V(-2.52 + i * 1.21, this.top, this.bankZ + 0.78));
       this.sign.userData.S.row = true; this.sign.userData.draw();
       this.wait5 = this.row.map((p, i) => { const e = this.newEgg(i); this.setEgg(e, p); e.state = 'row'; e.g.rotation.y = i * 1.1; return e; });
       this.toNest(this.wait5[0], this.nests[0], 0, null);
@@ -91,6 +92,12 @@ export default class HatchLesson extends Lesson {
     const rs = () => { this.cam = this.view(this.viewName || 'play'); setCamera(this.cam.pos, this.cam.look); };
     window.addEventListener('resize', rs); this.offs.push(() => window.removeEventListener('resize', rs));
     this.offs.push(stopHatchSound);
+  }
+
+  // The far volcano is seen between the card and Mummy, not growing out of her head or cut in half by the caption.
+  setVolcano() {
+    const v = this.meadow.children.find((o) => o.position.z < -28 && o.position.z > -29 && Math.abs(o.position.x - 8.6) < 0.5);
+    if (v) v.position.x = this.level ? -7 : 5.6;
   }
 
   // How far back the bank stands depends on the window: far enough for its whole length to be in the picture.
@@ -243,10 +250,10 @@ export default class HatchLesson extends Lesson {
     else fx.ghostPath([V(m.x - r, m.y, m.z), V(m.x + r, m.y + 0.05, m.z), V(m.x - r, m.y - 0.08, m.z), V(m.x + r * 0.6, m.y, m.z)], { mode: 'drag' });
   }
   choicePoints() { return this.nests.map((n) => V(n.x, 0.55, n.z + 0.3)); }
-  nudgeTarget() {
-    if (this.phase === 'put') { const s = this.spots.find((q) => q.egg && !q.egg.fly); return s && s.egg.g; }
-    const L = this.nestEggs(), e = L.find((q) => q.hot) || L[0];
-    return e && !e.fly ? e.g : null;
+  // stuck: the eggs themselves hop and glow (their own spring, so one in her hand is never moved)
+  nudge() {
+    const L = this.phase === 'put' ? this.spots.filter((s) => s.egg && !s.egg.fly).map((s) => s.egg) : this.phase === 'pick' ? this.nests.flatMap((n) => n.eggs) : this.nestEggs();
+    L.forEach((e, k) => this.s.wait(k * 0.09).then(() => { e.sv += 3; e.vz += k % 2 ? 1.2 : -1.2; e.hit = 1; }));
   }
   makeErrorless() {
     this.easy = true; // (Level 3: the right nest's eggs glow and rock by themselves until she taps it; see eggLife)
@@ -371,7 +378,8 @@ export default class HatchLesson extends Lesson {
   }
   warm(e, k) {
     if (e.hot || e.state !== 'nest') return;
-    e.heat = Math.min(1, e.heat + k * (this.easy ? 1.6 : 1));
+    // (while the nest is still filling an egg gets nearly warm and waits for the others)
+    e.heat = Math.max(e.heat, Math.min(this.phase === 'put' ? 0.7 : 1, e.heat + k * (this.easy ? 1.6 : 1)));
     if (this.level) for (const [at, n] of [[0.5, 1], [0.8, 2]]) if (e.heat >= at && e.cracks < n) { e.cracks = n; e.u.crack(n); hsfx.crack(n); e.sv -= 1.6; }
     if (e.heat < 1) return;
     e.hot = true; e.path = 0; e.knockT = performance.now(); e.hop = 0; e.sv = 3.2; hsfx.tok(1);
@@ -394,6 +402,7 @@ export default class HatchLesson extends Lesson {
   // ================================================================ out it comes
   async hatch(e) {
     const n = e.nest, last = this.level === 0 || n.eggs.filter((q) => q.state === 'nest').length === 1, i = this.family.length;
+    fx.clearHands();
     e.state = 'open'; e.u.crack(3); hsfx.crack(3);
     const count = this.level === 0 ? this.ask : ++this.done;
     const baby = this.newBaby(e.ci), S = this.babyS, f = baby.userData.face, home = e.g.position.clone();
@@ -424,7 +433,7 @@ export default class HatchLesson extends Lesson {
     if (last) this.s.wait(this.level === 0 ? 0.62 : 0.12).then(() => { if (this.level === 0) this.nextEgg(); go(); });
     if (this.level === 0 && this.ask === 5) this.s.wait(0.6).then(go);
     this.sink(e);
-    await this.leap(baby, me.spot, { h: this.level ? 1.0 + 0.28 * (i % 2) : 1.6, dur: 0.72, spin: me.spot.x < home.x ? -1 : 1 });
+    await this.leap(baby, me.spot, { h: this.level ? 1.0 + 0.28 * (i % 2) : 1.2, dur: 0.72, spin: me.spot.x < home.x ? -1 : 1 });
     baby.userData.poking = false;
     if (pose) Object.assign(pose, newPose());
     if (this.level) this.sleep(me); else { if (f) setFace(f, 'happy'); this.quirk(baby, i); }
@@ -437,7 +446,7 @@ export default class HatchLesson extends Lesson {
   }
   count(n) {
     if (this.level === 0) { this.turnCard(n, n); this.say(n === 1 ? 'One!' : `One more... ${num[n]}!`, { voice: false }); }
-    else { this.say(`${NUM[n]}!`, { voice: false }); sfx.step(n - 1, this.ask, { soft: true, vol: 0.13 }); }
+    else { if (this.level === 2) this.turnCard(this.ask, n); this.say(`${NUM[n]}!`, { voice: false }); sfx.step(n - 1, this.ask, { soft: true, vol: 0.13 }); }
   }
   nextEgg() {
     const e = this.wait5[this.ask];
@@ -451,21 +460,22 @@ export default class HatchLesson extends Lesson {
     if (n) n.eggs = n.eggs.filter((q) => q !== e);
     this.freeEgg(e);
   }
-  // A jump with weight: gathers, springs, twirls once in the air, sinks into the landing.
+  // A jump with weight: gathers, springs, looks where it is going, sinks into the landing (her face never turns away).
   async leap(b, to, { h = 1, dur = 0.7, spin = 0, land = true } = {}) {
     this.s.anim(0.3, (k) => this.tuck(b, mix(b.userData.bones && b.userData.bones.legL ? b.userData.bones.legL.scale.x : 1, 1, k))).then(() => this.tuck(b, 1));
     to = to.clone();
-    const S = this.babyS, from = b.position.clone(), r0 = b.rotation.y, r1 = r0 + spin * Math.PI * 2, pose = b.userData.pose;
+    const S = this.babyS, from = b.position.clone(), r0 = b.rotation.y, turn = spin * 0.75, pose = b.userData.pose;
     const sq = (k) => b.scale.set(S / Math.sqrt(k), S * k, S / Math.sqrt(k));
     await this.s.anim(0.13, (k) => { sq(1 - 0.16 * k); if (pose) pose.up = -0.2 * k; }, Ease.inOut);
     hsfx.peep(b.userData.ci, 'soft');
     await this.s.anim(dur, (_, p) => {
       b.position.lerpVectors(from, to, p); b.position.y += 4 * p * (1 - p) * h;
-      b.rotation.y = mix(r0, r1, Ease.inOut(p));
+      b.position.x = mix(from.x, to.x, 1 - (1 - p) ** 2); // (sideways first, so it comes down clear of whoever stands next to its place)
+      b.rotation.y = r0 + turn * Math.sin(p * Math.PI) ** 0.8; b.rotation.z = -spin * 0.1 * Math.sin(p * Math.PI * 2);
       sq(p < 0.16 ? 0.84 + 0.26 * (p / 0.16) : 1 + 0.1 * (1 - 2 * p) ** 2);
       if (pose) pose.up = 1.0 * Math.sin(Math.min(1, p * 1.15) * Math.PI);
     });
-    b.position.copy(to); b.rotation.y = r0;
+    b.position.copy(to); b.rotation.y = r0; b.rotation.z = 0;
     hsfx.nestle();
     if (!land) return;
     await this.s.anim(0.3, (_, p) => sq(1 - 0.2 * Math.exp(-p * 3.5) * Math.cos(p * 7.5 - 1.1) * Math.min(1, p * 8)));
@@ -695,7 +705,7 @@ export default class HatchLesson extends Lesson {
     e.g.scale.set(S / Math.sqrt(k), S * k, S / Math.sqrt(k));
     // lean toward the camera's own left and right, whichever way the speckles face
     const ry = e.g.rotation.y; e.g.rotation.order = 'ZXY'; e.g.rotation.set(e.lx, ry, e.lz);
-    const glow = e.u.halo, go = e.state === 'nest' ? e.shown * e.shown * (e.hot ? 0.5 + 0.12 * Math.sin(t * 5) : 0.36) : 0;
+    const glow = e.u.halo, go = e.state === 'nest' ? e.shown * e.shown * (e.hot ? 0.5 + 0.1 * Math.sin(t * 5 + e.ph) : 0.34) * (this.level ? 0.62 / Math.sqrt(e.nest.slots.length) : 1) : 0; // (many warm eggs together share one glow)
     glow.visible = go > 0.02; glow.material.opacity = go;
   }
 
