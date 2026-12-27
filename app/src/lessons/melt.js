@@ -69,7 +69,7 @@ export default class MeltLesson extends Lesson {
     this.puddle = new Puddle(L); this.puddles = [this.puddle]; this.stage.add(this.puddle.mesh);
     this.water = new Water(this.stage, this.puddles, () => this.snd.plink());
     this.shards = []; this.tools = []; this.tool = null; this.blocks = []; this.friends = []; this.made = []; this.frozen = new Set(); this.seated = new Set();
-    this.ptr = new Map(); this.active = 0; this.worked = 0; this.phase = 'wait'; this.freed = 0; this.dripT = 0; this.coldT = 0;
+    this.ptr = new Map(); this.active = 0; this.worked = 0; this.phase = 'wait'; this.dripT = 0; this.coldT = 0;
     this.listen();
     if (L === 2) { this.party = party(this); this.party.build(); return; }
 
@@ -86,15 +86,16 @@ export default class MeltLesson extends Lesson {
       this.addTool('sun', V3(2.75, 3.05, 1.0)); this.tool = this.tools[0];
     }
     this.plan = FROZEN[L];
-    for (let i = 0; i < 2; i++) this.addBlock(i);
+    for (let i = 0; i < this.plan.length; i++) { this.addBlock(i); this.blocks[i].group.visible = i < 2; } // all made now, so no round starts with a hitch
   }
   addTool(id, home, stand = false, k = 1) {
+    let st = null;
     if (stand) {
-      const st = propModel('prop_melt_stand', { size: [0.82, 0.62, 0.82] });
+      st = propModel('prop_melt_stand', { size: [0.82, 0.62, 0.82] });
       st.position.copy(home); this.stage.add(st); st.traverse((m) => { if (m.isMesh && !m.userData.outline) { m.material = m.material.clone(); m.material.color.set(this.look.bank); } }); st.updateMatrixWorld(true);
-      home = home.clone(); home.y += 0.262;
+      home = home.clone(); home.y += id === 'icecream' ? 0.1 : 0.262; // (a cone is pushed into the snow, not balanced on its tip)
     }
-    const t = new Tool(id, home, this, k); this.stage.add(t.obj); this.tools.push(t); return t;
+    const t = new Tool(id, home, this, k); t.stand = st; this.stage.add(t.obj); this.tools.push(t); return t;
   }
   friend(who, h) {
     const g = who === 'duck' ? makeDuck(1) : makeAnimal(who), b = boxOf(g), kk = g.scale.x, k = h / (b.max.y - Math.max(0, b.min.y)) * kk;
@@ -125,7 +126,7 @@ export default class MeltLesson extends Lesson {
     return ice;
   }
   shadeFrozen(o, on) { o.traverse((m) => { if (m.isMesh && !m.userData.outline) { m.userData.sh = 1; m.receiveShadow = on; } }); }
-  addBlock(i) { const s = this.plan[i]; if (!s) return; this.blocks[i] = this.makeBlock(s, i * 7 + this.level * 3, QUEUE[Math.min(2, i - this.freed)]); }
+  addBlock(i) { const s = this.plan[i]; if (!s) return; this.blocks[i] = this.makeBlock(s, i * 7 + this.level * 3, QUEUE[Math.min(2, i)]); }
   // slides over the snow: a slow push, a long glide, a small settle
   slide(ice, to, dur) { const p = ice.group.position, a = p.clone(); return this.s.anim(dur, (_, q) => { const u = q < 0.2 ? q * q * 2.5 : q - 0.1, e = 1 - (1 - u / 0.9) ** 2; p.lerpVectors(a, to, e); ice.group.rotation.z = Math.sin(Math.min(1, q * 1.15) * Math.PI * 2) * 0.012 * (1 - q); }); }
 
@@ -133,13 +134,11 @@ export default class MeltLesson extends Lesson {
   startRound(r) {
     this.worked = 0; this.coldT = 0;
     if (this.party) { this.party.start(r); return; }
-    this.freed = r;
     const ice = this.blocks[r];
     if (r > 0) { // the next one comes from the queue, ready to rub while it is still gliding; another takes its place
       for (const q of this.shards) q.quick = true; // the last of the old ice is gone before the new one glides over it
       this.slide(ice, QUEUE[0], 1.2); this.snd.slide();
-      if (!this.blocks[r + 1]) { this.freed = r - 1; this.addBlock(r + 1); this.freed = r; }
-      if (this.blocks[r + 1]) this.slide(this.blocks[r + 1], QUEUE[1], 1.9);
+      const next = this.blocks[r + 1]; if (next) { next.group.visible = true; this.slide(next, QUEUE[1], 1.9); }
     }
     this.begin(ice);
     if (this.level === 1) { if (r) this.s.wait(0.3).then(() => this.offer(ice.spec)); else this.offer(ice.spec); }
@@ -152,7 +151,6 @@ export default class MeltLesson extends Lesson {
     for (const [id, k] of [[spec.hot, left ? 0 : 1], [spec.cold, left ? 1 : 0]]) {
       const t = this.addTool(id, spots[k], true);
       if (t.floats) { t.home.y = 0.262 + t.r * 1.02; t.pos.copy(t.home); }
-      t.stand = this.stage.children[this.stage.children.indexOf(t.obj) - 1];
       const s1 = t.stand.scale.clone(); t.size = 0.001; t.big = 0.001;
       this.s.anim(0.4, (_, p) => { const k = 0.05 + 0.95 * Ease.back(p); t.stand.scale.set(s1.x * k, s1.y * k, s1.z * k); t.size = Math.max(0.001, k); }).then(() => { t.size = 1; });
     }
@@ -280,7 +278,7 @@ export default class MeltLesson extends Lesson {
       p.speed = 0;
     }
     if (busy) { this.idle = 0; this.ladder = 0; }
-    for (const b of this.blocks) if (b && !b.dead) this.tend(b, dt, t);
+    for (const b of this.blocks) if (b && !b.dead && b.group.visible) this.tend(b, dt, t);
     if (this.ice && this.phase === 'melt' && !this.party?.owns) this.watch(this.ice);
     for (const q of this.tools) q.update(dt, this.puffs, this.flakes);
     this.breakUp(dt);
@@ -465,13 +463,19 @@ export default class MeltLesson extends Lesson {
   // ================================================================ the end
   onFinale() { this.phase = 'done'; this.ptr.clear(); this.busyCam = true; for (const t of this.tools) { t.held = 0; t.glad = 8; } if (this.level === 1) this.clearTools(); if (this.party) this.party.finale(); }
   creationView() {
-    const b = new T.Box3(), v = V3(0, 0, 0); for (const g of [...this.friends, ...this.made]) { if (g.parent !== this.stage) continue; g.getWorldPosition(v); const w = Math.max(0, (g.userData.half || 0.6) - 0.5); b.expandByPoint(v.clone().setX(v.x - w)); b.expandByPoint(v.clone().set(v.x + w, g.userData.tall || 1.2, v.z)); }
-    if (this.fire) b.expandByPoint(this.fire.position);
+    // everyone where they will be: the last friend is still on the way to the fire
+    const b = new T.Box3(), v = V3(0, 0, 0), all = new Set([...this.friends, ...this.made]), at = (p, half) => { b.expandByPoint(v.set(p.x - half, 0, p.z)); b.expandByPoint(v.set(p.x + half, 1.2, p.z)); };
+    for (const g of all) if (g.parent === this.stage && (this.party || g.userData.toy)) at(g.position, Math.max(0, (g.userData.half || 0.6) - 0.5));
+    if (this.lay) for (const q of Object.values(this.lay.seats)) at(q.at, 0.2);
+    if (this.fire) at(this.fire.position, 0);
     const c = b.getCenter(V3(0, 0, 0)), sz = b.getSize(V3(0, 0, 0)), th = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), a = innerWidth / innerHeight;
-    const d = Math.max((sz.x / 2 + 1.0) / (th * a), 1.5 / (th * 0.62)) + sz.z / 2;
-    const look = V3(c.x, 1.15, c.z);
-    const s = this.tools[0]; if (s && s.id === 'sun') s.home.set(c.x - 0.6 + d * th * a * 0.55, 3.2, c.z + 0.4), s.wait = 0; // up on the right, clear of the home button
-    return { pos: V3(c.x - 0.6, 2.9, c.z + d), look };
+    const d = Math.max((sz.x / 2 + 1.0) / (th * a), 1.5 / (th * 0.62)) + sz.z / 2, look = V3(c.x, 1.15, c.z), pos = V3(c.x - 0.6, 2.9, c.z + d);
+    const sun = this.tools[0];
+    if (sun && sun.id === 'sun') { // up on the right of the picture, whole, clear of the buttons and the caption
+      const f = look.clone().sub(pos).normalize(), r = V3(0, 0, 0).crossVectors(f, _up).normalize(), u = V3(0, 0, 0).crossVectors(r, f), D = d - 0.4;
+      sun.home.copy(pos).addScaledVector(f, D).addScaledVector(r, 0.62 * th * a * D).addScaledVector(u, 0.62 * th * D); sun.wait = 0;
+    }
+    return { pos, look };
   }
   creationObjects() { return [...new Set([...this.friends, ...this.made])]; }
   onAdmirePoke(o, i, n) { if (o.userData.face) { poke(this.s, o); return; } sfx.step(i, n || 6, { soft: true }); hop(this.s, o.parent === this.stage ? o : this.fox, 0.3, 0.36); }
