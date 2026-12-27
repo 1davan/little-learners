@@ -41,7 +41,7 @@ const TAIL_ROOM = { kitten: 0.08, hedgehog: 0.08 }; // these two stick out behin
 const FRONT_IN = 0.7;  // the friend says hello in front of its cover, a little toward the middle (always in frame)
 const FRONT_Z = 2.35;  // (covers are held up while she says hello there)
 const OUT_Z = 1.9;     // where a found friend hops out to, from under its raised cover
-const LANE_Z = -1.7;   // the lane behind the covers (found friends walk to their seat on the bench from here)
+const LANE_Z = -1.63;  // the lane behind the covers (found friends walk to their seat on the bench from here)
 const BENCH_Z = -3.0;  // the watching bench at the back (its seats are the keepsake tray)
 const BENCH_X = 0;
 const SEAT_GAP = 1.35;
@@ -201,6 +201,7 @@ export default class PotsLesson extends Lesson {
     for (const p of this.pots) {
       if (p === this.hidePot) continue;
       const g = p === frogPot ? (this.frog = makeGag('frog')) : makeGag(this.gagKinds[this.gagI++ % this.gagKinds.length]);
+      if (g.userData.gag === 'frog') g.userData.noLook = true; // (it keeps still under there too)
       g.visible = false; // under its cover (shown as soon as her finger starts lifting it; the frog hops in later)
       g.position.set(p.position.x, 0, p.position.z);
       g.rotation.set(0, g.userData.gag === 'sock' ? 0.5 : 0, 0);
@@ -261,9 +262,10 @@ export default class PotsLesson extends Lesson {
     c.userData.noWalk = true; // a hop, not a walk
     const arc = Math.max(0.12, Math.min(0.32, LIFT - 0.14 - (HEIGHT[c.userData.hider] ?? 1.3))); // head stays under the rim
     return this.s.anim(SHOW.hop, (e, q) => { c.position.lerpVectors(from, to, e); c.position.y = Math.sin(q * Math.PI) * arc; }, Ease.inOut)
-      .then(() => { c.position.copy(to); c.userData.noWalk = false; this.crouch(c, DUCK, 0.18); });
+      .then(() => { c.position.copy(to); c.userData.noWalk = false; c.userData.noLook = true; this.crouch(c, DUCK, 0.18); });
   }
-  // it ducks down small as the cover comes over it, and springs up when it is found
+  // it ducks down small as the cover comes over it and keeps still in there (noLook: no stretching or wing flapping,
+  // which would reach through the wall), and springs up when it is found
   crouch(c, k, dur, ease = Ease.inOut) {
     const b = c.userData.baseScale ?? 1, k0 = c.scale.y / b;
     return this.s.anim(dur, (e) => { const q = k0 + (k - k0) * e; c.scale.set(b / Math.sqrt(q), b * q, b / Math.sqrt(q)); }, ease);
@@ -453,7 +455,7 @@ export default class PotsLesson extends Lesson {
     c.rotation.set(0, 0, 0);
     if (!lifting) await this.beat(p, 0.4); // (a drag already held the breath in her finger)
     if (this.dead) return;
-    this.s.wait(lifting ? 0 : 0.3).then(() => this.crouch(c, 1, 0.45, Ease.back)); // up it pops, once there is room
+    this.s.wait(lifting ? 0 : 0.3).then(() => { u.noLook = false; this.crouch(c, 1, 0.45, Ease.back); }); // up it pops, once there is room
     await this.lift(p);
     if (this.dead) return;
     c.scale.setScalar(u.baseScale ?? 1);
