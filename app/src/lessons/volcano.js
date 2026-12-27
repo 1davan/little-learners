@@ -184,7 +184,7 @@ export default class VolcanoLesson extends Lesson {
     g.breath += (b.air - g.breath) * Math.min(1, dt * 14);
     const out = F < -0.03 && b.air > 0.015 ? clamp(-F * 1.6, 0, 1) : 0; g.blow += (out - g.blow) * Math.min(1, dt * 9);
     vsfx.breath(Math.abs(F) > 0.04 ? F : 0);
-    if (b.held) this.idle = 0;
+    if (b.held) { this.idle = 0; if (g.special === 'happy') g.feel(null); }
     if (b.brim > 1.4 && this.phase === 'breathe') { b.brim = -8; this.say('Let go!'); }      // (she is holding on and on: he is full)
     if (F > 0.1) this.exhale = 0;
     else if (out > 0.2) {
@@ -241,8 +241,8 @@ export default class VolcanoLesson extends Lesson {
     const g = this.guy; this.rubV = Math.max(0, (this.rubV || 0) - dt * 3.2);
     if (this.f.on && this.f.what === 'stroke') vsfx.stroke(this.rubV);
     if (this.phase !== 'stroke') return;
-    const c = g.cooled(); g.mood = Math.max(g.mood, 0.62 + 0.36 * clamp(c / 0.72));
-    if (c > 0.72) this.allCalm();
+    const c = g.cooled(); g.mood = Math.max(g.mood, 0.62 + 0.36 * clamp(c / 0.68));
+    if (c > 0.68) this.allCalm();
   }
 
   // ---------------- smoke clouds to sweep away (Level 1, every second round) ----------------
@@ -390,12 +390,16 @@ export default class VolcanoLesson extends Lesson {
   cuddle(th) {
     this.phase = 'rest'; const g = this.guy, y0 = th.g.position.y, x0 = th.g.position.x - HIM, z0 = th.g.position.z, r0 = th.g.rotation.y;
     // (he walks round the front of him, never through him)
-    const a0 = Math.atan2(x0, z0), d0 = Math.hypot(x0, z0), dur = 0.45 + 0.22 * Math.abs(a0 - SIDE); this.friendD = SNUG;
+    const a0 = Math.atan2(x0, z0), d0 = Math.hypot(x0, z0), dur = 0.55 + 0.42 * Math.abs(a0 - SIDE); this.friendD = SNUG;
+    // (and with a little hop past the cup, when it stands in his way)
+    const cup = this.kept.find((k) => k.kind === 'drink'), hop = (q, e) => (cup ? 0.8 * Math.min(1, e * 4) * Math.pow(Math.max(0, Math.cos(clamp((q + 0.283) / 0.75, -1, 1) * Math.PI / 2)), 0.8) : 0);
+    // (the next thing is ready for her while he is still on his way)
+    this.s.wait(dur * 0.5).then(() => { g.heat = 0; this.heat0 = 0; g.mood = 0.8; g.feel('happy'); this.afterJob(); this.s.wait(dur * 0.5 + 0.9).then(() => { if (g.special === 'happy') g.feel(null); }); });
     th.gone = true; delete th.leaving; this.kept.push(th); this.friend = th; const face = th.g.userData.model.userData.face;
-    this.s.anim(dur, (e, p) => { const q = a0 + (SIDE - a0) * e, d = Math.max(d0 + (SNUG - d0) * e, SNUG * Math.min(1, e * 3)) + Math.sin(p * Math.PI) * 0.12; th.g.position.set(HIM + Math.sin(q) * d, y0 + (th.lift * 0.88 - y0) * e, Math.cos(q) * d); th.g.rotation.y = r0 + (0.4 - r0) * e; th.g.scale.setScalar(1 - 0.12 * e); }, Ease.inOut).then(() => {
+    this.s.anim(dur, (e, p) => { const q = a0 + (SIDE - a0) * e, d = Math.max(d0 + (SNUG - d0) * e, SNUG * Math.min(1, e * 3)) + Math.sin(p * Math.PI) * 0.12; th.g.position.set(HIM + Math.sin(q) * d, y0 + (th.lift * 0.88 - y0) * e + hop(q, e), Math.cos(q) * d); th.g.rotation.y = r0 + (0.4 - r0) * e; th.g.scale.setScalar(1 - 0.12 * e); }, Ease.inOut).then(() => {
       this.snug = true;
-      if (face) setFace(face, 'joy'); g.feel('happy'); g.lean = -0.09; g.pat(0.8); vsfx.purr(); g.heat = 0; this.heat0 = 0; this.heart(0.42, -0.9); this.heart(0.36, -0.3);
-      this.s.anim(0.5, (e) => { th.g.rotation.z = -0.13 * e; }, Ease.out); this.guy.mood = 0.8; this.afterJob(); this.s.wait(1.4).then(() => { g.feel(null); if (face) setFace(face, 'happy'); });
+      if (face) setFace(face, 'joy'); g.lean = -0.09; g.pat(0.8); vsfx.purr(); this.heart(0.42, -0.9); this.heart(0.36, -0.3);
+      this.s.anim(0.5, (e) => { th.g.rotation.z = -0.13 * e; }, Ease.out); this.s.wait(1.4).then(() => { if (face) setFace(face, 'happy'); });
     });
   }
 

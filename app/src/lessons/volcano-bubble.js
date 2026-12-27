@@ -6,7 +6,7 @@
 import * as T from '../three.js';
 import { glow } from '../engine/scenery.js';
 
-const REST = 0.62, FULL = 1.05, LIGHTS = 26, GULP = 0.3, LEAST = 0.1;      // (GULP: the little breath a quick tap gives; LEAST: what every press is worth, however hurried)
+const REST = 0.62, FULL = 1.05, LIGHTS = 26, GULP = 0.3, LEAST = 0.1;      // (GULP: the little breath a quick tap gives; LEAST: what every press is worth, however hurried; a long hold is worth more)
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const HOME = new T.Vector3(1.95, 1.62, 1.5);
 
@@ -49,7 +49,8 @@ export function makeBubble() {
   // the ring of little lights that shows how big a full breath is: they come on one after the other as it fills
   const ring = new T.InstancedMesh(new T.SphereGeometry(0.055, 10, 8), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }), LIGHTS);
   ring.renderOrder = 59; ring.frustumCulled = false; ring.position.copy(HOME);
-  const halo = glow(0xffe2a0, 4.2, 0); halo.renderOrder = 58; halo.position.z = -0.4; g.add(halo);
+  const halo = glow(0xffe2a0, 3.7, 0); halo.material.depthTest = false;      // (or the ground would cut it off in a line)
+  halo.renderOrder = 58; halo.position.z = -0.4; g.add(halo);
   const M = new T.Matrix4(), OFF = new T.Color(0xffd9e4), ON = new T.Color(0xffb52e), C = new T.Color();
   const R = FULL + 0.12;
   const pos = new T.Vector3(), aim = new T.Vector3(), off = new T.Vector3(), dent = new T.Vector3(0, 0, 1), v = new T.Vector3();
@@ -80,7 +81,7 @@ export function makeBubble() {
       }
       dent.copy(p).sub(g.position); dent.z = Math.max(0.35, b.radius * 0.9); dent.normalize();
     },
-    release() { if (!held) return; held = b.held = false; aim.copy(HOME); sqv += 1.2; if (b.air < GULP && tDown < 0.6) gulp = GULP; b.peak = Math.max(b.peak, b.air, gulp); },
+    release() { if (!held) return; held = b.held = false; floor += Math.min(0.5, tDown * 0.12); aim.copy(HOME); sqv += 1.2; if (b.air < GULP && tDown < 0.6) gulp = GULP; b.peak = Math.max(b.peak, b.air, gulp); },
     update(dt, t) {
       const h = Math.min(dt, 1 / 30); tDown += dt;
       here += ((want ? 1 : 0) - here) * Math.min(1, dt * (want ? 9 : 5));
