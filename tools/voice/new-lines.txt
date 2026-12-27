@@ -1764,3 +1764,4 @@ Put the bone on!
 Put it in the bucket!
 Try another place!
 Stroke the dinosaur!
+Rub the bones!

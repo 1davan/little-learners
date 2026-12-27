@@ -17,12 +17,13 @@ import { setFace, blink } from '../engine/faces.js';
 import { scMesh } from '../engine/scenery.js';
 import { propModel } from '../engine/prop-models.js';
 import { makeSand, fingerOnSand, DEPTH } from './dig-sand.js';
-import { SPECIES, NAMES, TOYS, boneMesh, boneThing, toyThing, ghostBone, makeSkin } from './dig-bones.js';
+import { SPECIES, NAMES, TOYS, boneMesh, boneThing, toyThing, ghostBone, glowRound, setGround, makeSkin } from './dig-bones.js';
 import { dsfx } from './dig-sound.js';
 
 const TILT = 0.42, TRAY = new T.Vector3(0, 1.0, 2.75);   // the sand box, propped up toward her
 const FY = 1.5, FZ = -0.45, S = 1.35;                    // the stone's top, the dinosaur's place on it, its size
-const BRUSH = 0.38;                                      // her fingertip in the sand
+const BRUSH = 0.36;                                      // her fingertip in the sand
+const WAY = [14, 12, 12];                                // about how far she rubs (in tray units, 150 px each) to free one thing, per level
 const canvas = document.getElementById('c');
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, t) => a + (b - a) * t;
@@ -31,7 +32,9 @@ const _v = new T.Vector3(), _p = new T.Vector3(), _q = new T.Quaternion(), _e = 
 const X = new T.Vector3(1, 0, 0), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
 // a bone lies on its side: its nose end to the right, its back away from her, its left flank up
 const LAY = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3(0, -1, 0), new T.Vector3(0, 0, -1), new T.Vector3(1, 0, 0)));
+const LAYS = new T.Quaternion().setFromAxisAngle(X, 0.45).multiply(LAY); // the head: rolled a little, so its sleeping face shows
 const LEAN = new T.Quaternion().setFromAxisAngle(X, -1.05); // other things lie on their backs
+const LAYB = new T.Quaternion().setFromAxisAngle(X, -1.36); // a pair of legs: on its back, toes up, feet toward her
 
 export default class DigLesson extends Lesson {
   get sp() { return SPECIES[this.level]; }
@@ -44,17 +47,19 @@ export default class DigLesson extends Lesson {
     this.things = []; this.ghosts = {}; this.placed = 0;
     this.total = sp.rounds.flat().length;
     this.fingers = new Map(); this.at = { x: innerWidth / 2, y: innerHeight / 2 };
-    this.rubT = 0; this.rubV = 0; this.checkT = 0; this.stroke = 0; this.strokeT = 0; this.rev = 0;
+    this.rubT = 0; this.rubV = 0; this.rubD = 0; this.checkT = 0; this.stroke = 0; this.strokeT = 0; this.rev = 0; this.revTo = 0;
+    this.shown = {}; this.told = '';
 
     const tray = this.tray = new T.Group();
     tray.position.copy(TRAY); tray.rotation.x = TILT;
     tray.add(scMesh('prop_dig_tray', 'prop_dig_tray', { ink: 0.022 }), scMesh('prop_dig_tray', 'pegs', { ink: 0.014 }));
-    const sand = this.sand = makeSand([{}, { top: 0xf2d7a6, deep: 0xc39560, floor: 0xa3764c }, { top: 0xe8c186, deep: 0xb07e50, floor: 0x916443 }][this.level]);
+    const sand = this.sand = makeSand([{ top: 0xdfb268, deep: 0xab7a44, floor: 0x8f6238 }, { top: 0xdbb988, deep: 0xae8354, floor: 0x916844 }, { top: 0xd8ab6c, deep: 0xa2713f, floor: 0x865a38 }][this.level]);
     tray.add(sand.mesh, sand.grains);
     root.add(tray);
     tray.updateMatrixWorld(true);
     this.trayInv = tray.matrixWorld.clone().invert();
     this.trayQ = tray.quaternion.clone();
+    setGround(tray);
 
     const rock = new T.Group();
     rock.add(scMesh('prop_dig_rock', 'prop_dig_rock', { ink: 0.026 }), scMesh('prop_dig_rock', 'moss', { ink: 0.016 }));
@@ -78,12 +83,13 @@ export default class DigLesson extends Lesson {
     this.pip.position.set(-4.35, FY - 0.12, FZ + 0.1); this.pip.rotation.y = 0.5;
     this.pip.scale.setScalar(0.72); this.pip.userData.baseScale = 0.72;
     if (this.level === 2) {
-      seat(4.2);
+      seat(3.95).scale.set(1.12, 1, 1.12);
       const b = this.bucket = propModel('prop_dig_pail');
-      b.position.set(4.2, FY - 0.12, FZ + 0.1);
+      b.position.set(3.95, FY - 0.12, FZ + 0.1);
       b.rotation.y = -0.25;
       root.add(b);
-      this.bucketAt = b.position.clone().add(_v.set(0, 0.78, 0));
+      this.bucketAt = b.position.clone().add(_v.set(0, 0.85, 0));
+      this.bucketGlow = glowRound(b); this.bk = 0; this.bn = 0;
     }
     this.fit();
     this.bury(0, true);
@@ -107,7 +113,7 @@ export default class DigLesson extends Lesson {
   // The closest view that holds the whole tray, the whole dinosaur under the caption, Pip and the bucket.
   fit() {
     const dir = new T.Vector3(0, -0.262, -1).normalize(), from = new T.Vector3(0, 4.28, 8.9);
-    const wide = this.level === 2 ? 5.05 : 0;
+    const wide = this.level === 2 ? 5.0 : 0;
     const pts = [[-3.5, 0.17, 1.7], [3.5, 0.17, 1.7]].map((p) => this.tray.localToWorld(new T.Vector3(...p)));
     const side = [new T.Vector3(-5.0, FY + 0.6, FZ), new T.Vector3(wide || 2.2, FY + 0.6, FZ)];
     const top = new T.Box3().setFromObject(this.frame).max.y;
@@ -127,9 +133,9 @@ export default class DigLesson extends Lesson {
   // where a thing lies: tray-space x, z, height of its middle, and its turn on the sand
   poseIn(th, y, turn = th.turn, out = th.obj) {
     out.position.set(th.x, y, th.z).applyMatrix4(this.tray.matrixWorld);
-    out.quaternion.copy(this.trayQ).multiply(_q.setFromAxisAngle(Y, turn)).multiply(th.bone ? LAY : LEAN);
+    out.quaternion.copy(this.trayQ).multiply(_q.setFromAxisAngle(Y, turn)).multiply(!th.bone ? LEAN : th.back ? LAYB : th.id === 'skull' ? LAYS : LAY);
   }
-  flat(th, k) { const a = th.bone ? 'x' : 'z'; th.squash.scale[a] = mix(th.s0, 1, k); }
+  flat(th, k) { th.squash.scale[th.flatAxis] = mix(th.s0, 1, k); }
 
   bury(r, now = false) {
     const sand = this.sand;
@@ -140,21 +146,23 @@ export default class DigLesson extends Lesson {
       Object.assign(th, { x, z, turn, n: i + 1, r, state: 'buried', wrong: 0, wig: 0, k: 0, q: new T.Quaternion(), off: { x: 0, y: 0 } });
       th.S = th.bone ? S : 1;
       th.obj.scale.setScalar(th.S);
-      th.reach = (Math.max(th.size.y, th.size.z, th.bone ? 0 : th.size.x) * th.S) / 2;
-      th.s0 = Math.min(1, 0.58 / ((th.bone ? th.size.x : th.size.z) * th.S));
+      th.reach = (Math.max(th.size.y, th.wide) * th.S) / 2;
+      th.s0 = Math.min(1, (th.back && th.bone ? 0.72 : 0.6) / (th.size[th.flatAxis] * th.S));
       this.flat(th, 0);
       this.root.add(th.obj);
-      // just deep enough that its highest bit peeks out of the smooth sand
+      // just deep enough that its highest parts stand out of the smooth sand: enough to see that something is there, and what
       this.poseIn(th, -0.25);
       sand.bury(th.obj, th.n, this.trayInv);
-      th.y = -0.25 + (1.17 - sand.reach(th.n, 0.05)) * DEPTH;
+      th.y = -0.25 + (1.12 - sand.reach(th.n, th.id === 'skull' ? 0.34 : /plates|tail/.test(th.id) || !th.bone ? 0.28 : 0.16)) * DEPTH;
       sand.unbury(th.n);
       this.poseIn(th, th.y);
       sand.bury(th.obj, th.n, this.trayInv);
       return th;
     });
     this.things = this.things.filter((t) => t.state === 'placed' || t.state === 'flying').concat(list);
-    sand.rake(now ? 0 : 0.85, list.map((t) => ({ x: t.x, z: t.z, r: t.reach })));
+    const lie = list.map((t) => ({ n: t.n, x: t.x, z: t.z, r: t.reach, way: WAY[this.level] * (t.id === 'skull' ? 1.5 : t.bone ? 1 : 1.2) }));
+    sand.rake(now ? 0 : 0.85, lie);
+    sand.settle(lie, BRUSH, 0.6);
     if (!now) {
       // the old holes run full first; then the next bone pushes its tip up through the smooth sand
       for (const t of list) { t.rise = 1; this.poseIn(t, t.y - 0.55); t.obj.visible = false; }
@@ -171,7 +179,7 @@ export default class DigLesson extends Lesson {
     this.goPending = false; // she has started: no late Go! badge
     if (this.phase !== 'dig') { this.pet(f, 0); return; }
     f.p = fingerOnSand(this.tray, f.x, f.y);
-    if (f.p) this.rub(f.p, f.p);
+    if (f.p) this.rub(f.p, f.p, true);
   }
   touchMove(e) {
     const f = this.fingers.get(e.pointerId);
@@ -192,9 +200,11 @@ export default class DigLesson extends Lesson {
   touchUp(e) { if (e.isTrusted) this.fingers.delete(e.pointerId); }
 
   // the finger goes from a to b over the sand
-  rub(a, b) {
+  rub(a, b, pat = false) {
     const d = Math.hypot(b.x - a.x, b.z - a.z);
-    const moved = this.sand.dig(a.x, a.z, b.x, b.z, BRUSH);
+    if (!d && !pat) return;
+    const moved = this.sand.dig(a.x, a.z, b.x, b.z, BRUSH, pat);
+    this.rubD += d + (pat ? 0.3 : 0); this.rubAt = b;
     this.rubV = Math.min(1, this.rubV + d * 0.55 + Math.min(0.35, moved * 0.004));
     this.rubT = 0.12;
   }
@@ -202,8 +212,8 @@ export default class DigLesson extends Lesson {
   // ---------------------------------------------------------------- a bone works loose
   look() {
     // how much of it must show: 60 %, and less the longer she has been rubbing
-    const need = Math.max(0.36, 0.6 - 0.02 * Math.max(0, this.digT - 5));
-    for (const th of this.things) if (th.state === 'buried' && !th.rise && this.sand.seen(th.n) >= need) this.free(th);
+    const need = Math.max(0.32, 0.6 - 0.04 * Math.max(0, this.digT - 5));
+    for (const th of this.things) if (th.state === 'buried' && !th.rise) { th.seen = this.sand.seen(th.n) / need; if (th.seen >= 1) this.free(th); }
   }
   async free(th) {
     th.state = 'popping';
@@ -220,18 +230,21 @@ export default class DigLesson extends Lesson {
     if (this.dead) return;
     th.y = y1; this.poseIn(th, th.y);
     dsfx.pat();
-    th.state = 'free'; th.home = th.obj.position.clone(); th.freeQ = th.obj.quaternion.clone(); th.freeT = 0;
+    th.state = 'free'; this.loose = th; th.home = th.obj.position.clone(); th.freeQ = th.obj.quaternion.clone(); th.freeT = 0;
     th.choices = this.placesFor(th);
     th.drag = input.addDrag(th.obj, {
       radius: Math.max(0.55, th.reach * 0.85), magnet: 0, sound: () => dsfx.lift(),
       zones: () => th.choices, onPick: () => this.pick(th), onMove: () => this.carry(th, 0), onDrop: (z, o) => this.drop(th, z, o),
     });
     this.idle = 0; this.ladder = 0;
-    this.prompt();
+    if (!this.held) this.tell();
     // her finger is still on it: the bone comes along, no need to lift and press again
     const c = project(th.obj.position), r = Math.max(screenRadius(th.obj.position, th.reach), 50);
     for (const [id, f] of this.fingers) if (!this.held && Math.hypot(f.x - c.x, f.y - c.y) < r) { this.hand(id, f); break; }
-    if (!this.held && !this.shownPut) { this.shownPut = true; this.playDemo(); }
+    // the first bone, and the first thing for the bucket: the hand shows where it goes
+    const kind = th.bone ? 'bone' : 'toy';
+    if (!this.held && !this.shown[kind]) { this.shown[kind] = true; this.playDemo(); }
+    this.digT = 0;
   }
   // pass a finger that is already down to the engine's drag
   hand(id, f) {
@@ -249,10 +262,10 @@ export default class DigLesson extends Lesson {
     const zone = (id) => { const pos = id === 'bucket' ? this.bucketAt : this.spot(id); return { id, pos, right: id === (th.bone ? th.id : 'bucket'), radius: this.level === 0 ? 1.7 : id === 'bucket' ? 1.05 : 0.95 }; };
     let ids = [];
     if (th.bone) ids.push(th.id);
-    if (!th.wrong) {
+    if (!th.wrong && (this.level === 1 || th.r > 0)) { // (on Level 3 the first two things show just their own place)
       // a second place: the other bone of this dig, or the next one still missing
       const mates = this.things.filter((t) => t.r === th.r && t !== th && t.bone && t.state !== 'placed').map((t) => t.id);
-      const other = this.level > 0 && (mates[0] || open.filter((b) => b !== th.id).pop());
+      const other = this.level > 0 && (mates[0] || open.find((b) => b !== th.id && b !== 'skull') || open.find((b) => b !== th.id));
       if (other) ids.push(other);
       if (this.bucket) ids.push('bucket');
     } else if (!th.bone) ids = ['bucket'];
@@ -260,13 +273,15 @@ export default class DigLesson extends Lesson {
   }
   pick(th) {
     th.state = 'held'; th.token = null; th.wig = 0;
-    this.held = th; this.glow = null;
+    this.held = th; this.loose = th;
+    this.shown[th.bone ? 'bone' : 'toy'] = true;
     for (const f of this.fingers.values()) f.p = null;
     fx.clearHands();
     th.choices = this.placesFor(th);
     const c = project(th.obj.position);
     th.off.x = c.x - this.at.x; th.off.y = c.y - this.at.y;
     th.lean = 0; th.px = this.at.x;
+    this.tell(); // the words are always about the thing in her hand
   }
   // The bone rides on her finger. Low down it is over the sand; as it goes up it moves back to stand in front of the frame,
   // and turns upright, the way it will sit there.
@@ -285,8 +300,11 @@ export default class DigLesson extends Lesson {
     const lowY = project(th.home).y, highY = project(this.middle).y;
     const f = smooth((lowY - sy) / Math.max(40, lowY - highY)), z = mix(th.home.z + 0.35, FZ + 1.45, f);
     // never past the window's edge, and never into the sand: a low finger draws it toward the front of the tray instead
-    const edge = Math.min(screenRadius(th.obj.position, th.reach), innerWidth * 0.12);
-    sx = clamp(sx, edge, innerWidth - edge); sy = clamp(sy, edge, innerHeight - edge * 0.6);
+    const edge = Math.min(screenRadius(th.obj.position, th.reach * 1.04 + 0.15) + 8, innerWidth * 0.3), corner = m * 0.15;
+    sx = clamp(sx, edge, innerWidth - edge);
+    // (and it slides under the two round buttons in the top corners, not over them)
+    const under = smooth(Math.max(corner - (sx - edge), sx + edge - (innerWidth - corner)) / 70);
+    sy = clamp(sy, edge + corner * 0.9 * under, innerHeight - edge);
     const over = (zz) => TRAY.y + (TRAY.z - zz) * Math.tan(TILT) + th.size.y * th.S * 0.5 * th.k + 0.06;
     let p = screenToPlaneZ(sx, sy, z);
     if (!p) return;
@@ -310,11 +328,15 @@ export default class DigLesson extends Lesson {
     this.held = null; this.near = null;
     if (th.state === 'placed' || th.state === 'flying') return;
     this.pose(th);
-    if (tapped) { this.back(th); this.wake(th); this.showHint(false); return; } // a tap: it wiggles and the hand shows the way
+    if (tapped) { this.back(th); this.showMe(th); return; }
     if (!zone) { this.back(th); return; }
     if (zone.right) this.put(th); else this.no(th, zone);
   }
-  wake(th) { th.wig = 1; }
+  // a tap never does the job: the thing gives a wiggle, and the hand shows how it is carried
+  showMe(th) {
+    this.loose = th; th.wig = 1; this.tell();
+    fx.clearHands(); this.showHint(false);
+  }
   // back to where it lay
   async back(th) {
     th.state = 'free';
@@ -332,7 +354,8 @@ export default class DigLesson extends Lesson {
     th.wrong++;
     th.state = 'free';
     const tok = (th.token = {}), o = th.obj, p0 = o.position.clone();
-    this.redirect(th.wrong > 1 ? this.promptText() : 'Try another place!', {});
+    this.loose = th;
+    this.redirect(th.wrong > 1 ? this.promptText() : 'Try another place!', {}); this.told = '';
     th.choices = this.placesFor(th);
     if (zone.id === 'bucket') this.nudgeBucket();
     // it bumps the place, shakes its head and goes back to the sand
@@ -368,32 +391,28 @@ export default class DigLesson extends Lesson {
       dsfx.click(i, this.total);
       this.jolt(0.03);
     } else {
-      const s = TOYS[th.id].top || TOYS[th.id].sit, b = this.bucket.position, to = new T.Vector3(b.x + s[0], b.y + s[1], b.z + s[2]), over = to.clone(); over.y = b.y + 1.5;
-      const q1 = new T.Quaternion().setFromEuler(new T.Euler(s[3], s[4], s[5]));
-      await this.s.anim(clamp(0.18 + from.distanceTo(over) * 0.11, 0.26, 0.8), (e) => { o.position.lerpVectors(from, over, e); o.quaternion.copy(q0).slerp(q1, e); this.flat(th, mix(smooth(k0), 1, e)); }, Ease.inOut);
-      this.sinkOld(0.3);
-      await this.s.anim(0.2, (e) => o.position.lerpVectors(over, to, e), Ease.in);
+      // over the rim, and down into its own seat in the bucket's sand, where it stays for good
+      // (it rides with the bucket from here on, however that leans or gives)
+      const s = TOYS[th.id].sit, to = new T.Vector3(s[0], s[1], s[2]), over = to.clone(); over.y += 0.8;
+      this.bucket.attach(o);
+      const f0 = o.position.clone(), r0 = o.quaternion.clone(), q1 = new T.Quaternion().setFromEuler(new T.Euler(s[3], s[4], s[5]));
+      await this.s.anim(clamp(0.18 + f0.distanceTo(over) * 0.11, 0.26, 0.8), (e) => { o.position.lerpVectors(f0, over, e); o.quaternion.copy(r0).slerp(q1, e); this.flat(th, mix(smooth(k0), 1, e)); }, Ease.inOut);
+      await this.s.anim(0.24, (e) => o.position.lerpVectors(over, to, e), Ease.in);
       if (this.dead) return;
       dsfx.drop(); this.nudgeBucket();
-      // down in the pail it needs no shadow; the shell and the boot are out of sight once two things lie on them
-      o.traverse((m) => { m.castShadow = false; });
-      const inside = this.things.filter((t) => !t.bone && t.state === 'placed');
-      inside.slice(0, -1).forEach((t) => { if (t.sunk) t.obj.visible = false; });
     }
     th.state = 'placed';
     for (const t of this.things) if (t.state === 'free') t.choices = this.placesFor(t);
-    if (!last) { if (th.bone) this.say(NAMES[th.id], { voice: false }); return; }
+    if (!last) {
+      // one more thing in this dig: a look at what she did, then straight on to the other one
+      if (th.bone) { this.say(NAMES[th.id], { voice: false }); await this.wait(0.8); if (this.dead) return; }
+      this.told = '';
+      if (this.phase === 'dig' && !this.held) { this.tell(); this.nudge(); }
+      return;
+    }
     while (this.busy && !this.dead) await this.wait(0.05);
     if (this.dead) return;
     this.success(o.getWorldPosition(new T.Vector3()), th.bone ? NAMES[th.id] : '', th.r + 1 < this.totalRounds ? { payoff: this.wait(0.3), still: 0.3 } : { payoff: this.wait(0.1), still: 0.1 });
-  }
-  // what rested at the pail's rim settles down inside as the next thing lands
-  sinkOld(sec) {
-    for (const t of this.things) if (!t.bone && t.state === 'placed' && TOYS[t.id].top && !t.sunk) {
-      t.sunk = true;
-      const s = TOYS[t.id].sit, b = this.bucket.position, p0 = t.obj.position.clone(), p1 = new T.Vector3(b.x + s[0], b.y + s[1], b.z + s[2]), q0 = t.obj.quaternion.clone(), q1 = new T.Quaternion().setFromEuler(new T.Euler(s[3], s[4], s[5]));
-      this.s.anim(sec, (e) => { t.obj.position.lerpVectors(p0, p1, e); t.obj.quaternion.copy(q0).slerp(q1, e); }, Ease.inOut);
-    }
   }
   // the whole frame answers a bone going in
   jolt(a) {
@@ -403,13 +422,17 @@ export default class DigLesson extends Lesson {
   nudgeBucket() { if (this.bucket) input.press(this.bucket, 110); }
 
   // ---------------------------------------------------------------- rounds, words, hints
-  startRound() { this.cue(); }
-  freeThing() { return this.held || this.things.find((t) => t.state === 'free'); }
+  startRound() { this.told = ''; this.cue(); this.told = this.promptText(); }
+  // the loose thing that matters now: the one in her hand, else the one she touched last, else the one that came up last
+  freeThing() {
+    if (this.held) return this.held;
+    return this.loose?.state === 'free' ? this.loose : this.things.find((t) => t.state === 'free');
+  }
+  tell() { const t = this.promptText(); if (t !== this.told) { this.told = t; this.prompt(); } }
   promptText() {
     const t = this.freeThing();
     if (!t) return this.phase === 'dig' ? 'Rub the sand!' : 'Stroke the dinosaur!';
-    if (!t.bone) return !this.saidBucket || t.wrong ? ((this.saidBucket = true), 'Put it in the bucket!') : 'Where does it go?';
-    return this.level === 0 || t.wrong ? 'Put the bone on!' : 'Where does it go?';
+    return t.bone ? 'Put the bone on!' : 'Put it in the bucket!';
   }
   showHint() {
     const t = this.freeThing();
@@ -435,16 +458,13 @@ export default class DigLesson extends Lesson {
   // a touch that is not on a loose bone: a place she taps, a bone that is already up, or someone to poke
   pokeAt(x, y) {
     if (this.dead) return false;
-    if (this.phase !== 'dig') return this.awake && this.onDino(x, y) ? true : super.pokeAt(x, y); // (stroking is its answer)
+    if (this.phase !== 'dig') return (this.awake || this.growing) && this.onDino(x, y) ? true : super.pokeAt(x, y); // (stroking is its answer)
     if (fingerOnSand(this.tray, x, y, 0.1)) return true;
     const loose = this.things.filter((t) => t.state === 'free');
     if (loose.length && !input.locked()) {
-      let best = null, bd = 1;
-      for (const t of loose) for (const z of t.choices) {
-        const c = project(z.pos), d = Math.hypot(c.x - x, c.y - y) / Math.max(screenRadius(z.pos, Math.min(1, z.radius)), Math.min(innerWidth, innerHeight) * 0.09) + (z.right ? 0 : 0.02);
-        if (d < bd) { bd = d; best = [t, z]; }
-      }
-      if (best) { best[0].lean = 0; if (best[1].right) this.put(best[0]); else this.no(best[0], best[1]); return true; }
+      // near one of its places: she has to bring it, a tap only shows how
+      const near = loose.some((t) => t.choices.some((z) => { const c = project(z.pos); return Math.hypot(c.x - x, c.y - y) < Math.max(screenRadius(z.pos, Math.min(1, z.radius)), Math.min(innerWidth, innerHeight) * 0.09); }));
+      if (near) { this.showMe(this.freeThing()); return true; }
     }
     let hit = null, hd = 1;
     for (const t of this.things) if (t.state === 'placed') {
@@ -460,8 +480,6 @@ export default class DigLesson extends Lesson {
   update(dt, t) {
     this.sand.tick(dt);
     if (this.phase === 'dig') {
-      // a finger that rests keeps sinking in
-      for (const f of this.fingers.values()) if (f.p && !this.held) this.sand.dig(f.p.x, f.p.z, f.p.x, f.p.z, BRUSH);
       if (this.rubT > 0) { this.rubT -= dt; this.digT += dt; }
       this.rubV *= Math.exp(-dt * 7);
       dsfx.sand(this.rubT > 0 && !this.held ? 0.15 + this.rubV : 0);
@@ -470,8 +488,11 @@ export default class DigLesson extends Lesson {
     if (this.held) this.carry(this.held, dt);
     for (const th of this.things) {
       if (th.state === 'buried') {
-        const w = th.wig > 0 ? Math.sin(th.wig * 22) * 0.06 * th.wig : 0;
-        if (th.rise > 0 || th.wig > 0 || th.moved) { this.poseIn(th, th.y - 0.55 * (th.rise || 0) + Math.abs(w) * 0.5, th.turn + w); th.moved = th.wig > 0 || th.rise > 0; if (th.rise < 0.01) th.rise = 0; }
+        // it rocks under her rubbing, more the looser it is
+        const near = this.rubT > 0 && th.seen > 0.3 && Math.hypot(this.rubAt.x - th.x, this.rubAt.z - th.z) < th.reach + 0.3;
+        th.rock = (th.rock || 0) + ((near ? th.seen : 0) - (th.rock || 0)) * Math.min(1, dt * 9);
+        const w = (th.wig > 0 ? Math.sin(th.wig * 22) * 0.06 * th.wig : 0) + Math.sin(this.rubD * 5) * 0.045 * th.rock;
+        if (th.rise > 0 || th.wig > 0 || th.rock > 0.01 || th.moved) { this.poseIn(th, th.y - 0.55 * (th.rise || 0) + Math.abs(w) * 0.5, th.turn + w); th.moved = th.wig > 0 || th.rise > 0 || th.rock > 0.01; if (th.rise < 0.01) th.rise = 0; }
       } else if (th.state === 'free' && !th.token) this.breatheOn(th, dt, t);
       else if (th.state === 'free') { if (th.obj.position.distanceTo(th.home) < 0.001) th.token = null; }
       else if (th.state === 'placed' && (th.wig > 0 || th.moved)) { th.obj.rotation.x = th.wig > 0 ? Math.sin(th.wig * 20) * 0.07 * th.wig : 0; th.moved = th.wig > 0; }
@@ -487,22 +508,38 @@ export default class DigLesson extends Lesson {
     th.k = 0; th.lean = 0; this.flat(th, 0);
     this.poseIn(th, th.y + Math.abs(w) * 0.8, th.turn + w);
   }
-  // the pale shapes: all faint, the ones to choose from breathing brightly, the one under her bone brightest
+  // the pale shapes and the bucket: the places for the thing she has now breathe, the one that fits
+  // most clearly, and the one under her hand is brightest
   lightPlaces(dt, t) {
-    const on = this.held ? this.held.choices : this.phase === 'dig' ? this.things.filter((x) => x.state === 'free').flatMap((x) => x.choices) : [];
+    const now = this.phase === 'dig' ? this.freeThing() : null, on = now ? now.choices : [];
     for (const [id, g] of Object.entries(this.ghosts)) {
       if (!g.g.visible) continue;
-      const th = this.things.find((x) => x.id === id), gone = th && (th.state === 'placed' || th.state === 'flying'), lit = !gone && on.some((z) => z.id === id), hot = lit && this.near && this.near.id === id;
-      const want = hot ? 1.15 : lit ? 0.62 + 0.3 * Math.sin(t * 3.4) : 0;
+      const th = this.things.find((x) => x.id === id), gone = th && (th.state === 'placed' || th.state === 'flying'), at = !gone && on.find((z) => z.id === id), lit = !!at, hot = lit && this.near && this.near.id === id;
+      const want = hot ? 1.15 : lit ? (0.68 + 0.3 * Math.sin(t * 3.4)) * (at.right ? 1 : 0.42) : 0;
       g.k += (want - g.k) * Math.min(1, dt * 8);
       g.a += ((gone || this.phase !== 'dig' ? 0 : 0.3) - g.a) * Math.min(1, dt * 7);
       g.g.userData.set(g.a, g.k);
       if (gone && g.a < 0.004) g.g.visible = false;
     }
+    if (this.bucket) {
+      // the bucket lights up the same way, and leans over to meet what she brings
+      const at = on.find((z) => z.id === 'bucket'), lit = !!at, hot = lit && this.near?.id === 'bucket', b = this.bucket;
+      this.bk += ((hot ? 1.15 : lit ? (0.75 + 0.3 * Math.sin(t * 3.4)) * (at.right ? 1 : 0.42) : 0) - this.bk) * Math.min(1, dt * 8);
+      this.bn += ((hot ? 1 : 0) - this.bn) * Math.min(1, dt * 9);
+      this.bucketGlow(this.bk);
+      b.rotation.z = 0.07 * this.bn;
+    }
   }
 
   // ---------------------------------------------------------------- the dinosaur wakes
-  onFinale() { this.phase = 'wake'; this.skin.g.visible = true; dsfx.sand(0); for (const f of this.fingers.values()) f.p = null; }
+  onFinale() {
+    this.phase = 'wake'; this.told = '';
+    // how far the skin has to come to cover each bone
+    const d = this.sp.dir;
+    for (const t of this.things) if (t.bone) t.under = t.centre.z * d[0] + t.centre.y * d[1] + (t.size.z * d[0] + t.size.y * d[1]) / 2 + 0.14;
+    dsfx.sand(0);
+    for (const f of this.fingers.values()) f.p = null;
+  }
   creationView() {
     const h = (this.skin?.g.userData.height || 2.4) * S, cy = FY + h * 0.48, wide = this.level === 2 && this.bucket;
     // wide enough for Pip on his stone (and the bucket on its own)
@@ -520,16 +557,18 @@ export default class DigLesson extends Lesson {
     for (const t of this.things) if (t.bone) t.wig = 0.7;
     await this.s.anim(0.55, (_, p) => { f.rotation.z = Math.sin(p * Math.PI * 7) * 0.045 * Math.sin(p * Math.PI); });
     f.rotation.z = 0;
-    // the skin grows from tail to nose; her rubbing makes it grow faster
-    this.growing = true;
+    // she rubs the bones, and the skin grows from tail to nose just as far as she has rubbed
+    this.growing = true; this.quietT = 9; this.awayT = 0;
+    this.say('Rub the bones!');
     await new Promise((res) => { this.grown = res; });
     if (this.dead) return;
-    this.growing = false;
+    this.growing = false; fx.clearHands();
     sk.done();
     for (const t of this.things) if (t.bone) t.obj.visible = false;
     this.rod.visible = false;
     this.s.tween(this.post.position, { y: -1.15 }, 0.5, Ease.inOut).then(() => { this.post.visible = false; });
     this.awake = true;
+    this.say('Stroke the dinosaur!');
     // a yawn and a stretch, then it sees her
     const o = u.pose;
     setFace(sk.face, 'yawn');
@@ -537,10 +576,14 @@ export default class DigLesson extends Lesson {
     o.k = o.hx = 0;
     setFace(sk.face, 'happy'); blink(sk.face, 2);
     this.s.tween(f.rotation, { y: 0.5 }, 1.0, Ease.inOut);
-    await this.wait(0.45);
+    await this.wait(0.2);
+  }
+  // the hand rubs to and fro over the skeleton
+  rubDemo() {
+    const c = this.middle, at = (x, y) => new T.Vector3(c.x + x, c.y + y, FZ + 0.9);
+    fx.ghostPath([at(-1.0, -0.1), at(0.9, 0.1), at(-0.9, 0.25), at(0.9, 0.4)], { mode: 'drag' });
   }
   async admire() {
-    this.say('Stroke the dinosaur!');
     const g = this.skin.g, head = () => { g.userData.head.getWorldPosition(_p); return _p.clone().add(_v.set(0, 0.45, 0.4)); };
     this.s.wait(0.7).then(() => { if (!this.strokeT && !this.dead) { const h = head(); fx.ghostPath([h.clone().add(new T.Vector3(-0.6, 0.35, 0)), h.clone().add(new T.Vector3(0.6, 0.35, 0)), h.clone().add(new T.Vector3(-0.6, 0.2, 0)), h.clone().add(new T.Vector3(0.6, 0.2, 0))], { mode: 'drag' }); } });
     let q = 0;
@@ -555,7 +598,8 @@ export default class DigLesson extends Lesson {
     if (this.phase === 'photo') return;
     if (!this.onDino(f.x, f.y)) return;
     fx.clearHands();
-    this.strokeT += d + 1;
+    this.strokeT += d + 1; this.quietT = 0; this.awayT = 0;
+    if (this.growing) this.revTo = Math.min(1, this.revTo + (d ? d / (Math.min(innerWidth, innerHeight) * 3.4) : 0.05));
     if (!this.growing && !this.awake) { // still bones: the ones under her finger clatter
       for (const t of this.things) if (t.bone && t.state === 'placed' && t.wig < 0.1) {
         t.obj.getWorldPosition(_v);
@@ -569,9 +613,15 @@ export default class DigLesson extends Lesson {
   living(dt, t) {
     const sk = this.skin, u = sk.g.userData;
     if (this.growing) {
-      this.rev = Math.min(1, this.rev + dt * (0.44 + this.stroke * 1.1));
-      sk.set(smooth(this.rev) * 0.35 + this.rev * 0.65);
-      if (this.rev >= 1) this.grown();
+      // nothing grows unless she rubs; the hand shows it again and again (only when she has long gone does it finish alone)
+      if ((this.awayT += dt) > 30) this.revTo = Math.min(1, this.revTo + dt * 0.12);
+      if ((this.quietT += dt) > (this.rubShown ? 4.5 : 0.3)) { this.quietT = 0; this.rubShown = true; this.rubDemo(); }
+      this.rev += clamp((this.revTo - this.rev) * Math.min(1, dt * 7), 0, dt * 0.6);
+      sk.set(this.rev);
+      if (this.rev > 0.45 && !this.covered) { this.covered = true; for (const x of this.things) if (x.bone) x.obj.traverse((m) => { m.castShadow = false; }); } // (the skin throws the shadow now)
+      if (this.revTo > 0) sk.g.visible = true;
+      for (const x of this.things) if (x.bone && x.obj.visible && sk.edge() > x.under) x.obj.visible = false; // (wholly inside: nobody sees it)
+      if (this.rev > 0.985 && this.revTo >= 1) { sk.set(1); this.grown(); }
     }
     this.stroke = Math.max(0, this.stroke - dt * 0.55);
     if (!this.awake || this.phase === 'photo') return;
@@ -594,6 +644,8 @@ export default class DigLesson extends Lesson {
   }
 
   // ---------------------------------------------------------------- the automatic player
+  get endWaiting() { return !!this.growing; } // (tools/autoplay.js: her part in the ending)
+  endStep() { this.quietT = this.awayT = 0; this.stroke = 1; this.revTo = Math.min(1, this.revTo + 0.4); }
   autoStep(wrongFirst) {
     if (this.phase !== 'dig' || this.autoBusy || this.held) return;
     const free = this.things.find((t) => t.state === 'free' && !t.token);

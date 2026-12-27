@@ -13,7 +13,9 @@ export const W = 6.4, D = 3.0, DEPTH = 0.5;
 const NX = 256, NZ = 120, N = NX * NZ, CX = W / NX, CZ = D / NZ;
 const TOP = 1.3;                        // the height the picture's full brightness stands for
 const TALUS = (0.86 * CX) / DEPTH;      // steepest slope that stays put, per cell
-const FIRST = 0.52;                     // one pass of the finger takes this much of the depth, straight away
+const PASS = 0.42;                      // one pass of the finger takes this much of the loose top layer (less further down)
+const PAT = 0.3;                        // and one pat this much; a finger that only rests takes nothing more
+const WASTE = 0.3;                      // the share of her rubbing that falls on sand which still covers something
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 const toX = (i) => (i + 0.5) * CX - W / 2, toZ = (j) => (j + 0.5) * CZ - D / 2;
@@ -21,9 +23,10 @@ const toX = (i) => (i + 0.5) * CX - W / 2, toZ = (j) => (j + 0.5) * CZ - D / 2;
 export function makeSand({ top = 0xeabf78, deep = 0xb9844c, floor = 0x9c6a3f } = {}) {
   const H = new Float32Array(N).fill(1);        // now
   const G = new Float32Array(N).fill(1);        // what a refill flows back to
-  const S = new Float32Array(N);                // the height when this pass over the cell began
-  const T0 = new Float32Array(N).fill(-9), T1 = new Float32Array(N).fill(-9); // this pass: first and last touch
+  const T1 = new Float32Array(N).fill(-9);      // when it was last touched
+  const K = new Float32Array(N).fill(1);        // how firm the sand is (1 = loose): over small things it is firmer
   const B = new Float32Array(N);                // the top of whatever is buried here (0 = nothing)
+  const E = new Float32Array(N);                // the same, spread out a little: where it stands clear, the sand at its foot is dark
   const own = new Uint8Array(N);                // which buried thing it is (1, 2...)
   const R = new Float32Array(N);                // a fixed roughness: edges crumble unevenly
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
@@ -55,12 +58,13 @@ float grit = pNoise(vPaint * 46.0) * 0.6 + pNoise(vPaint * 95.0) * 0.4;
 float dug = 1.0 - smoothstep(0.12, 0.94, sh + (grit - 0.5) * 0.12);
 diffuseColor.rgb = mix(mix(cTop, cDeep, dug), cFloor, 1.0 - smoothstep(0.03, 0.2, sh));
 diffuseColor.rgb *= 0.95 + 0.10 * grit - 0.13 * step(0.80, pNoise(vPaint * 31.0 + 7.0)) + 0.10 * step(0.83, pNoise(vPaint * 37.0 + 19.0));
-diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.14, sh));`)
+diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.14, sh));
+diffuseColor.rgb *= mix(vec3(0.50, 0.38, 0.33), vec3(1.0), sd.a);`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
 { vec2 sl = (sd.rg - 0.50196) * 5.0; normal = normalize(vSx * -sl.x + vSy + vSz * -sl.y); }`);
   };
   mat.customProgramCacheKey = () => 'll-dig-sand';
-  const geo = new T.PlaneGeometry(W, D, 100, 48);
+  const geo = new T.PlaneGeometry(W, D, 88, 42);
   geo.rotateX(-Math.PI / 2);
   // the picture's row 0 is the back of the tray (v = 0 there)
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
@@ -101,14 +105,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
       px[o] = clamp(128 + (H[i < NX - 1 ? k + 1 : k] - H[i > 0 ? k - 1 : k]) * kx, 0, 255);
       px[o + 1] = clamp(128 + (H[j < NZ - 1 ? k + NX : k] - H[j > 0 ? k - NX : k]) * kz, 0, 255);
       px[o + 2] = clamp((H[k] / TOP) * 255, 0, 255);
-      px[o + 3] = 255;
+      const e = E[k] > 0 ? clamp((E[k] - H[k]) * 11 + 0.75, 0, 1) : 0;
+      px[o + 3] = 255 * (1 - e * e * (3 - 2 * e));
     }
     tex.needsUpdate = true;
     dirty = false;
   }
 
-  // one touch of the finger at (x, z), moving along (dx, dz) (unit length, or 0 0 for a plain press)
-  function press(x, z, r, dx, dz) {
+  // one touch of the finger at (x, z), moving along (dx, dz) (unit length, or 0 0 for a plain press), taking `dose` of the depth
+  function press(x, z, r, dx, dz, dose) {
     const rx = Math.ceil((r * 1.5) / CX), rz = Math.ceil((r * 1.5) / CZ);
     const ci = (x + W / 2) / CX - 0.5, cj = (z + D / 2) / CZ - 0.5;
     const a = Math.max(0, Math.floor(ci - rx)), b = Math.min(NX - 1, Math.ceil(ci + rx)), c = Math.max(0, Math.floor(cj - rz)), d = Math.min(NZ - 1, Math.ceil(cj + rz));
@@ -116,14 +121,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
     for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
       const k = j * NX + i, q = Math.hypot(toX(i) - x, toZ(j) - z) / (r * (0.9 + 0.2 * R[k]));
       if (q >= 1) continue;
-      if (now - T1[k] > 0.32) { T0[k] = now; S[k] = H[k]; }   // a new pass over this spot
       T1[k] = now;
-      const f = 1 - q * q * q * q, deepr = FIRST * (1 + (now - T0[k]) * 1.8);
-      const want = Math.max(0.02 * R[k], S[k] - deepr * f);
+      const want = Math.max(0.02 * R[k], H[k] - dose * K[k] * (1 - q * q * q * q) * (0.45 + 0.75 * Math.min(1, H[k])));
       if (want < H[k]) { moved += H[k] - want; H[k] = want; }
     }
     // some of it heaps up: mostly in front of the finger, a little at the sides; never over a bone she has cleared
-    if (moved > 0.5) {
+    if (moved > 0.2) {
       let sum = 0;
       for (let pass = 0; pass < 2; pass++) {
         const give = pass ? Math.min(0.2, (moved * 0.42) / Math.max(1, sum)) : 0;
@@ -146,12 +149,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
     mesh, grains, W, D,
     get moving() { return active > 0; },
     height(x, z) { return -DEPTH + H[at(x, z)] * DEPTH; },
-    // Drag the finger from (ax, az) to (bx, bz). Returns how much sand it moved. Every point between is dug, so a fast
-    // finger leaves the same clean furrow as a slow one.
-    dig(ax, az, bx, bz, r) {
+    // Drag the finger from (ax, az) to (bx, bz); pat = it has just come down. Returns how much sand it moved. What it takes
+    // depends only on the way it goes, so a fast finger leaves the same clean furrow as a slow one, and a still one none.
+    dig(ax, az, bx, bz, r, pat = false) {
       const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / (r * 0.22))), dx = len > 1e-4 ? (bx - ax) / len : 0, dz = len > 1e-4 ? (bz - az) / len : 0;
+      const dose = pat ? PAT : (len / n / (2 * r)) * PASS;
       let moved = 0;
-      for (let i = 1; i <= n; i++) moved += press(ax + (bx - ax) * (i / n), az + (bz - az) * (i / n), r, dx, dz);
+      if (dose > 0) for (let i = 1; i <= n; i++) moved += press(ax + (bx - ax) * (i / n), az + (bz - az) * (i / n), r, dx, dz, dose);
       // grains roll off, forward and to the sides
       const many = Math.min(5, moved * 0.03 + (Math.random() < moved * 0.05 ? 1 : 0)) | 0;
       for (let i = 0; i < many; i++) {
@@ -169,7 +173,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
     shed(x, y, z, spread) { grain(x + (Math.random() - 0.5) * spread, y, z + (Math.random() - 0.5) * spread * 0.4, (Math.random() - 0.5) * 0.4, 0, 0.1, 0.9); },
 
     // Bury an object: note how high it reaches in every cell (inv: the tray's inverse world matrix).
-    clearBuried() { B.fill(0); own.fill(0); },
+    clearBuried() { B.fill(0); own.fill(0); E.fill(0); K.fill(1); },
     bury(obj, id, inv) {
       const m = new T.Matrix4(), va = new T.Vector3(), vb = new T.Vector3(), vc = new T.Vector3();
       obj.updateWorldMatrix(true, true);
@@ -195,6 +199,30 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
       return { cells, x: sx / Math.max(1, cells), z: sz / Math.max(1, cells) };
     },
     unbury(id) { for (let k = 0; k < N; k++) if (own[k] === id) { own[k] = 0; B[k] = 0; } },
+    // Everything lies where it should: mark the sand round each thing, and make it as firm as it takes for her to rub
+    // about `way` along (in tray units) before the thing comes free, whatever its size. list: [{ n, x, z, r, way }]
+    settle(list, r, share) {
+      for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+        const k = j * NX + i;
+        if (!own[k]) continue;
+        for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) {
+          const jj = j + b, ii = i + a, d = Math.hypot(a, b);
+          if (d > 4 || jj < 0 || ii < 0 || jj >= NZ || ii >= NX) continue;
+          const o = jj * NX + ii; E[o] = Math.max(E[o], B[k] - 0.02 * d);
+        }
+      }
+      const perWay = ((PASS / (2 * r)) * Math.PI * r * r * 0.667) / (CX * CZ);
+      for (const m of list) {
+        let v = 0;
+        for (let k = 0; k < N; k++) if (own[k] === m.n && B[k] > 0.16) v += Math.max(0, G[k] - B[k] * 0.72);
+        const firm = clamp((v * share) / (m.way * perWay * WASTE), 0.16, 1.4);
+        for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+          const q = clamp((Math.hypot(toX(i) - m.x, toZ(j) - m.z) / m.r - 1.05) / 0.5, 0, 1), k = j * NX + i;
+          if (q < 1) K[k] = firm + (K[k] - firm) * q * q * (3 - 2 * q);
+        }
+      }
+      grow(0, NX - 1, 0, NZ - 1);
+    },
     // the height that only `part` of its cells rise above (to set how much of it peeks out)
     reach(id, part = 0.04) {
       const h = []; for (let k = 0; k < N; k++) if (own[k] === id) h.push(B[k]);
@@ -228,7 +256,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, cTop * 1.07, 0.6 * smoothstep(1.02, 1.1
         if (own[k] !== id && own[k]) continue;
         if (h < H[k]) { H[k] = h; T1[k] = now; }
       }
-      for (let k = 0; k < N; k++) if (own[k] === id) { own[k] = 0; B[k] = 0; }
+      for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const k = j * NX + i; if (own[k] === id) { own[k] = 0; B[k] = 0; } }
+      for (let j = Math.max(0, c - 5); j <= Math.min(NZ - 1, d + 5); j++) for (let i = Math.max(0, a - 5); i <= Math.min(NX - 1, b + 5); i++) E[j * NX + i] = 0;
       a = Math.max(0, a - M - 2); b = Math.min(NX - 1, b + M + 2); c = Math.max(0, c - M - 2); d = Math.min(NZ - 1, d + M + 2);
       grow(a, b, c, d); wake(a, b, c, d, 0.7);
     },
