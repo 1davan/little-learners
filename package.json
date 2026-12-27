@@ -1,6 +1,6 @@
 {
   "name": "little-learners",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Touchscreen learning games for toddlers",
   "main": "app/main.js",
   "scripts": {

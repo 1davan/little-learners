@@ -7,7 +7,7 @@ android {
         applicationId = "com.family.littlelearners"
         minSdk = 26
         targetSdk = 34
-        versionCode = 180
+        versionCode = 182
         versionName = "1.8.0"
     }
     // the game itself: the same files the desktop app ships
