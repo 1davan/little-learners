@@ -179,7 +179,7 @@ function piano(m, sr) {
     // and is too soft to wake the very high ones
     const a = (Math.abs(Math.sin(Math.PI * n * strike)) + 0.3) / n ** fall * Math.sqrt(1 + (n / 5) ** 2) * (Math.exp(-((f / 7000) ** 1.4)) + 0.004) * ripple(f) * (0.85 + 0.3 * rnd());
     if (a > top) top = a;
-    const slow = (7.5 - k * 2) / (1 + 0.3 * (n - 1) + (f / 3300) ** 2), fast = slow * (0.22 + 0.06 * rnd());
+    const slow = (7.5 - k * 2) / (1 + 0.1 * (n - 1) + (f / 5000) ** 2), fast = slow * (0.36 + 0.08 * rnd());
     // together the strings push the bridge hard and that sound dies quickly; out of step they barely move it, and
     // that part lingers and beats slowly: the strong start and long singing tail of a piano note
     partial(out, sr, f, a * 0.6, fast, 0, { attack: 0.002 });
@@ -248,7 +248,7 @@ function snare(sr, v) {
   // the wires under the drum: they are thrown off the bottom skin and slap back in time with it, so their hiss
   // comes in pulses at first, then smooths out as the skin calms
   const ph = r() * TAU, shake = (t) => 1 - 0.55 * Math.exp(-t / 0.045) * (0.5 + 0.5 * Math.cos(TAU * f * t + ph));
-  burst(o, sr, r, { lo: 900, hi: 5000, amp: 0.36, t60: 0.3, attack: 0.0015, shake });
+  burst(o, sr, r, { lo: 900, hi: 5000, amp: 0.3, t60: 0.3, attack: 0.0015, shake });
   burst(o, sr, r, { lo: 3500, hi: 9000, amp: 0.06, t60: 0.2, attack: 0.004, shake });
   burst(o, sr, r, { lo: 300, hi: 1100, amp: 0.28, t60: 0.05, attack: 0.001 });
   burst(o, sr, r, { lo: 1000, hi: 4500, amp: 0.26, t60: 0.009, attack: 0.0003 });   // the stick
