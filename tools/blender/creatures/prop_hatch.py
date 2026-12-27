@@ -19,19 +19,53 @@ want = lambda n: not only or n in only.split(',')
 REAL = dinokit.Dino
 
 
-def light(script, names, k, drop=(), env=None):
-    """run a model's own script, but with k times its triangles, under a new name"""
+def light(script, names, k, drop=(), env=None, lod=0.12, fine=1.0, inked=(), kl=None):
+    """Run a model's own script, but with k times its triangles, under a new name. It also gets a layer 'lod': the same
+    shape again in one plain piece of about lod times the triangles, which the game uses for the ink line and the
+    shadow (nobody sees either up close, and between them they cost twice what the skin does). inked = the layers that
+    belong to that shape too. fine: how much coarser the cuts along painted edges may be. kl: k for the layers, if not the same."""
     class Light(REAL):
+        _plain = False
+
         def __init__(self, kind, **kw):
             super().__init__(names.get(kind, kind), **kw)
 
+        def _lod(self, name, f, bones, kw, base):
+            self._plain = True
+            super().layer_part('lod', name, f, bones, base, voxel=min(0.06, kw.get('voxel', 0.035) * (1.5 if lod < k else 1)), tris=max(12, int(kw.get('tris', 2000) * (0.8 if name.startswith('leaf') else lod))), mirror=kw.get('mirror', False))
+            self._plain = False
+
         def part(self, name, f, bones, **kw):
+            if self._plain:
+                return super().part(name, f, bones, **kw)
             if name.startswith(drop) if drop else False:
                 return
-            kw['tris'] = max(22, int(kw.get('tris', 2000) * k))
+            if not self._inlayer:
+                self._lod(name, f, bones, kw, kw.get('base') if kw.get('base') is not None else self._basehex)
+            q = kl if self._inlayer and kl else 0.8 if name.startswith('leaf') else k
+            kw['tris'] = max(22, int(kw.get('tris', 2000) * q))
             if kw.get('keep'):
                 kw['keep'] = (kw['keep'][0], int(kw['keep'][1] * k))
+            kw['paints'] = [(p[0], p[1], *[e * (1.6 if self._inlayer and kl else fine) for e in p[2:]]) for p in kw.get('paints', ())]
             super().part(name, f, bones, **kw)
+
+        _inlayer = False
+
+        def layer_part(self, layer, name, f, bones, base, **kw):
+            if layer == 'shellhat':
+                kw['paints'] = kw['paints'][:1]     # (its inside is full of head: no need to paint that)
+            if layer in inked:
+                self._lod(name, f, bones, kw, base)
+            self._inlayer = True
+            super().layer_part(layer, name, f, bones, base, **kw)
+            self._inlayer = False
+
+    init = Light.__init__
+
+    def remember(self, kind, base=0xffffff, **kw):
+        self._basehex = base
+        init(self, kind, base=base, **kw)
+    Light.__init__ = remember
     dinokit.Dino = Light
     if env is not None:
         os.environ['LL_DINO'] = env
@@ -42,13 +76,13 @@ def light(script, names, k, drop=(), env=None):
 
 
 if want('baby'):
-    light('dinobaby.py', {'dinobaby': 'prop_hatch_baby'}, 0.36)
+    light('dinobaby.py', {'dinobaby': 'prop_hatch_baby'}, 0.3, lod=0.13, fine=1.9, inked=('shellhat',))
 if want('mummy'):
-    light('longneck.py', {'longneck': 'prop_hatch_mummy'}, 0.45)
+    light('longneck.py', {'longneck': 'prop_hatch_mummy'}, 0.36, lod=0.13, fine=1.5)
 if want('egg'):
-    light('prop_dino.py', {'prop_dino_egg': 'prop_hatch_egg'}, 0.34, env='egg')
+    light('prop_dino.py', {'prop_dino_egg': 'prop_hatch_egg'}, 0.3, env='egg', lod=0.26, kl=0.45)     # (a broken shell is thin: fewer triangles and its wall gets holes)
 if want('nest'):
-    light('prop_dino.py', {'prop_dino_nest': 'prop_hatch_nest'}, 0.5, drop=('straw',), env='nest')
+    light('prop_dino.py', {'prop_dino_nest': 'prop_hatch_nest'}, 0.5, drop=('straw',), env='nest', lod=0.5)     # (thin twigs and leaves: the same shape exactly, only without its paint)
 
 
 # ==================== the sleepyhead ====================
@@ -83,9 +117,13 @@ def snooze():
     OUT, INN = ell((0, 0.02, 0), (0.488, 0.545, 0.452)), ell((0, 0, 0), (0.44, 0.5, 0.405))
     ZZ = zigzag(11, 0.055, 0.03)
     HAT = sub(0.006, sub(0.012, OUT, INN), lambda P: P[:, 1] - 0.185 - ZZ(P))
+    CAP = lambda P: np.maximum(OUT(P), ZZ(P) + 0.185 - P[:, 1])
     sp = [(math.radians(a), y, r) for a, y, r in ((20, 0.33, 0.05), (-38, 0.38, 0.042), (75, 0.36, 0.055), (175, 0.38, 0.055), (-95, 0.37, 0.05), (-12, 0.49, 0.045))]
     seat = [(arr((math.sin(a) * math.sqrt(1 - ((y - 0.02) / 0.545) ** 2) * 0.488, y, math.cos(a) * math.sqrt(1 - ((y - 0.02) / 0.545) ** 2) * 0.452)), r) for a, y, r in sp]
     c.part('hat', ST.f(HAT), bones='body', voxel=0.024, tris=300, base=SHELL, paints=[(SPECK, ST.p(spots(*seat)), 0.04)])
+    # the same shape again, plain and light: for the ink line only
+    for name, f, b, n in (('head', HEAD, SKIN, 170), ('body', BODY, SKIN, 110), ('hat', ST.f(CAP), SHELL, 110)):
+        c.layer_part('lod', name, f, 'body', b, voxel=0.045, tris=n)
     # shut eyes and a small smile, laid on the head as dark strips
     def strip(pts, w):
         P = catmull([(x, y, 0) for x, y in pts], 10)[0]

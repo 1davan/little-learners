@@ -1,10 +1,10 @@
 // One more egg: its models. The bank, nest, basket and card come from prop_hatch_set / prop_hatch_nest; the babies and
 // Mummy are lighter copies of the Dino Island cast (prop_hatch_baby, prop_hatch_mummy), so a whole family fits on screen.
 import * as T from '../three.js';
-import { orCreature } from '../engine/creature.js';
+import { orCreature, addCast } from '../engine/creature.js';
 import { makeDinoBaby, makeAnimal } from '../engine/actors.js';
 import { scMesh, glow } from '../engine/scenery.js';
-import { toon, toonUnique, blobShadow, inkOutline } from '../engine/toon.js';
+import { toon, toonUnique, blobShadow, inkOutline, basic, geo } from '../engine/toon.js';
 
 const SET = 'prop_hatch_set';
 // five families of colour: the baby, and the pale egg it comes out of (so a blue egg always holds a blue baby)
@@ -13,6 +13,14 @@ export const COLS = [
   { baby: 0xffcf52, egg: 0xffeeaa }, { baby: 0xb99cf2, egg: 0xe3d6ff },
 ];
 const LIME = 0x9ad75f;
+// The ink line and the shadow of a model come from its layer of the same shape in far fewer triangles.
+const plain = (kind, layer, ink, cast = true, tint) => {
+  const m = scMesh(kind, layer, { ink, tint }), g = new T.Group();
+  if (!m) return g;
+  const o = m.children[0]; o.castShadow = cast;
+  g.applyMatrix4(m.matrix); g.add(o);
+  return g;
+};
 const add = (g, kind, layer, o, cast = true) => { const m = scMesh(kind, layer, o); if (m) { m.castShadow = cast; g.add(m); } return m; };
 
 // ---------- recolouring (as models/dinos.js does it): the skin and its even darker spots change, cream and shell stay ----------
@@ -37,34 +45,50 @@ function recolour(geo, color, hat = 0) {
 }
 
 // ---------- the family ----------
+const inks = new Map();
+const inkOf = (th) => { if (!inks.has(th)) { const m = inkOutline(th, true); m.userData.shared = true; inks.set(th, m); } return inks.get(th); };
+// a rigged one: only its plain layer is outlined and casts the shadow
+function lighten(g, ink) {
+  const u = g.userData, lod = u.layers && u.layers.lod, lines = [];
+  if (!lod) return;
+  g.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; if (o.userData.outline && o !== lod.outline) lines.push(o); } });
+  for (const o of lines) o.removeFromParent();
+  for (const l of Object.values(u.layers)) if (l !== lod) l.outline = l.mesh;
+  lod.mesh.removeFromParent(); delete u.layers.lod;
+  lod.outline.castShadow = true; lod.outline.material = inkOf(ink);
+}
 export function makeBaby(color, shell) {
   const g = orCreature('prop_hatch_baby', () => makeDinoBaby(color))(), u = g.userData;
   if (u.kind !== 'prop_hatch_baby') return g;
   u.kind = 'dinobaby'; // moves, breathes and acts like the hatchling it is
   u.height = 1.3;
+  lighten(g, 0.024);
+  if (u.face) for (const b of u.face.userData.brows.splice(0)) b.removeFromParent(); // (its forehead is under the shell: a raised brow would be cut to shreds by the rim)
   g.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.color) o.geometry = recolour(o.geometry, color); });
   const hat = u.layers.shellhat;
-  if (hat) { hat.mesh.castShadow = false; hat.mesh.material = hat.mesh.material.clone(); hat.mesh.material.color.set(shell); } // the top of its own egg
+  if (hat) { hat.mesh.material = hat.mesh.material.clone(); hat.mesh.material.color.set(shell); } // the top of its own egg
   return g;
 }
+// (a longneck in everything but one habit: she doesn't graze, with babies sitting where her head would come down)
+addCast('hatchmum', { who: { gait: 'stomp', tempo: 0.55, stride: 1.12, swish: 0.15, neck: 1, acts: ['reach', 'swish', 'tilt'] } });
 export function makeMummy() {
   const g = orCreature('prop_hatch_mummy', () => makeAnimal('longneck'))();
-  g.userData.kind = 'longneck';
+  g.userData.kind = 'hatchmum';
   g.userData.height = 3.35;
+  lighten(g, 0.03);
   return g;
 }
-let snoozeInk = null;
 // The same baby fast asleep: one still piece. userData.puff is the part that breathes and gets squashed.
-export function makeSnooze(color, shell) {
-  const g = new T.Group(), puff = new T.Group();
-  g.add(puff);
-  const src = scMesh('prop_hatch_snooze', undefined, { ink: 0 }), lash = scMesh('prop_hatch_snooze', 'lash', { ink: 0 });
+// flip: curled the other way round
+export function makeSnooze(color, shell, flip = false) {
+  const g = new T.Group(), puff = new T.Group(), way = new T.Group();
+  g.add(puff); puff.add(way); way.scale.x = flip ? -1 : 1;
+  const src = scMesh('prop_hatch_snooze', undefined, { ink: 0 }), lash = scMesh('prop_hatch_snooze', 'lash', { ink: 0 }), line = scMesh('prop_hatch_snooze', 'lod', { ink: 0 }) || src;
   if (src) {
-    if (!snoozeInk) { snoozeInk = inkOutline(0.022, true); snoozeInk.userData.shared = true; }
-    const body = new T.Mesh(recolour(src.geometry, color, shell), toon(0xffffff, { vertexColors: true })), ol = new T.Mesh(body.geometry, snoozeInk);
+    const body = new T.Mesh(recolour(src.geometry, color, shell), toon(0xffffff, { vertexColors: true })), ol = new T.Mesh(recolour(line.geometry, color, shell), inkOf(0.024));
     ol.userData.outline = true;
-    for (const m of [body, ol]) { m.applyMatrix4(src.matrix); puff.add(m); }
-    if (lash) puff.add(lash);
+    for (const m of [body, ol]) { m.applyMatrix4(src.matrix); way.add(m); }
+    if (lash) way.add(lash);
   }
   const sh = blobShadow(0.52); sh.scale.z *= 0.9; g.add(sh);
   g.userData.puff = puff;
@@ -99,16 +123,16 @@ export function makeEgg() {
   const g = new T.Group(), body = new T.Group(); // body turns about the egg's own middle when it rolls
   g.add(body);
   const mat = warmShell(0xffffff), part = {};
-  const put = (name, layer, ink) => { const m = scMesh(EGG, layer, { ink }); if (m) { m.castShadow = true; body.add(m); part[name] = m; } return m; };
-  put('whole', undefined, 0.024); put('top', 'shell_top', 0.02); put('bottom', 'shell_bottom', 0.02);
-  for (let i = 1; i <= 3; i++) { const c = put('crack' + i, 'crack' + i, 0); if (c) c.castShadow = false; }
-  for (const k of ['whole', 'top', 'bottom']) if (part[k]) part[k].material = mat;
+  const put = (name, layer, ink) => { const m = scMesh(EGG, layer, { ink }); if (m) { body.add(m); part[name] = m; } return m; };
+  put('whole', undefined, 0); body.add((part.line = plain(EGG, 'lod', 0.026))); put('bottom', 'shell_bottom', 0.02);
+  for (let i = 1; i <= 3; i++) put('crack' + i, 'crack' + i, 0);
+  for (const k of ['whole', 'bottom']) if (part[k]) part[k].material = mat;
   const halo = glow(0xffb95a, 1.7, 0); halo.position.set(0, 0.52, -0.42); halo.visible = false; g.add(halo);
   const show = (whole, cracks, halves) => {
     if (part.whole) part.whole.visible = whole;
+    part.line.visible = whole;
     for (let i = 1; i <= 3; i++) if (part['crack' + i]) part['crack' + i].visible = whole && i <= cracks;
-    if (part.top) part.top.visible = false; // (the baby wears it: its shell hat takes over the moment the egg opens)
-    if (part.bottom) part.bottom.visible = halves;
+    if (part.bottom) part.bottom.visible = halves; // (its top is what the baby wears: the shell hat takes over the moment the egg opens)
   };
   Object.assign(g.userData, { body, part, halo, mat, u: mat.userData.u, spotI: 0,
     color(c) { mat.color.set(c); },
@@ -124,13 +148,19 @@ export const EGG_R = 0.395;
 export const TURF = 1.06; // the top of the grass on the bank, before it is scaled
 export function makeBank(level) {
   const g = new T.Group(), turf = [0x9fd06a, 0xbcc868, 0x5c97a0][level], fern = [0x6cb557, 0x9cb84e, 0x4f9a88][level], earth = [0xffffff, 0xfff0dc, 0xaab4d8][level];
-  add(g, SET, undefined, { tint: earth, ink: 0.02 }, false); add(g, SET, 'stones', { tint: earth, ink: 0.016 }, false);
+  add(g, SET, undefined, { tint: earth, ink: 0 }, false); add(g, SET, 'stones', { tint: earth, ink: 0.016 }, false);
   add(g, SET, 'turf', { tint: turf, ink: 0.02 }, false); add(g, SET, 'sprout', { tint: fern, ink: 0 }, false);
   return g;
 }
-export function makeNest() { const g = new T.Group(); add(g, 'prop_hatch_nest', undefined, { ink: 0.018 }); add(g, SET, 'straws', { ink: 0 }, false); return g; }
-export function makeBasket() { const g = new T.Group(); add(g, SET, 'basket', { ink: 0.017 }); add(g, SET, 'bed', { ink: 0 }, false); return g; }
-// a straw cup on its own material, so it can glow when an egg comes near
+export function makeNest() {
+  const g = new T.Group();
+  add(g, 'prop_hatch_nest', undefined, { ink: 0 }, false); g.add(plain('prop_hatch_nest', 'lod', 0.018, false)); add(g, SET, 'straws', { ink: 0 }, false);
+  const ring = new T.Mesh(geo.torus(1.17, 0.2, Math.PI * 2, 5, 16), basic(0, { colorWrite: false, depthWrite: false })); // (seen only by the sun: the shadow of all those twigs)
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.2; ring.castShadow = true; g.add(ring);
+  return g;
+}
+export function makeBasket() { const g = new T.Group(); add(g, SET, 'basket', { ink: 0 }, false); g.add(plain(SET, 'basketlod', 0.019)); add(g, SET, 'bed', { ink: 0 }, false); return g; }
+// a hollow for one egg, on its own material, so it can glow when an egg comes near
 export function makeCup() {
   const g = new T.Group(), m = scMesh(SET, 'cup', { ink: 0 });
   if (m) { m.material = toonUnique(0xffffff, { vertexColors: true }); g.add(m); }
@@ -146,7 +176,7 @@ export function makeSign() {
   const g = new T.Group(), spin = new T.Group();
   add(g, SET, 'sign', { ink: 0.018 }); add(g, SET, 'signleaf', { ink: 0.012 }, false);
   spin.position.y = 0.92; g.add(spin);
-  add(spin, SET, 'card', { ink: 0.016 }); add(spin, SET, 'cardface', { ink: 0 }, false);
+  add(spin, SET, 'card', { ink: 0.016 }, false); add(spin, SET, 'cardface', { ink: 0 }, false);
   const c = document.createElement('canvas'); c.width = 384; c.height = 360;
   const x = c.getContext('2d'), tex = new T.CanvasTexture(c);
   tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;

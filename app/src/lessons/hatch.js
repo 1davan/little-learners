@@ -115,7 +115,7 @@ export default class HatchLesson extends Lesson {
     const tv = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), th = tv * camera.aspect;
     const at = (x, y, z, h, w, tilt) => { const d = Math.max(h / 2 / tv, w / 2 / th); return { pos: V(x, y + d * Math.sin(tilt), z + d * Math.cos(tilt)), look: V(x, y, z) }; };
     const lift = (h, w) => Math.max(0, w / 2 / th * tv - h / 2) * 0.85; // (a squarer window shows more sky, not more ground)
-    if (name === 'end') return this.level === 0 ? at(2.5, this.top + 1.12 + lift(3.9, 6.6), this.bankZ + 0.6, 3.9, 6.6, 0.1) : at(1.42, this.top + 1.3 + lift(4.4, 8.9), this.bankZ + 0.6, 4.4, 8.9, 0.16);
+    if (name === 'end') return this.level === 0 ? at(this.mumX - 0.55, this.top + 1.18 + lift(4.2, 6), this.bankZ + 0.4, 4.2, 6, 0.24) : at(1.42, this.top + 1.3 + lift(4.4, 8.9), this.bankZ + 0.6, 4.4, 8.9, 0.16);
     const s = this.shot;
     return at(s.x, s.y, 0, s.h, s.w, s.tilt);
   }
@@ -139,7 +139,7 @@ export default class HatchLesson extends Lesson {
   slotPos(n, i) { const [x, z] = n.slots[i]; return V(n.x + x * n.s, n.y * n.s, n.z + z * n.s); }
 
   // Roll through the air to a place: it turns about its own middle, end over end, the way it travels.
-  async fly(e, to, { h = 0.7, dur = 0.7, turns = 1, delay = 0 } = {}) {
+  async fly(e, to, { h = 0.7, dur = 0.7, turns = 1, delay = 0, quiet = false } = {}) {
     const tok = (e.fly = {}), from = e.g.position.clone(), body = e.u.body;
     const dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz) || 1, axis = V(dz / l, 0, -dx / l).applyQuaternion(_q.copy(e.g.quaternion).invert());
     const q = new T.Quaternion();
@@ -153,17 +153,18 @@ export default class HatchLesson extends Lesson {
     });
     if (e.fly !== tok) return false;
     e.fly = null; e.g.position.copy(to); this.roll(e, q.identity());
+    if (quiet) return true; // (rolling on)
     e.sv = -2.6; e.vz += (dx > 0 ? -1 : 1) * 0.9; // sinks into the straw and rocks to rest
     hsfx.nestle();
     return true;
   }
   roll(e, q) { const b = e.u.body; b.quaternion.copy(q); b.position.set(0, 0.5, 0).sub(_a.set(0, 0.5, 0).applyQuaternion(q)); }
 
-  toNest(e, n, slot, fly) {
+  toNest(e, n, slot, fly, put = true) {
     e.nest = n; e.slot = slot; e.state = 'nest'; e.spot = null;
     if (!n.eggs.includes(e)) n.eggs.push(e);
     const p = this.slotPos(n, slot);
-    if (!fly) { this.setEgg(e, p); return Promise.resolve(true); }
+    if (!fly) { if (put) this.setEgg(e, p); return Promise.resolve(true); }
     return this.fly(e, p, fly);
   }
   // Level 3: n eggs roll in from the side, into the pattern on a dice
@@ -195,7 +196,7 @@ export default class HatchLesson extends Lesson {
   // ================================================================ rounds
   startRound(r) {
     this.stats.rounds.push(0); this.roundT = performance.now();
-    this.done = 0; this.easy = false;
+    this.done = this.opened = this.taps = 0; this.easy = false;
     if (this.level === 0) {
       this.ask = r + 1; this.phase = 'egg'; this.nest = this.nests[0];
       if (r === 0) this.cue();
@@ -234,8 +235,17 @@ export default class HatchLesson extends Lesson {
     if (this.phase === 'start') return '';
     return hot ? (many ? 'Tap the eggs!' : 'Tap the egg!') : many ? 'Rub the eggs!' : 'Rub the egg!';
   }
+  // the hand has done its job the moment she does the thing herself
+  stopHand() { this.taps = 0; if (this.hand) { this.hand = ''; fx.clearHands(); this.demoing = false; } }
+  // three little touches that are not the move that helps (tapping a cold egg, tapping beside things): the hand shows how
+  astray() {
+    if (this.busy || this.phase === 'start' || this.phase === 'end' || ++this.taps < 3) return;
+    this.taps = -4; const ph = this.phase, r = this.round;
+    this.s.wait(0.3).then(() => { if (this.phase === ph && this.round === r && this.taps < 0) { fx.clearHands(); this.prompt(); this.showHint(); } });
+  }
   // The hand shows the move on the real thing (never does it)
   showHint() {
+    this.hand = this.phase;
     const mid = (e) => V(e.g.position.x, e.g.position.y + 0.5 * this.eggS, e.g.position.z + 0.3 * this.eggS);
     if (this.phase === 'put') {
       const s = this.spots.find((q) => q.egg && !q.egg.fly) , i = this.freeSlot();
@@ -243,9 +253,10 @@ export default class HatchLesson extends Lesson {
       return;
     }
     if (this.phase === 'pick') { fx.ghostPath(this.choicePoints(), { mode: 'scan' }); return; }
-    const L = this.nestEggs(), e = L.find((q) => q.hot) || L[0];
+    const L = this.nestEggs(), e = L.find((q) => q.hot) || (L.includes(this.lastEgg) ? this.lastEgg : L[0]); // (the one she is busy with)
     if (!e) return;
     const m = mid(e), r = 0.32 * this.eggS;
+    this.hand = e.hot ? 'tap' : 'rub';
     if (e.hot) fx.ghostPath([m], { mode: 'tap' });
     else fx.ghostPath([V(m.x - r, m.y, m.z), V(m.x + r, m.y + 0.05, m.z), V(m.x - r, m.y - 0.08, m.z), V(m.x + r * 0.6, m.y, m.z)], { mode: 'drag' });
   }
@@ -265,7 +276,7 @@ export default class HatchLesson extends Lesson {
     if (this.taught[what]) return;
     const r = this.round, ph = this.phase, t = performance.now();
     this.s.wait(1.1).then(() => {
-      if (this.taught[what] || this.round !== r || this.phase !== ph || this.ptrs.size || (this.lastDown || 0) > t) return;
+      if (this.taught[what] || this.round !== r || this.phase !== ph || this.ptrs.size || (this.lastDown || 0) > t || this.hand && document.querySelector('.ghost-hand')) return;
       this.taught[what] = true; this.showHint();
     });
   }
@@ -311,8 +322,8 @@ export default class HatchLesson extends Lesson {
       if (b && this.near(b, x, y) < dn) { this.grab(p, b, x, y); return; }
     }
     if (!inNest) return;
-    p.own = true; p.egg = inNest;
-    if (inNest.hot) this.knock(inNest); else { this.rub(inNest, x, y, 0, p); this.warm(inNest, 0.055); inNest.sv -= 1.1; inNest.hit = Math.max(inNest.hit, 0.5); hsfx.tok(0); }
+    p.own = true; p.egg = this.lastEgg = inNest;
+    if (inNest.hot) this.knock(inNest); else { this.rub(inNest, x, y, 0, p); this.warmAll(inNest, 0.11, 0.55); this.astray(); inNest.sv -= 1.1; inNest.hit = Math.max(inNest.hit, 0.5); hsfx.tok(0); }
   }
   move(ev) {
     const p = this.ptrs.get(ev.pointerId);
@@ -346,7 +357,8 @@ export default class HatchLesson extends Lesson {
     e.pz = clamp((x - e.cx) / (e.ry || 1), -1, 1); e.px = clamp((y - e.cy) / (e.ry || 1), -1, 1);
     e.vz -= clamp(dx / (e.ry || 1), -0.6, 0.6) * 1.6; e.vx += clamp(dy / (e.ry || 1), -0.6, 0.6) * 0.8;
     if (!dist) return;
-    e.rubbed += len;
+    e.rubbed += len; p.run = (p.run || 0) + len;
+    if (p.run > 0.3 && !e.hot) this.stopHand();
     hsfx.rub(clamp(len * 7, 0.1, 1), e.heat);
     if (e.hot) {
       // still rubbing: the baby answers that too, a knock for every good stroke
@@ -357,8 +369,12 @@ export default class HatchLesson extends Lesson {
     const now = performance.now(), slow = Math.min(0.1, (now - (p.g || now)) / 1000) * 0.2; p.g = now; // (a slow finger warms by time, a quick one by distance)
     const g = Math.min(Math.max(len * 0.2, slow), e.budget);
     e.budget -= g;
-    this.warm(e, g);
-    for (const o of this.nestEggs()) if (o !== e && !o.hot) { const h = Math.min(g * 0.6, o.budget); o.budget -= h; this.warm(o, h); }
+    this.warmAll(e, g, 0.6, true);
+  }
+  // (the eggs lying round it get some of the warmth too)
+  warmAll(e, k, share, spend = false) {
+    this.warm(e, k);
+    for (const o of this.nestEggs()) if (o !== e && !o.hot) { const h = spend ? Math.min(k * share, o.budget) : k * share; if (spend) o.budget -= h; this.warm(o, h); }
   }
   print(e, x, y) {
     _ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1); _ray.setFromCamera(_ndc, camera);
@@ -383,11 +399,12 @@ export default class HatchLesson extends Lesson {
     if (this.level) for (const [at, n] of [[0.5, 1], [0.8, 2]]) if (e.heat >= at && e.cracks < n) { e.cracks = n; e.u.crack(n); hsfx.crack(n); e.sv -= 1.6; }
     if (e.heat < 1) return;
     e.hot = true; e.path = 0; e.knockT = performance.now(); e.hop = 0; e.sv = 3.2; hsfx.tok(1);
-    if (this.nestEggs().every((q) => q.hot) || this.level === 0) this.teach('tap');
+    if (this.nestEggs().every((q) => q.hot)) this.teach('tap', !this.opened); // (once she is hatching, the caption belongs to the counting)
   }
   knock(e) {
     const now = performance.now();
     if (!e.hot || e.state !== 'nest' || now - e.knockT < 110) return;
+    this.stopHand();
     e.knockT = now; e.hit = 1; e.sv -= 3.4; e.vz += (Math.random() < 0.5 ? -1 : 1) * 1.5;
     (this.taught = this.taught || {}).tap = true;
     e.tokn++;
@@ -401,42 +418,51 @@ export default class HatchLesson extends Lesson {
 
   // ================================================================ out it comes
   async hatch(e) {
-    const n = e.nest, last = this.level === 0 || n.eggs.filter((q) => q.state === 'nest').length === 1, i = this.family.length;
-    fx.clearHands();
-    e.state = 'open'; e.u.crack(3); hsfx.crack(3);
-    const count = this.level === 0 ? this.ask : ++this.done;
+    const n = e.nest, L1 = this.level === 0, last = L1 || n.eggs.filter((q) => q.state === 'nest').length === 1, i = this.family.length;
+    this.stopHand();
+    e.state = 'going'; e.u.crack(3); hsfx.crack(3); this.opened++;
+    const count = L1 ? this.ask : ++this.done, five = L1 && this.ask === 5;
     const baby = this.newBaby(e.ci), S = this.babyS, f = baby.userData.face, home = e.g.position.clone();
-    this.family.push({ ci: e.ci, i, baby, snooze: null, spot: this.level === 0 ? this.row[this.ask - 1].clone() : this.beds[i].clone(), awake: true });
+    this.family.push({ ci: e.ci, i, baby, snooze: null, spot: L1 ? this.row[this.ask - 1].clone() : this.beds[i].clone(), awake: true });
     const me = this.family[i];
     let go; const next = new Promise((r) => { go = r; });
     if (last) this.success(null, '', { payoff: next, still: 0, watch: false }); // (the next eggs are touchable from `go` on)
-    await this.wait(0.13);
+    // eggs knocked all at once still open one after another, so each one is seen and counted
+    const now = performance.now(), turn = Math.max(130, (this.openT || 0) + 250 - now);
+    this.openT = now + turn;
+    await this.wait(turn / 1000);
     // the shell gives way: its top is the baby's hat, its bottom holds it like a cup
+    e.state = 'open';
     hsfx.pop(); e.u.open(); this.puff(e, this.level ? 5 : 8); e.lx = e.lz = e.vx = e.vz = 0; e.g.rotation.x = e.g.rotation.z = 0;
-    const y0 = home.y + 0.13 * S;
+    // it stands up in there with its whole face over the rim, and stays like that for a good look
+    const y0 = home.y + 0.1 * S, y1 = home.y + 0.37 * S, pose = baby.userData.pose;
     baby.position.set(home.x, y0, home.z); baby.rotation.y = 0;
     this.s.anim(0.5, (k) => { e.u.u.uHeat.value = mix(0.8, 0.12, k); }); baby.visible = true; baby.userData.poking = true;
-    if (this.level === 0 && i === 3) this.boot(baby);
+    if (e.ci === 3) this.boot(baby);
     this.tuck(baby, 0.45);
     if (f) setFace(f, 'surprise');
     hsfx.peep(e.ci);
     this.count(count);
-    const pose = baby.userData.pose;
-    this.s.anim(0.5, (_, p) => {
-      const k = p < 0.4 ? mix(0.7, 1.13, Ease.out(p / 0.4)) : 1 + 0.13 * Math.cos((p - 0.4) / 0.6 * Math.PI * 2.5) * (1 - (p - 0.4) / 0.6);
-      baby.scale.set(S * 0.97, S * k, S * 0.97); baby.position.y = y0 + 0.16 * S * Math.sin(Math.min(1, p * 1.6) * Math.PI) * (p < 0.625 ? 1 : 0);
-      if (pose) { pose.up = 1.1 * Math.sin(p * Math.PI * 0.8); pose.hx = -0.12 * Math.sin(p * Math.PI); }
-    }).then(() => { baby.scale.setScalar(S); if (pose) pose.hx = 0; if (f) setFace(f, 'joy'); });
     this.mumJoy();
-    await this.wait(this.level === 0 ? 0.62 : 0.55);
+    this.s.wait(0.3).then(() => { if (f) setFace(f, 'happy'); });
+    await this.s.anim(five ? 0.72 : L1 ? 0.8 : 0.85, (_, p) => {
+      const t = p * 0.85, rise = Ease.out(Math.min(1, t / 0.18)), sway = Math.max(0, t - 0.18), k = mix(0.72, 1, rise) + 0.09 * Math.sin(Math.min(1, t / 0.36) * Math.PI) + 0.03 * Math.exp(-sway * 6) * Math.sin(sway * 22);
+      baby.scale.set(S * 0.97 / Math.sqrt(k), S * k, S * 0.97 / Math.sqrt(k)); baby.position.y = mix(y0, y1, rise);
+      if (pose) { pose.up = 1.0 * Math.sin(Math.min(1, t / 0.7) * Math.PI); pose.hz = 0.1 * Math.sin(sway * 9) * Math.min(1, sway * 5); }
+    });
+    if (f) setFace(f, 'joy'); if (pose) pose.hz = 0;
     // up onto the bank, and one more egg rolls down
-    if (last) this.s.wait(this.level === 0 ? 0.62 : 0.12).then(() => { if (this.level === 0) this.nextEgg(); go(); });
-    if (this.level === 0 && this.ask === 5) this.s.wait(0.6).then(go);
+    if (last && !five) this.s.wait(L1 ? 0.45 : 0.05).then(() => { if (L1) this.nextEgg(); go(); });
     this.sink(e);
-    await this.leap(baby, me.spot, { h: this.level ? 1.0 + 0.28 * (i % 2) : 1.2, dur: 0.72, spin: me.spot.x < home.x ? -1 : 1 });
+    await this.leap(baby, me.spot, { h: L1 ? 1.2 : me.spot.z < this.bankZ ? 1.75 : 1.35, dur: L1 ? 0.72 : 0.78, // (well clear of whoever sits or stands on the way)
+      spin: me.spot.x < home.x ? -1 : 1, shell: true, down: five ? go : null });
     baby.userData.poking = false;
     if (pose) Object.assign(pose, newPose());
-    if (this.level) this.sleep(me); else { if (f) setFace(f, 'happy'); this.quirk(baby, i); }
+    if (f) setFace(f, 'happy');
+    if (five) return; // (straight on to the cuddle)
+    if (!L1) { const was = this.newest; this.newest = me; if (was) this.doze(was, this.family.filter((q) => q.awake).length < 4); } // the newest one stays up until the next is here
+    await this.quirk(baby, e.ci);
+    if (!L1 && e.ci === 2) this.doze(me, false); // (all but the sleepyhead)
   }
   newBaby(ci) {
     const b = makeBaby(COLS[ci].baby, COLS[ci].egg);
@@ -448,9 +474,13 @@ export default class HatchLesson extends Lesson {
     if (this.level === 0) { this.turnCard(n, n); this.say(n === 1 ? 'One!' : `One more... ${num[n]}!`, { voice: false }); }
     else { if (this.level === 2) this.turnCard(this.ask, n); this.say(`${NUM[n]}!`, { voice: false }); sfx.step(n - 1, this.ask, { soft: true, vol: 0.13 }); }
   }
-  nextEgg() {
-    const e = this.wait5[this.ask];
-    if (e) this.toNest(e, this.nests[0], 0, { h: 0.4, dur: 0.66, turns: 1 });
+  // The eggs on the far side come round by the front, low over the grass, so none of them hides the baby landing next to it.
+  async nextEgg() {
+    const e = this.wait5[this.ask], n = this.nests[0];
+    if (!e) return;
+    if (this.ask < 3) { this.toNest(e, n, 0, { h: 0.4, dur: 0.66, turns: 1 }); return; }
+    this.toNest(e, n, 0, null, false);
+    if (await this.fly(e, V(2.08, 0.02, 0.5), { h: 0.2, dur: 0.5, turns: 1, quiet: true })) this.fly(e, this.slotPos(n, 0), { h: 0.34, dur: 0.46, turns: 1 });
   }
   // the empty shell crumbles down into the straw
   async sink(e) {
@@ -461,24 +491,25 @@ export default class HatchLesson extends Lesson {
     this.freeEgg(e);
   }
   // A jump with weight: gathers, springs, looks where it is going, sinks into the landing (her face never turns away).
-  async leap(b, to, { h = 1, dur = 0.7, spin = 0, land = true } = {}) {
+  async leap(b, to, { h = 1, dur = 0.7, spin = 0, shell = false, down = null } = {}) {
     this.s.anim(0.3, (k) => this.tuck(b, mix(b.userData.bones && b.userData.bones.legL ? b.userData.bones.legL.scale.x : 1, 1, k))).then(() => this.tuck(b, 1));
     to = to.clone();
     dur *= clamp(b.position.distanceTo(to) / 4.6, 1, 1.4); // (a long way takes longer)
     const S = this.babyS, from = b.position.clone(), r0 = b.rotation.y, turn = spin * 0.75, pose = b.userData.pose;
     const sq = (k) => b.scale.set(S / Math.sqrt(k), S * k, S / Math.sqrt(k));
-    await this.s.anim(0.13, (k) => { sq(1 - 0.16 * k); if (pose) pose.up = -0.2 * k; }, Ease.inOut);
+    const dip = shell ? 0.07 : 0.16, off = shell ? 0.12 : 0; // (out of a shell: up over the rim first, then away)
+    await this.s.anim(0.13, (k) => { sq(1 - dip * k); if (pose) pose.up = -0.2 * k; }, Ease.inOut);
     hsfx.peep(b.userData.ci, 'soft');
     await this.s.anim(dur, (_, p) => {
-      b.position.lerpVectors(from, to, p); b.position.y += 4 * p * (1 - p) * h;
-      b.position.x = mix(from.x, to.x, 1 - (1 - p) ** (this.level ? 1.3 : 2)); // (sideways first, so it comes down clear of whoever stands next to its place)
+      const q = Math.max(0, p - off) / (1 - off);
+      b.position.lerpVectors(from, to, q); b.position.y += 4 * p * (1 - p) * h;
+      b.position.x = mix(from.x, to.x, 1 - (1 - q) ** (this.level ? 1.3 : 2)); // (sideways first, so it comes down clear of whoever stands next to its place)
       b.rotation.y = r0 + turn * Math.sin(p * Math.PI) ** 0.8; b.rotation.z = -spin * 0.1 * Math.sin(p * Math.PI * 2);
-      sq(p < 0.16 ? 0.84 + 0.26 * (p / 0.16) : 1 + 0.1 * (1 - 2 * p) ** 2);
+      sq(p < 0.16 ? 1 - dip + (0.1 + dip) * (p / 0.16) : 1 + 0.1 * (1 - 2 * p) ** 2);
       if (pose) pose.up = 1.0 * Math.sin(Math.min(1, p * 1.15) * Math.PI);
     });
     b.position.copy(to); b.rotation.y = r0; b.rotation.z = 0;
-    hsfx.nestle();
-    if (!land) return;
+    hsfx.nestle(); if (down) down();
     await this.s.anim(0.3, (_, p) => sq(1 - 0.2 * Math.exp(-p * 3.5) * Math.cos(p * 7.5 - 1.1) * Math.min(1, p * 8)));
     b.scale.setScalar(S);
   }
@@ -491,27 +522,28 @@ export default class HatchLesson extends Lesson {
   }
 
   // ---- each baby is a little different (they do it on the bank, while the next egg is already hers) ----
-  async quirk(b, i) {
+  async quirk(b, who) {
     const u = b.userData, o = u.pose, f = u.face;
     if (!o || u.poking) return;
     u.poking = true;
     const act = (dur, fn) => this.s.anim(dur, (_, p) => fn(p, Math.sin(p * Math.PI)));
-    if (i === 0) { await act(0.9, (p) => { o.y = 0.2 * Math.abs(Math.sin(p * Math.PI * 2)); o.up = 0.9 * Math.abs(Math.sin(p * Math.PI * 2)); }); }
-    else if (i === 1) { // ah... choo! and the hat hops
+    if (who === 0) { await act(0.9, (p) => { o.y = 0.2 * Math.abs(Math.sin(p * Math.PI * 2)); o.up = 0.9 * Math.abs(Math.sin(p * Math.PI * 2)); }); }
+    else if (who === 1) { // ah... choo! and the hat hops
       if (f) setFace(f, 'yawn');
       await act(0.55, (p) => { o.hx = -0.34 * Ease.inOut(p); o.up = 0.4 * p; });
-      sfx.sneeze ? sfx.sneeze() : hsfx.peep(i); if (f) setFace(f, 'sleep'); u.kick && u.kick(V(0, 6, 4));
+      sfx.sneeze ? sfx.sneeze() : hsfx.peep(who); if (f) setFace(f, 'sleep'); u.kick && u.kick(V(0, 6, 4));
       await act(0.5, (p) => { o.hx = mix(0.32, 0, Ease.out(p)); o.bx = 0.2 * (1 - p); o.up = 0.4 * (1 - p); });
       if (f) setFace(f, 'surprise'); await this.wait(0.5);
-    } else if (i === 2) { // a sleepy one
-      if (f) setFace(f, 'yawn'); hsfx.peep(i, 'yawn');
+    } else if (who === 2) { // a sleepy one
+      if (f) setFace(f, 'yawn'); hsfx.peep(who, 'yawn');
       await act(1.3, (p, s) => { o.up = 1.2 * s; o.hx = -0.26 * s; o.bk = 0.07 * s; });
-      if (f) setFace(f, 'sleepy'); await this.wait(1.6);
-    } else if (i === 3 && this.bootOn) { // shell stuck on its foot: shake, shake, off it goes
+      if (f) setFace(f, 'sleepy'); await this.wait(this.level ? 0.5 : 1.6);
+    } else if (who === 3 && u.boot) { // shell stuck on its foot: shake, shake, off it goes
       if (f) setFace(f, 'surprise');
+      if (!this.level) await this.wait(0.35); // (the next egg has just rolled by)
       await act(1.1, (p, s) => { o.leg = (0.5 + 0.35 * Math.sin(p * Math.PI * 8)) * Math.min(1, s * 2.4); o.bz = 0.08 * s; o.up = 0.5 * s; });
-      const at = this.bootOn.getWorldPosition(V(0, 0, 0)); this.bootOn.removeFromParent(); this.bootOn = null;
-      hsfx.pop(); this.chips.userData.burst(at, 6, 0.8, COLS[3].egg, this.top + 0.02);
+      const at = u.boot.getWorldPosition(V(0, 0, 0)); u.boot.removeFromParent(); u.boot = null;
+      hsfx.pop(); this.chips.userData.burst(at, 6, 0.75 * this.babyS, COLS[3].egg, this.top + 0.02);
     } else await act(1.0, (p, s) => { o.ry = Ease.inOut(p) * Math.PI * 2; o.y = 0.12 * s; o.up = 0.8 * s; });
     Object.assign(o, newPose()); u.poking = false;
     if (f) setFace(f, 'happy');
@@ -522,13 +554,26 @@ export default class HatchLesson extends Lesson {
     m.material = m.material.clone(); m.material.color.set(COLS[3].egg);
     const h = new T.Group(); h.add(m); h.scale.setScalar(0.36); h.position.set(0.165, -0.012, 0.085); h.rotation.y = 0.5;
     b.add(h); b.updateMatrixWorld(true); leg.attach(h);
-    this.bootOn = h;
+    b.userData.boot = h;
   }
 
-  // ---- Levels 2 and 3: fast asleep beside Mummy ----
+  // ---- fast asleep beside Mummy ----
+  async doze(me, yawn = true) {
+    const u = me.baby.userData, o = u.pose;
+    if (!me.awake || me.off) return;
+    me.off = true;
+    while (u.poking) await this.wait(0.1);
+    if (yawn && o) {
+      u.poking = true; if (u.face) setFace(u.face, 'yawn');
+      await this.s.anim(0.6, (_, p) => { const s = Math.sin(p * Math.PI); o.up = 0.8 * s; o.hx = -0.2 * s; });
+      Object.assign(o, newPose()); u.poking = false;
+    }
+    await this.sleep(me); me.off = false;
+  }
   async sleep(me) {
     const b = me.baby, S = this.babyS;
-    if (!me.snooze) { me.snooze = makeSnooze(COLS[me.ci].baby, COLS[me.ci].egg); me.snooze.visible = false; me.snooze.scale.setScalar(S * 1.06); me.snooze.position.copy(me.spot); me.snooze.rotation.y = clamp((this.mumX - me.spot.x) * 0.16, -0.4, 0.4) + (me.i % 3 - 1) * 0.14; this.root.add(me.snooze); }
+    if (!me.snooze) { me.snooze = makeSnooze(COLS[me.ci].baby, COLS[me.ci].egg, me.i % 2 === 1); me.snooze.visible = false; me.snooze.scale.setScalar(S * 1.06); me.snooze.rotation.y = me.turn ?? clamp((this.mumX - me.spot.x) * 0.16, -0.4, 0.4) + (me.i % 3 - 1) * 0.14; this.root.add(me.snooze); }
+    me.snooze.position.copy(me.spot);
     if (b.userData.face) setFace(b.userData.face, 'sleep');
     await this.s.anim(0.12, (k) => b.scale.set(S * (1 + 0.12 * k), S * (1 - 0.5 * k), S * (1 + 0.12 * k)), Ease.in);
     b.visible = false; b.scale.setScalar(S); me.awake = false; me.snooze.visible = true; me.flop = 0;
@@ -559,6 +604,7 @@ export default class HatchLesson extends Lesson {
   // ================================================================ Level 2: carrying eggs
   freeSlot() { const n = this.nest; return n ? n.slots.findIndex((_, i) => !n.eggs.some((e) => e.slot === i)) : -1; }
   grab(p, e, x, y) {
+    this.stopHand();
     p.drag = e; p.own = true; p.moved = false; e.fly = null; e.state = 'carry'; this.roll(e, _q.identity());
     p.sx = x; p.sy = y; p.lx = x;
     // keep the very spot she touched under her finger
@@ -580,8 +626,7 @@ export default class HatchLesson extends Lesson {
     if (!at) return;
     e.g.position.x = at.x + p.off.x; e.g.position.y = Math.max(mix(p.from.y, 0.5, p.lift), at.y + p.off.y);
     e.vz -= clamp((p.x - p.lx) / minSide(), -0.05, 0.05) * 26; p.lx = p.x; // it swings a little behind the finger
-    const s = this.overNest(e);
-    this.cups.forEach((c, i) => c.userData.lit(s === i ? 1 : 0));
+    this.cupOn = this.overNest(e);
   }
   // the free cup nearest to a carried egg, when it is anywhere over the nest (or -1); 9 = over a full nest
   overNest(e) {
@@ -597,7 +642,7 @@ export default class HatchLesson extends Lesson {
   }
   drop(p) {
     const e = p.drag;
-    for (const c of this.cups) c.userData.lit(0);
+    this.cupOn = -1;
     const free = this.phase === 'put' ? this.freeSlot() : -1;
     let i = p.moved ? this.overNest(e) : free >= 0 ? free : -1; // a tap on an egg: it hops in by itself, one egg for one tap
     if (i === 9 || (i >= 0 && free < 0)) { this.tooMany(e); return; }
@@ -644,7 +689,7 @@ export default class HatchLesson extends Lesson {
       this.errorless();
       return;
     }
-    this.clearHints(); fx.clearHands(); this.easy = this.errorlessOn = false;
+    this.clearHints(); this.stopHand(); fx.clearHands(); this.easy = this.errorlessOn = false;
     this.phase = 'warm'; this.nest = n;
     n.eggs.forEach((e, k) => { e.sv = 3 - k * 0.2; });
     this.sign.userData.S.lit = 0; this.sign.userData.draw();
@@ -679,6 +724,8 @@ export default class HatchLesson extends Lesson {
       pf.scale.set(1 / Math.sqrt(k), k, 1 / Math.sqrt(k));
     }
     this.chips.userData.tick(dt);
+    // the hollows still waiting for an egg breathe softly; the one under the egg she carries lights up
+    if (this.cups) this.cups.forEach((c, i) => { if (c.visible) c.userData.lit(this.phase !== 'put' || this.nest.eggs.some((q) => q.slot === i) ? 0 : i === this.cupOn ? 1 : 0.2 + 0.14 * Math.sin(t * 3.2)); });
     // (how long there has been nothing to do: tools read this.stats)
     const S = this.stats;
     if (this.phase === 'end') return;
@@ -688,14 +735,14 @@ export default class HatchLesson extends Lesson {
   eggLife(e, dt, t, now) {
     if (e.state === 'gone' || e.state === 'open') { if (e.u.halo.visible) e.u.halo.visible = false; return; }
     e.budget = Math.min(0.12, e.budget + dt * (this.level ? 0.44 : 0.36));
-    const u = e.u.u, touch = now - e.touchT < 160, call = this.easy && this.phase === 'pick' && e.nest === this.nests[this.right];
+    const u = e.u.u, touch = now - e.touchT < 160, at = e.state === 'nest' || e.state === 'going', call = this.easy && this.phase === 'pick' && e.nest === this.nests[this.right];
     if (call && Math.sin(t * 5 - e.slot) > 0.985) e.sv += 0.5;
     e.shown += ((call ? 0.5 + 0.35 * Math.sin(t * 5) : e.heat) - e.shown) * Math.min(1, dt * 8);
     u.uHeat.value = e.shown;
     e.hit = Math.max(0, e.hit - dt * 5); u.uHit.value = e.hit;
     for (const s of u.uSpots.value) if (s.w > 0) s.w = Math.max(0, s.w - dt * (touch ? 0.35 : 0.7));
     // the tip of the egg follows her finger; the warmer it is the more the baby inside answers
-    const h = Math.min(dt, 1 / 40), warm = e.state === 'nest' ? e.heat : 0, lim = this.level ? 0.075 : 0.17;
+    const h = Math.min(dt, 1 / 40), warm = at ? e.heat : 0, lim = this.level ? 0.075 : 0.17;
     const wob = warm * warm * (e.hot ? 1.5 : 1) * (this.level ? 0.5 : 1);
     const tz = (touch ? -e.pz * 0.13 : 0) + wob * 0.045 * Math.sin(t * 8.5 + e.ph), tx = (touch ? e.px * 0.05 : 0) + wob * 0.02 * Math.sin(t * 7.1 + e.ph * 2);
     e.vz += ((tz - e.lz) * 190 - e.vz * 11) * h; e.lz = clamp(e.lz + e.vz * h, -lim, lim);
@@ -706,7 +753,7 @@ export default class HatchLesson extends Lesson {
     e.g.scale.set(S / Math.sqrt(k), S * k, S / Math.sqrt(k));
     // lean toward the camera's own left and right, whichever way the speckles face
     const ry = e.g.rotation.y; e.g.rotation.order = 'ZXY'; e.g.rotation.set(e.lx, ry, e.lz);
-    const glow = e.u.halo, go = e.state === 'nest' ? e.shown * e.shown * (e.hot ? 0.5 + 0.1 * Math.sin(t * 5 + e.ph) : 0.34) * (this.level ? 0.62 / Math.sqrt(e.nest.slots.length) : 1) : 0; // (many warm eggs together share one glow)
+    const glow = e.u.halo, go = at ? e.shown * e.shown * (e.hot ? 0.5 + 0.1 * Math.sin(t * 5 + e.ph) : 0.34) * (this.level ? 0.62 / Math.sqrt(e.nest.slots.length) : 1) : 0; // (many warm eggs together share one glow)
     glow.position.set(0.42 * Math.sin(ry), 0.52, -0.42 * Math.cos(ry)); // always right behind it, whichever way it is turned
     glow.visible = go > 0.02; glow.material.opacity = go;
   }
@@ -727,7 +774,9 @@ export default class HatchLesson extends Lesson {
     tryAt(mp, 1.0 * ms, 0.85 * ms, () => this.pokeMum()); tryAt(V(mp.x - 0.15, mp.y, mp.z + 0.3), 2.85 * ms, 0.7 * ms, () => this.pokeMum());
     for (const e of this.eggs) if (e.state === 'row' || (e.state === 'nest' && e.nest !== this.nest)) tryAt(e.g.position, 0.5 * this.eggS, 0.5 * this.eggS, () => { e.sv -= 2.6; e.vz += 1.6; hsfx.tok(0); });
     if (best) { best(); return true; }
-    return super.pokeAt(x, y);
+    const hit = super.pokeAt(x, y);
+    if (!hit) this.astray();
+    return hit;
   }
   pokeBaby(m) { hsfx.peep(m.ci); if (!m.baby.userData.poking || m.baby.userData.taps) poke(this.s, m.baby); }
   pokeMum() { sfx.mmm(); if (!this.mum.userData.poking) this.nuzzle(); }
@@ -743,22 +792,34 @@ export default class HatchLesson extends Lesson {
   // ================================================================ the end: everyone round Mummy
   onFinale() {
     this.phase = 'end'; this.ptrs.clear();
-    if (this.level === 0) {
-      const M = this.mumX - 0.37, z = this.bankZ + 0.95, spots = [[M - 2.16, z + 0.05], [M - 1.08, z + 0.2], [M - 0.02, z + 0.36], [M + 1.05, z + 0.14], [M - 3.24, z + 0.14]];
-      const order = [4, 0, 1, 2, 3]; // left to right, as they stood
-      this.family.forEach((m, i) => {
-        const [x, zz] = spots[order[i]]; m.spot.set(x, this.top, zz);
-        this.s.wait(0.12 * (4 - i)).then(async () => {
-          const u = m.baby.userData;
-          while (u.poking) await this.wait(0.1);
-          u.poking = true;
-          await this.leap(m.baby, m.spot, { h: 0.5 + 0.1 * (i % 2), dur: 0.6 });
-          Object.assign(u.pose, newPose()); u.poking = false;
-          this.s.tween(m.baby.rotation, { y: clamp((M - x) * 0.14, -0.3, 0.3) }, 0.4, Ease.inOut);
-        });
-      });
+    if (this.level === 0) this.cuddle();
+    else if (this.newest) this.s.wait(2.4).then(() => this.doze(this.newest));
+    this.s.wait(this.level ? 1.2 : 3).then(() => this.nuzzle());
+  }
+  // Level 1: all five cheer together, then hop over to Mummy one after another, the nearest first, so nobody ever lands
+  // where another still stands. The two at her sides lean on her, the others fall asleep at her feet.
+  async cuddle() {
+    const M = this.mumX, z = this.bankZ;
+    const nook = [[-2.35, 0.14, 0.35, 1], [-1.04, 0.02, 0.5, 0], [-1.55, 1.0, 0.3, 1], [0.5, 0.95, -0.2, 1], [1.28, 0.02, -0.5, 0]];
+    for (const m of this.family) {
+      const o = m.baby.userData.pose, u = m.baby.userData;
+      if (!u.poking && o) { if (u.face) setFace(u.face, 'joy'); this.s.anim(0.45, (_, p) => { if (!u.poking) { o.up = 1.1 * Math.sin(p * Math.PI); o.y = 0.14 * Math.sin(p * Math.PI) ** 2; } }).then(() => { if (!u.poking) o.up = o.y = 0; }); }
     }
-    this.s.wait(1.2).then(() => this.nuzzle());
+    await this.wait(0.5);
+    for (let i = this.family.length - 1; i >= 0; i--) {
+      const m = this.family[i], u = m.baby.userData, [x, dz, turn, nap] = nook[i];
+      for (let k = 0; u.poking && k < 10; k++) await this.wait(0.05);
+      u.poking = true; m.spot.set(M + x, this.top, z + dz); m.turn = turn;
+      // (the first one has to get round to Mummy's far side: a hop in front of her, then one more)
+      const hop1 = i === 4 ? this.leap(m.baby, V(M + 0.35, this.top, z + 1.05), { h: 0.45, dur: 0.5 }) : Promise.resolve();
+      hop1.then(() => this.leap(m.baby, m.spot, { h: i === 4 ? 0.35 : 0.55 + 0.1 * (i % 2), dur: i === 4 ? 0.45 : 0.62 })).then(async () => {
+        Object.assign(u.pose, newPose()); u.poking = false;
+        if (u.face) setFace(u.face, 'happy');
+        this.s.tween(m.baby.rotation, { y: turn }, 0.4, Ease.inOut);
+        if (nap) { await this.wait(0.2); this.doze(m); } else this.s.anim(0.7, (k) => { m.baby.rotation.z = Math.sign(turn) * -0.13 * k; }, Ease.inOut);
+      });
+      await this.wait(i === 4 ? 0.85 : 0.3);
+    }
   }
   creationView() { return this.view('end'); }
   creationObjects() { return this.family.map((m) => (m.awake ? m.baby : m.snooze)).filter(Boolean); }

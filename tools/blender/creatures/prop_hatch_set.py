@@ -8,7 +8,7 @@ scMesh). (Build with: build.sh prop_hatch_set)
   card      the card that spins in it, centred on its own pivot (put it at y 0.92); its face is at z = 0.066
   basket    a wide low basket of coiled straw, 2.9 x 2.05, straw bed at y = 0.2
   straws    loose straw for the bed of prop_hatch_nest
-  cup       a little ring of straw that holds one egg, inner radius 0.3
+  cup       a dark hollow with a pale rope of straw round it, for one egg, inner radius 0.3
 """
 import sys, os, math, random
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'props'))
@@ -49,26 +49,26 @@ def bank(a, t, grow=0.0):
 
 
 p.soft()
-p.shell(bank, seg=60, rows=15)
+p.shell(bank, seg=48, rows=12)
 p.paint_fn(lambda q, n: q.y < 0.62 + 0.05 * math.sin(q.x * 2.1) and q.y > 0.44 + 0.05 * math.sin(q.x * 1.7 + 1), EARTH_L)
 p.paint_fn(lambda q, n: q.y < 0.2 + 0.05 * math.sin(q.x * 2.6 + 2), EARTH_D)
 # round stones set into the front of it
 p.layer('stones', base=STONE).soft()
 for x, y, r, k in ((-4.6, 0.2, 0.3, 0), (-3.95, 0.12, 0.2, 1), (-2.2, 0.16, 0.24, 2), (2.35, 0.2, 0.31, 3), (2.95, 0.12, 0.2, 4), (4.55, 0.16, 0.27, 5), (0.35, 0.1, 0.17, 6)):
     zf = B * (1 - abs(x / A) ** (2 / 0.62)) ** (0.62 / 2) if abs(x) < A else 0
-    p.shell(lambda a, t, x=x, y=y, r=r, k=k, zf=zf: (x + r * 1.15 * math.sin(math.pi * t) * math.sin(a) * (1 + 0.07 * math.sin(2 * a + k)), y + r * 0.92 * math.cos(math.pi * t), zf + 0.06 + r * 0.7 * math.sin(math.pi * t) * math.cos(a)), seg=12, rows=7)
+    p.shell(lambda a, t, x=x, y=y, r=r, k=k, zf=zf: (x + r * 1.15 * math.sin(math.pi * t) * math.sin(a) * (1 + 0.07 * math.sin(2 * a + k)), y + r * 0.92 * math.cos(math.pi * t), zf + 0.06 + r * 0.7 * math.sin(math.pi * t) * math.cos(a)), seg=10, rows=6)
 p.paint_fn(lambda q, n: n.y < -0.1, STONE_D)
 # the turf: thick, scalloped, hanging down over the edge
 p.layer('turf', base=G1).soft()
-p.coat(bank, lambda a: 0.7 + 0.055 * math.sin(a * 17) + 0.035 * math.sin(a * 11 + 1.3), seg=136, rows=6, h=0.08)
+p.coat(bank, lambda a: 0.7 + 0.055 * math.sin(a * 17) + 0.035 * math.sin(a * 11 + 1.3), seg=102, rows=5, h=0.08)
 p.paint_fn(lambda q, n: n.y < 0.25, G2)
 p.paint_fn(lambda q, n: n.y < -0.2, G3)
 # ferns tucked against its feet
 p.layer('sprout', base=G1).soft()
 for x, z, s in ((-5.2, 1.25, 0.8), (3.75, 1.85, 0.66), (5.3, 1.15, 0.85)):
-    for i in range(5):
-        az = 0.4 + i * 0.6 + 0.1 * math.sin(i * 3)
-        p.frond((x, 0, z), az, 0.95 * s, rise=0.55 * s, droop=0.55 * s, w=0.2 * s, lobes=3, thick=0.03)
+    for i in range(4):
+        az = 0.4 + i * 0.8 + 0.1 * math.sin(i * 3)
+        p.frond((x, 0, z), az, 0.95 * s, rise=0.55 * s, droop=0.55 * s, w=0.22 * s, lobes=2, thick=0.03)
 p.paint_fn(lambda q, n: n.y < 0, G3)
 
 # ---- the number card ----
@@ -133,11 +133,15 @@ def straws(rnd, n, ex, ez, y, r=0.02):
 p.layer('basket', base=STRAW).soft()
 rows = [(0.93, 0.09, 0.095), (0.985, 0.225, 0.095), (1.025, 0.36, 0.095), (1.055, 0.5, 0.1)]
 for k, (R, y, r) in enumerate(rows):
-    p.tube([(math.sin(TAU * i / 48) * (R * SX), y, math.cos(TAU * i / 48) * (R * SZ + 0.02)) for i in range(48)], r, closed=True, rseg=8)
-rope = twist(rows, 48, 8, SX, SZ)
+    p.tube([(math.sin(TAU * i / 40) * (R * SX), y, math.cos(TAU * i / 40) * (R * SZ + 0.02)) for i in range(40)], r, closed=True, rseg=7)
+rope = twist(rows, 40, 7, SX, SZ)
 p.paint_fn(rope, STRAW_D)
 p.paint_fn(lambda q, n: q.y > 0.43, WOOD)
 p.paint_fn(lambda q, n: q.y > 0.43 and rope(q, n), WOOD_L)
+# (its plain shape, for the ink line and the shadow)
+p.layer('basketlod', base=STRAW).soft()
+for k, (R, y, r) in enumerate(rows):
+    p.tube([(math.sin(TAU * i / 26) * (R * SX), y, math.cos(TAU * i / 26) * (R * SZ + 0.02)) for i in range(26)], r, closed=True, rseg=5)
 p.layer('bed', base=STRAW_L).soft()
 p.lathe([(0, 0.02), (0.9, 0.02), (0.9, 0.17), (0.7, 0.2), (0, 0.2)], seg=30, scale=(SX, SZ))
 t = straws(random.Random(5), 26, 0.98, 0.62, 0.2)
@@ -146,17 +150,19 @@ p.paint_fn(t(2), STRAW_D)
 
 # ---- loose straw for the nest of prop_hatch.py (its bed is at y = 0.11) ----
 p.layer('straws', base=0xfbe9b8).soft()
-t = straws(random.Random(8), 30, 0.74, 0.74, 0.112)
+t = straws(random.Random(8), 21, 0.74, 0.74, 0.112)
 p.paint_fn(t(1), 0xd9b06a)
 p.paint_fn(t(2), 0xc99a56)
 
-# ---- a straw cup for one egg ----
-p.layer('cup', base=STRAW).soft()
-cup = ((0.34, 0.03, 0.05), (0.37, 0.075, 0.045))
-for k, (R, y, r) in enumerate(cup):
-    p.tube([(math.sin(TAU * i / 24) * R * (1 + 0.03 * math.sin(i * 2.3 + k)), y + 0.012 * math.sin(i * 1.9 + k * 2), math.cos(TAU * i / 24) * R) for i in range(24)], r, closed=True, rseg=6)
-p.paint_fn(twist(cup, 24, 6, every=3), STRAW_L)
-p.paint_fn(twist(cup, 24, 6, every=6), STRAW_D)
+# ---- a hollow for one egg: a dark little bowl pressed into the straw, with a plump pale rope round it ----
+p.layer('cup', base=0xfff0c4).soft()
+R, y, r = 0.36, 0.07, 0.062
+p.tube([(math.sin(TAU * i / 24) * R * (1 + 0.02 * math.sin(i * 2.3)), y + 0.006 * math.sin(i * 1.9), math.cos(TAU * i / 24) * R) for i in range(24)], r, closed=True, rseg=6)
+p.paint_fn(twist([(R, y, r)], 24, 6, every=4), 0xd9a552)
+p.lathe([(0, 0.036), (0.1, 0.038), (0.2, 0.044), (0.29, 0.056), (0.35, 0.07), (0.35, 0.0), (0, 0.0)], seg=20)
+inside = lambda q: q.y > 0.03 and math.hypot(q.x, q.z) < 0.296 and q.y < 0.062
+p.paint_fn(lambda q, n: inside(q) and n.y > 0.5, 0xa8733f)
+p.paint_fn(lambda q, n: inside(q) and n.y > 0.5 and math.hypot(q.x, q.z) > 0.17, 0x7d5230)
 
 p.layer('skin')
 p.bone('body', (0, 0, 0), (0, 1, 0))
