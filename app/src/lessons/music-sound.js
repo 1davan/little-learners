@@ -1,5 +1,6 @@
 // Music corner: the mixer. Takes the rendered sounds (music-synth.js) and plays them on the audio clock.
-// Her fingers and the loops have separate channels per instrument, so a loop can be hushed without touching what she plays.
+// Her fingers and the loops have separate channels per instrument. A loop is hushed by taking its notes back (drop), never by
+// closing its channel: nothing can be left shut by mistake.
 // It goes to the engine's clean output (audio.js cleanOut), not through the effects compressor, which would pump the
 // whole song every time the drum is hit.
 import { render } from './music-synth.js';
@@ -97,7 +98,7 @@ export class Band {
     else s.connect(g);
     g.connect((loop ? this.loop : this.live)[i]);
     s.start(t);
-    const q = { s, g, key };
+    const q = { s, g, key, when: t, of: loop ? i : null };
     this.voices.add(q); this.last.set(key, q);
     s.onended = () => { this.voices.delete(q); if (this.last.get(key) === q) this.last.delete(key); g.disconnect(); };
     if (i === PIANO && hold) this.release(q, t + hold);
@@ -107,9 +108,17 @@ export class Band {
   // a piano key comes up: the felt settles on the strings (a quick poke still sings for a moment)
   release(q, t) { this.end(q, t + 0.16, 0.11); }
   tick(id, v, when) {
-    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), q = { s, g };
+    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), q = { s, g, when, of: -1 };
     s.buffer = this.buffer(id); g.gain.value = v; s.connect(g); g.connect(this.beat); s.start(Math.max(when, c.currentTime));
     this.voices.add(q); s.onended = () => { this.voices.delete(q); g.disconnect(); };
+  }
+  // Take back what was handed out for instrument i's loop (-1: the soft beat) from time `from` on. quiet: what is already
+  // ringing fades as well, like a hand laid on the strings.
+  drop(i, from, quiet = false) {
+    for (const q of this.voices) {
+      if (q.of !== i) continue;
+      if (q.when > from) { try { q.s.stop(0); } catch (e) { /* already over */ } this.voices.delete(q); if (this.last.get(q.key) === q) this.last.delete(q.key); } else if (quiet) this.end(q, this.ctx.currentTime, 0.05);
+    }
   }
   fade(node, v, tau = 0.03) { const g = node.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(v, t, tau); }
   // Everything stops, at once (10 ms, so there is no click). open(): sound may flow again.
