@@ -102,7 +102,7 @@ export function party(game) {
     const v = game.view(); setCamera(v.pos, v.look);
     const onSize = () => { if (!game.busyCam && game.view) { const q = game.view(); setCamera(q.pos, q.look); } };
     addEventListener('resize', onSize); game.offs.push(() => removeEventListener('resize', onSize));
-    if (game.pip) { game.pip.position.set(-2.7, 0, 1.75); game.pip.rotation.y = 0.6; game.pip.scale.setScalar(0.56); game.pip.userData.baseScale = 0.56; }
+    if (game.pip) { game.pip.position.set(-2.95, 0, 1.6); game.pip.rotation.y = 0.6; game.pip.scale.setScalar(0.56); game.pip.userData.baseScale = 0.56; }
     const walls = [GX - 2.95, GX - 5.6, GX - 8.25, GX - 10.9, GX + 2.95, GX + 5.6].map((x, i) => ({ x, z: GZ - 0.1, ry: i % 2 ? Math.PI : 0, s: [1, 0.85, 1] }));
     const w = scInstances('prop_melt_wall', 'prop_melt_wall', walls, { tint: 0xeaf1ff, ink: 0.02 }); if (w) stage.add(w);
     gate = propModel('prop_melt_gate'); gate.position.set(GX, 0, GZ); stage.add(gate);
@@ -148,12 +148,12 @@ export function party(game) {
       s.anim(0.45, (e) => { rack.position.z = -1.3 * e; }, Ease.inOut);
       const g = seal.group.position, a = g.clone(); game.snd.slide();
       s.anim(1.5, (_, p) => { const u = p < 0.2 ? p * p * 2.5 : p - 0.1, e = 1 - (1 - u / 0.9) ** 2; g.set(a.x * (1 - e), 0, a.z + (0.75 - a.z) * Math.min(1, e * 1.5)); });
-      offer(['cocoa', 'ice', 'cloud'], [1, 2, 0], 0.1, 2.35); game.begin(seal);
+      offer(['cocoa', 'ice', 'cloud'], [1, 2, 0], 0.62, 2.35, 1.62); game.begin(seal);
     }
     game.cue();
   };
-  function offer(ids, order, x, z) {
-    ids.forEach((id, i) => { const t = game.addTool(id, V3(x + (order[i] - 1) * 1.75, 0, z), false, 0.82); if (t.floats) t.home.y = t.r + 0.16; t.pos.copy(t.home); t.size = t.big = 0.01; s.wait(0.05 * order[i]).then(() => s.anim(0.38, (_, p) => { t.size = Math.max(0.01, Ease.back(p)); })); });
+  function offer(ids, order, x, z, gap = 1.75) {
+    ids.forEach((id, i) => { const t = game.addTool(id, V3(x + (order[i] - 1) * gap, 0, z), false, 0.82); if (t.floats) t.home.y = t.r + 0.16; t.pos.copy(t.home); t.size = t.big = 0.01; s.wait(0.05 * order[i]).then(() => s.anim(0.38, (_, p) => { t.size = Math.max(0.01, Ease.back(p)); })); });
     game.tool = null;
   }
   P.prompt = () => ({ pour: 'Pour the juice!', snow: 'Make it snow!', hand: 'Match the colours!' })[phase] || ((game.tool && game.tool.hot) ? (phase === 'gate' ? 'Melt the gate!' : 'Rub the ice!') : 'Find the hot one!');

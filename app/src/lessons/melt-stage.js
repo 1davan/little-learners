@@ -152,6 +152,7 @@ export class Water {
       this.im.setMatrixAt(i, _m);
     }
     if (live || this.was) this.im.instanceMatrix.needsUpdate = true;
+    this.im.visible = live > 0;
     this.was = live;
   }
 }

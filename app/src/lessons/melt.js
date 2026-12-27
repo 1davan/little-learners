@@ -44,8 +44,8 @@ const LAY = [
   { fire: P3(4.2, -3.4), freed: P3(2.35, -0.75), pip: P3(-3.2, 1.0), pipK: 0.62, ball: P3(3.05, -2.2), fish: P3(4.55, -1.9),
     seats: { 0: { at: P3(5.65, -3.2), via: [] }, 1: { at: P3(2.75, -4.2), via: [] }, 4: { at: P3(0.25, -2.7), via: [] } } },
   { fire: P3(4.0, -3.2), freed: P3(2.35, -0.75), pip: P3(-4.6, -1.3), pipK: 0.72,
-    seats: [{ at: P3(6.05, -3.3), via: [P3(4.4, -1.4)] }, { at: P3(2.4, -3.4), via: [] }, { at: P3(5.85, -5.6), via: [P3(1.0, -2.6), P3(1.0, -5.3)] },
-      { at: P3(4.1, -5.6), via: [P3(1.0, -2.6), P3(1.0, -5.3)] }, { at: P3(0.25, -2.7), via: [] }] },
+    seats: [{ at: P3(6.05, -3.3), via: [P3(4.4, -1.4)] }, { at: P3(2.4, -3.4), via: [] }, { at: P3(4.05, -5.6), via: [P3(1.0, -2.6), P3(1.0, -5.3)] },
+      { at: P3(5.5, -5.6), via: [P3(1.0, -2.6), P3(1.0, -5.4), P3(2.6, -7.0), P3(4.7, -7.0)] }, { at: P3(0.25, -2.7), via: [] }] },
 ];
 // a squarer window sees less to the sides: everything moves in a little
 function layFor(L) {
@@ -424,7 +424,7 @@ export default class MeltLesson extends Lesson {
     if (spot === 'fox') { // back on the cold paw
       const f = this.fox, hand = f.userData.bones.armR; setFace(f.userData.face, 'joy');
       const k0 = o.scale.x, to = V3(0, 0, 0), r = f.userData.pose;
-      await s.anim(0.95, (_, p) => {
+      await s.anim(1.5, (_, p) => {
         r.upR = 0.55 * smooth(0.3, 0.9, p); r.fwd = 0.35 * smooth(0.3, 0.9, p);
         this.pawOf(f, to); const e = Ease.inOut(p); o.position.lerpVectors(a, to, e); o.position.y += Math.sin(p * Math.PI) * 1.5; o.scale.setScalar(k0 + (0.36 - k0) * e); o.rotation.z = e * Math.PI * 2;
       });
@@ -465,12 +465,12 @@ export default class MeltLesson extends Lesson {
   // ================================================================ the end
   onFinale() { this.phase = 'done'; this.ptr.clear(); this.busyCam = true; for (const t of this.tools) { t.held = 0; t.glad = 8; } if (this.level === 1) this.clearTools(); if (this.party) this.party.finale(); }
   creationView() {
-    const b = new T.Box3(), v = V3(0, 0, 0); for (const g of [...this.friends, ...this.made]) { if (g.parent !== this.stage) continue; g.getWorldPosition(v); b.expandByPoint(v); b.expandByPoint(v.clone().setY(g.userData.tall || 1.2)); }
+    const b = new T.Box3(), v = V3(0, 0, 0); for (const g of [...this.friends, ...this.made]) { if (g.parent !== this.stage) continue; g.getWorldPosition(v); const w = Math.max(0, (g.userData.half || 0.6) - 0.5); b.expandByPoint(v.clone().setX(v.x - w)); b.expandByPoint(v.clone().set(v.x + w, g.userData.tall || 1.2, v.z)); }
     if (this.fire) b.expandByPoint(this.fire.position);
     const c = b.getCenter(V3(0, 0, 0)), sz = b.getSize(V3(0, 0, 0)), th = Math.tan(T.MathUtils.degToRad(camera.fov / 2)), a = innerWidth / innerHeight;
     const d = Math.max((sz.x / 2 + 1.0) / (th * a), 1.5 / (th * 0.62)) + sz.z / 2;
     const look = V3(c.x, 1.15, c.z);
-    const s = this.tools[0]; if (s && s.id === 'sun') s.home.set(c.x - Math.min(2.6, sz.x * 0.5), 3.1, c.z + 0.4), s.wait = 0;
+    const s = this.tools[0]; if (s && s.id === 'sun') s.home.set(c.x - 0.6 + d * th * a * 0.55, 3.2, c.z + 0.4), s.wait = 0; // up on the right, clear of the home button
     return { pos: V3(c.x - 0.6, 2.9, c.z + d), look };
   }
   creationObjects() { return [...new Set([...this.friends, ...this.made])]; }
